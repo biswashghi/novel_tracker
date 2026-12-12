@@ -14,7 +14,7 @@ import {
   revokeAppleToken
 } from "../server/identity-admin.js";
 
-const { privateKey } = await generateKeyPair("ES256");
+const { privateKey } = await generateKeyPair("ES256", { extractable: true });
 const PEM = await exportPKCS8(privateKey);
 
 function appleEnv(overrides = {}) {
