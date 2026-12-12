@@ -35,6 +35,7 @@ const {
   normalizeTags,
   normalizeUrl,
   markAccountSynced,
+  mergeSyncResult,
   prepareSyncForAccount,
   saveChapterFromPage,
   restoreNovel,
@@ -1306,4 +1307,26 @@ test("importing a backup does not turn unknown JSON keys into synced fields", as
   const fields = Object.values(state.novels)[0].fields;
   assert.equal("sneaky" in fields, false);
   assert.ok(state.pendingMutations.every((item) => !("sneaky" in item.payload)));
+});
+
+test("a read recorded while sync is on the network survives sync's save", async () => {
+  globalThis.localStorage.clear();
+  const home = "https://www.royalroad.com/fiction/77/during-sync";
+  const novel = await upsertNovel({ title: "During Sync", sourceSite: "royalroad.com", novelHomeUrl: home, lastReadChapterUrl: `${home}/chapter/1/one`, lastReadChapterLabel: "Chapter 1" });
+  const base = await getSyncState();
+
+  // The push merged this new novel into the server's own id for it.
+  const canonicalId = "server-novel";
+  const result = structuredClone(base);
+  result.novels = { [canonicalId]: { ...result.novels[novel.id], id: canonicalId } };
+  result.pendingMutations = [];
+
+  await upsertNovel({ title: "During Sync", sourceSite: "royalroad.com", novelHomeUrl: home, lastReadChapterUrl: `${home}/chapter/2/two`, lastReadChapterLabel: "Chapter 2" });
+  const merged = await mergeSyncResult(base, result, [{ localNovelId: novel.id, canonicalNovelId: canonicalId }]);
+  await saveSyncState(merged);
+
+  const novels = await getNovels();
+  assert.deepEqual(novels.map((item) => [item.id, item.lastReadChapterLabel]), [[canonicalId, "Chapter 2"]]);
+  assert.ok(merged.pendingMutations.length > 0, "the read is still queued to push");
+  assert.ok(merged.pendingMutations.every((item) => item.novelId === canonicalId));
 });
