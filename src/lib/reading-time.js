@@ -11,6 +11,12 @@ function dayKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+// Early test builds stored URLs without durations. Keep their totals but
+// rebuild the pace from timed entries so old seconds never skew the estimate.
+function timedChapters(novel) {
+  return (novel?.chapters || []).filter((entry) => Number.isFinite(entry.seconds));
+}
+
 export function addReadingTime(record = {}, { novelId, url, seconds, now = new Date() }) {
   const added = Math.min(MAX_SECONDS_PER_REPORT, Math.max(0, Math.floor(Number(seconds) || 0)));
   if (!added || !novelId) return record;
@@ -19,7 +25,10 @@ export function addReadingTime(record = {}, { novelId, url, seconds, now = new D
   const today = dayKey(now);
   days[today] = (days[today] || 0) + added;
   const novel = record.novels?.[novelId] || { seconds: 0, chapters: [] };
-  const chapters = [...novel.chapters.filter((chapter) => chapter !== url), url].slice(-PACE_CHAPTERS);
+  const recent = timedChapters(novel);
+  const previous = recent.find((chapter) => chapter.url === url);
+  const entry = { url, seconds: (previous?.seconds || 0) + added };
+  const chapters = [...recent.filter((chapter) => chapter.url !== url), entry].slice(-PACE_CHAPTERS);
   return { days, novels: { ...record.novels, [novelId]: { seconds: novel.seconds + added, chapters } } };
 }
 
@@ -33,9 +42,10 @@ export function readingSecondsThisWeek(record = {}, now = new Date()) {
 
 /** Minutes the next `chapters` would take at this reader's pace on the novel, or null before there's a pace. */
 export function estimateMinutes(record = {}, novelId, chapters) {
-  const novel = record.novels?.[novelId];
-  if (!chapters || !novel || novel.chapters.length < MIN_PACE_CHAPTERS) return null;
-  return Math.max(1, Math.round((novel.seconds / novel.chapters.length) * chapters / 60));
+  const recent = timedChapters(record.novels?.[novelId]);
+  if (!chapters || recent.length < MIN_PACE_CHAPTERS) return null;
+  const seconds = recent.reduce((sum, entry) => sum + entry.seconds, 0);
+  return Math.max(1, Math.round((seconds / recent.length) * chapters / 60));
 }
 
 export function formatMinutes(minutes) {
