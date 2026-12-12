@@ -95,6 +95,7 @@ export class SyncClient {
   async push(state) {
     let next = state;
     const rejected = [];
+    const novelIdMappings = [];
     // Linking a device to a different account re-enqueues the whole library,
     // which can exceed the server's per-request limit; one oversized batch
     // would be refused forever (413), so send in slices the server accepts.
@@ -112,13 +113,14 @@ export class SyncClient {
       const rejections = resolveRejections(sent, result.rejectedMutations);
       const survivors = sent.filter((item, index) => !acknowledged.has(item.mutationId) && !rejections.indices.has(index));
       rejected.push(...rejections.reported);
+      novelIdMappings.push(...(result.novelIdMappings || []));
       next = adoptCanonicalState(next, result, [...survivors, ...rest]);
       next.cursor = result.cursor || next.cursor || "";
       // Anything neither acknowledged nor rejected stays pending for the next
       // sync rather than being resent in a loop here.
       if (survivors.length) break;
     }
-    return { state: next, cursor: next.cursor || "", rejected };
+    return { state: next, cursor: next.cursor || "", rejected, novelIdMappings };
   }
 
   async pull(state) {
