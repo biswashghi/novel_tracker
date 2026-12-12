@@ -11,7 +11,7 @@ import { SYNC_META_KEY } from "./lib/sync-service.js";
 
 import { computeReadingHeatmap, computeReadingStats } from "./lib/reading-stats.js";
 import { novelsToCsv } from "./lib/csv.js";
-import { SORT_MODES, sortNovels } from "./lib/library-sort.js";
+import { chaptersRead as countChaptersRead, SORT_MODES, sortNovels } from "./lib/library-sort.js";
 
 import { getExtensionApi } from "./lib/extension-api.js";
 import { requireFirefoxSyncDataConsent } from "./lib/firefox-data-consent.js";
@@ -525,7 +525,7 @@ function createCard(novel) {
   const chapterPill = element("span", "chapter-pill");
   chapterPill.title = novel.lastReadChapterLabel || "";
   chapterPill.append(icon("bookmark"), element("span", "chapter-pill-text", novel.lastReadChapterLabel || "Saved page"));
-  const chaptersRead = historyEntries.length;
+  const chaptersRead = countChaptersRead(novel);
   progress.append(chapterPill);
   if (chaptersRead > 1) progress.append(element("span", "progress-count", `${chaptersRead} chapters read`));
   content.append(progress);
