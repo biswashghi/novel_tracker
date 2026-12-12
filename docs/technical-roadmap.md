@@ -29,7 +29,7 @@ protocol, or the platform boundary.
 | C2 | `sync_mutations` is never compacted | `server/index.js` pull handler | A new device pulls from cursor 0 and replays every mutation the account has ever made. Cost grows with account age, not library size. |
 | C3 | Unknown fields are dropped | `FIELD_NAMES` / `normalizedFieldPayload` in `sync-core.js` | Any new synced field is erased by an older client or server on the round trip. This blocks almost every feature below. |
 | C4 | A chapter is an opaque URL plus a label | `ChapterEvent` | There is no chapter number, so no "N chapters behind", no progress percentage, no gap detection, and no way to compare positions across sites. |
-| C5 | Parsers are compiled code shipped in the bundle | `src/lib/site-parsers/*` | A site redesign means a release to four stores, one of them behind Apple review. The nightly layout check finds the breakage but cannot ship the fix. |
+| C5 | Parsers are compiled code shipped in the bundle | `src/sites/*/parser.js` | A site redesign means a release to four stores, one of them behind Apple review. The nightly layout check finds the breakage but cannot ship the fix. |
 | C6 | The server matches novels on plaintext URLs | `findCanonicalNovelId` → `matchesNovelIdentity` | Rules out end-to-end encryption until identity matching works on blinded keys. |
 | C7 | Sync is a 15-minute poll | `background.js` alarm | Fine for bookmarks, not good enough for "I just read a chapter on my phone". |
 

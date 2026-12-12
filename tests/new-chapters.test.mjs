@@ -4,12 +4,12 @@ import {
   chaptersToAnnounce,
   CHECK_INTERVAL_MS,
   checkNewChapters,
-  newChapters,
-  parseAo3Index,
-  parseRoyalRoadFeed,
-  parseWattpadParts,
-  parseWuxiaworldNovel
+  newChapters
 } from "../src/lib/new-chapters.js";
+import { parseChapterIndex as parseAo3Index } from "../src/sites/archiveofourown/site.js";
+import { parseFeed as parseRoyalRoadFeed } from "../src/sites/royalroad/site.js";
+import { parseParts as parseWattpadParts } from "../src/sites/wattpad/site.js";
+import { parseNovelPage as parseWuxiaworldNovel } from "../src/sites/wuxiaworld/site.js";
 
 // Trimmed from live responses (2026-12).
 const ROYAL_ROAD_FEED = `<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>Mother of Learning</title>

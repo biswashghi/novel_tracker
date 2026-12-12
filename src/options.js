@@ -15,7 +15,7 @@ import { chaptersRead as countChaptersRead, SORT_MODES, sortNovels } from "./lib
 import { groupLinkedNovels } from "./lib/linked-novels.js";
 
 import { getExtensionApi, getStorageLocal } from "./lib/extension-api.js";
-import { NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
+import { NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTER_SITE_NAMES, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
 import { estimateMinutes, formatMinutes, READING_TIME_KEY, readingSecondsThisWeek } from "./lib/reading-time.js";
 import { requireFirefoxSyncDataConsent } from "./lib/firefox-data-consent.js";
 
@@ -1165,6 +1165,8 @@ const THEME_CHOICES = ["system", "light", "dark"];
 const THEME_LABELS = { system: "match system", light: "light", dark: "dark" };
 const themeToggle = document.querySelector("#theme-toggle");
 const settingsMenu = document.querySelector("#settings-menu");
+const newChapterSites = new Intl.ListFormat("en", { type: "conjunction" }).format(NEW_CHAPTER_SITE_NAMES);
+document.querySelector("#new-chapter-sites").textContent = `${newChapterSites}, every few hours`;
 const READING_SETTINGS_KEY = "novel-tracker:reading-settings";
 const countWhenMostlyReadInput = document.querySelector("#count-when-mostly-read");
 const checkNewChaptersInput = document.querySelector("#check-new-chapters");
