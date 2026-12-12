@@ -15,6 +15,29 @@
     return null;
   }
 
+  // Root-level posts are /<full-series-slug>-vol-<n>-…/; the series page is
+  // /series/<full-series-slug>-<abbr>[-toc]/. The longest series slug that
+  // starts the post's slug is its series.
+  function findSeriesForPost(root, postSlug) {
+    let best = null;
+    let bestLength = 0;
+    for (const link of root.querySelectorAll?.("a[href*='/series/']") || []) {
+      try {
+        const slug = new URL(link.href).pathname.match(/^\/series\/([^/]+)\/?$/)?.[1] || "";
+        const base = slug.replace(/-[a-z0-9]+(?:-toc)?$/i, "");
+        if (base && postSlug.startsWith(`${base}-`) && base.length > bestLength) {
+          best = link;
+          bestLength = base.length;
+        }
+      } catch {
+        // Ignore malformed hrefs.
+      }
+    }
+    return best;
+  }
+
+  const seriesName = (link) => link?.textContent?.trim().replace(/\s*\([^)]*\)\s*$/, "") || "";
+
   NovelTrackerParserCore.registerSiteParser({
     id: "shintranslations",
     hostnames: ["shintranslations.com"],
@@ -27,7 +50,7 @@
       if (segments[0] === "chapter" && segments[1]) {
         const abbreviation = segments[1].match(/^([a-z0-9]+)-(?:vol|chapter|ch)/i)?.[1] || "";
         const seriesLink = abbreviation ? findSeriesLink(root, abbreviation) : null;
-        const seriesTitle = seriesLink?.textContent?.trim().replace(/\s*\([^)]*\)\s*$/, "") || "";
+        const seriesTitle = seriesName(seriesLink);
         return {
           title: seriesTitle || core.stripChapterSuffix(fullTitle) || fullTitle,
           novelHomeUrl: seriesLink ? core.normalizePathUrl(seriesLink.href, new URL(seriesLink.href).pathname) : url.origin,
@@ -42,9 +65,10 @@
         return null;
       }
 
+      const seriesLink = segments[0] ? findSeriesForPost(root, segments[0]) : null;
       return {
-        title: seriesTitle || fullTitle,
-        novelHomeUrl: url.origin,
+        title: seriesName(seriesLink) || seriesTitle || fullTitle,
+        novelHomeUrl: seriesLink ? core.normalizePathUrl(seriesLink.href, new URL(seriesLink.href).pathname) : url.origin,
         lastReadChapterLabel: chapterLabel,
         coverImageUrl
       };
