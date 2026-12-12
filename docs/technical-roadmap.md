@@ -1,0 +1,286 @@
+# Technical roadmap (post-1.1.1)
+
+Written 2026-12-12 from a review of `main` at `d6f5075`. `plan.md` covers the
+remediation round and the quick wins, and nearly all of it has shipped: single
+writer, poison-pill rejections, bounded `appliedMutations`, trash/undo, dark
+mode, shortcut and context menu, CSV export, heatmap, Continue reading, sorts,
+live refresh, and the iOS app's status screen. This document is the next layer
+down: features that need real design work and change the data model, the
+protocol, or the platform boundary.
+
+## Where the codebase stands
+
+**Strong already**
+
+- The domain is genuinely platform-neutral. `sync-core.js` is plain data in and
+  plain data out, and the server runs the same merge code as the clients.
+  Several items below depend on that.
+- HLC clocks, field-level LWW, remove-wins tombstones and generation guards are
+  sound, and they are tested with replay, idempotence and two-device e2e specs.
+- The release machinery is unusually mature for a project this size: one
+  version for four stores, a PR build matrix, an API-version registry with a
+  retirement gate, live parser checks every night, and drilled backups.
+
+**Ceilings the next features will hit**
+
+| # | Ceiling | Where | Why it matters |
+|---|---|---|---|
+| C1 | `chapterHistory` is uncapped on the client and the server | `sync-core.js` (`MAX_APPLIED_MUTATIONS` comment), `storage.js` | `chrome.storage.local` gives about 10 MB without `unlimitedStorage`, and every write reads and writes the whole blob. A heavy reader reaches the cap in a few years, and each write gets slower until then. |
+| C2 | `sync_mutations` is never compacted | `server/index.js` pull handler | A new device pulls from cursor 0 and replays every mutation the account has ever made. Cost grows with account age, not library size. |
+| C3 | Unknown fields are dropped | `FIELD_NAMES` / `normalizedFieldPayload` in `sync-core.js` | Any new synced field is erased by an older client or server on the round trip. This blocks almost every feature below. |
+| C4 | A chapter is an opaque URL plus a label | `ChapterEvent` | There is no chapter number, so no "N chapters behind", no progress percentage, no gap detection, and no way to compare positions across sites. |
+| C5 | Parsers are compiled code shipped in the bundle | `src/lib/site-parsers/*` | A site redesign means a release to four stores, one of them behind Apple review. The nightly layout check finds the breakage but cannot ship the fix. |
+| C6 | The server matches novels on plaintext URLs | `findCanonicalNovelId` → `matchesNovelIdentity` | Rules out end-to-end encryption until identity matching works on blinded keys. |
+| C7 | Sync is a 15-minute poll | `background.js` alarm | Fine for bookmarks, not good enough for "I just read a chapter on my phone". |
+
+## Roadmap
+
+Ordered by dependency first, then value. Every protocol-visible change follows
+AGENTS.md: additive within v1 where that is truly additive, a new major version
+otherwise, and old handlers stay in place.
+
+### Phase A: foundations (unblocks everything else)
+
+#### A1. Forward-compatible sync schema (fixes C3): done
+
+Shipped on `sync-unknown-fields`. The rules are in
+[sync-api.md](sync-api.md#schema-evolution). In short:
+
+- Unknown field names and chapter-event keys are kept, clocked and merged on
+  every replica (the server too, since it runs `sync-core.js`), but never
+  materialized.
+- A pulled mutation of an unknown type advances the clock and is otherwise a
+  no-op. Before this it could create a blank novel.
+- The server rejects a mutation that would give a novel more than 64 field
+  names (`too-many-fields`).
+- Backup import and the legacy migration still take known fields only.
+
+Two changes from the original sketch:
+
+- **No `schemaFeatures` flag.** Once every replica keeps what it doesn't
+  understand, no peer needs to know what another understands. The
+  `api_client_usage` ledger already shows when old clients are gone, which is
+  the only "can I rely on this" question left.
+- **The server still rejects unknown mutation types.** Accepting them would
+  leave its canonical state blob without their effect, and a later server that
+  understood the type would have to rebuild the blob from the log. New types
+  ship server first instead.
+
+The roll-out claim was checked: clients up to 1.1.1 patch with known fields
+only and never erase unknown registers, so nothing waits on old clients
+updating.
+
+#### A2. Chapter ordinals (fixes C4)
+
+- Add an optional `ordinal: { volume?, chapter, part? }` to each parser's
+  output and to `ChapterEvent`. Parsers get it from the URL first (Royal Road
+  and NovelBin slugs, AO3 `/chapters/<id>` plus the chapter `<select>` index),
+  then from the label, using a shared `parseChapterOrdinal()` in
+  `parser-core.js`. It must handle "Ch. 12.5", "Vol 3 Chapter 4", "Side Story",
+  and Chinese, Japanese and Korean numerals.
+- Add a materialized `novel.progress = { ordinal, maxOrdinal? }`, derived and
+  never stored as a field.
+- **Unlocks:** progress bars, "N behind" (once B1 lands), natural sorting, and
+  a "you skipped 3 chapters" hint when an auto-progress jump is larger than one.
+- **Tests:** a fixture table of about 200 real labels taken from the nightly
+  layout run, with the expected ordinals.
+
+#### A3. History floors and log compaction (fixes C1 and C2)
+
+This is the `historyFloor` design that `plan.md` deferred, together with
+compaction on the server.
+
+- **Per-novel `historyFloor` clock**, replicated as an LWW field. Any device
+  may raise it to `readAt` of the Kth-newest event (K defaults to 300). Replay
+  drops a checkpoint whose `readAt <= floor`. That keeps replay idempotent once
+  event ids are evicted, and it converges because the floor only moves up and
+  is merged by max, not LWW. Make it a max-register, not a plain LWW field.
+- **Server snapshot plus truncated log.** Each night, for each subject, write
+  `sync_snapshots(subject, sequence, state)` and delete `sync_mutations` rows
+  older than the snapshot sequence minus a safety window (for example 30 days,
+  aligned with `TOMBSTONE_RETENTION_MS`). Receipts older than the window go
+  too.
+- **Pulling with a stale cursor:** a cursor below the oldest retained sequence
+  gets `{ snapshot, cursor }` instead of mutations. This changes what the pull
+  response means, so it ships as `GET /v2/sync` and v1 stays the
+  full-replay path until v1 can be retired. The server keeps v1 working by
+  synthesizing mutations from the snapshot, or by holding v1 accounts back from
+  truncation until their clients upgrade. Pick one in design review.
+- **Client storage:** split the single blob into `novel:<id>` keys plus a small
+  index key, so a write touches one novel instead of the whole library. Do this
+  inside the single-writer queue as a one-off local migration, keeping the old
+  key until the next successful sync.
+- **Tests:** property tests (random interleavings across three devices, with
+  eviction) asserting convergence and no resurrection, then the existing
+  e2e two-device spec run against v2.
+
+### Phase B: headline reader features
+
+#### B1. New-chapter detection (backlog item 1, needs A2)
+
+- Each parser gets an optional `latest(homeUrl) → { ordinal, url, label,
+  publishedAt }` that prefers a feed or JSON endpoint over HTML. Royal Road
+  publishes a per-fiction RSS feed. Check what the other sites offer before
+  committing to HTML.
+- Runs from the existing alarm, at most N novels per tick, with jitter, a
+  per-host token bucket, `ETag`/`If-Modified-Since`, exponential backoff on
+  429/403, and a global kill switch (see B3, which can switch it off remotely).
+- HTML parsing in an MV3 service worker has no `DOMParser`. Use an offscreen
+  document on Chrome; Firefox's event page has the DOM. On Safari iOS
+  background work is unreliable, so run it when the app or popup opens instead.
+- **UI:** an "N new" badge, a "New chapters" library filter, and optional
+  notifications (needs the `notifications` permission; make it opt-in).
+- **Data:** `latestKnown` is per-device cache, not synced; only "last read"
+  syncs. That avoids clock fights between devices that poll at different times.
+
+#### B2. Mid-chapter position (needs A1)
+
+- The content script records where the reader is on `pagehide` and
+  `visibilitychange`: a paragraph index plus a short hash of that paragraph's
+  text, so it survives ads shifting the layout, with a scroll fraction as the
+  fallback.
+- Restored on reopening from the popup, Continue reading, or the library.
+  Scroll to the paragraph whose hash matches, else the nearest index, else
+  the fraction.
+- Stored as a `position` key on the head `ChapterEvent`. That needs A1, and
+  positions must not mint a history event per scroll: update in place with a
+  clock, LWW, debounced to about 30 seconds.
+- Also gives "finished vs. opened" for free (position past 90%), which B4 uses.
+
+#### B3. Declarative, signed parser rules (fixes C5)
+
+- Turn the simple parsers (most of them: selectors plus URL-segment rules)
+  into JSON rule sets interpreted by a fixed engine in `parser-core.js`. Keep
+  code parsers for the hard cases (Webnovel, AO3, Patreon).
+- The API serves `/v1/parser-rules` (or v2) as JSON signed with Ed25519. The
+  public key is compiled into the extension, and the bundled rules are the
+  floor and the offline default. Rules are data, never code: no `eval`, and
+  regexes run with a length cap and a time budget. Read the AMO,
+  Chrome Web Store and App Store policies on remote configuration before
+  starting. Data-only configuration is generally allowed but must be stated in
+  each listing's review notes.
+- Wire it to the nightly `site-layouts` job. A failing site opens an issue
+  with the captured DOM, the fix is a rules PR, and merging it publishes the
+  new rules with no store release.
+- **Long tail:** many smaller translation sites run on a handful of WordPress
+  reading themes. A theme-family rule set detected from DOM signatures would
+  add dozens of sites per rule set.
+
+#### B4. Smarter auto-progress (needs B2)
+
+- Today a chapter counts as read when it loads. Add an optional "count a
+  chapter once I've read most of it" mode built on B2's position signal and
+  active reading time (visible, plus scroll or keyboard activity within the
+  last N seconds).
+- Local-only reading-time stats extend `reading-stats.js` with minutes per
+  day, chapters per hour, and a finish estimate ("about 6 hours left"
+  combines B1's total, A2's ordinal and measured pace).
+
+#### B5. Multi-source novels and better import
+
+- **Work aliasing:** link two library entries (the same novel on NovelBin and
+  on Webnovel) as sources of one work. Model it as an LWW
+  `aliasOf: canonicalNovelId` field, with the UI showing one card and the
+  history merged by A2's ordinals. Unlinking clears the field, so nothing is
+  lost.
+- Offer the link automatically when titles match fuzzily and the ordinals are
+  close.
+- **Import adapters:** NovelUpdates reading-list export and Goodreads CSV,
+  through one `ImportAdapter` interface that produces the same draft records
+  as JSON import, with a dry-run preview showing matches and conflicts.
+
+### Phase C: platform depth
+
+#### C1. Native library on iOS and macOS, plus widgets
+
+- The Safari app currently shows only the last tracked chapter, passed over
+  native messaging. A native SwiftUI library would let the app sync on its own:
+  it already holds the Keychain session.
+- **Don't fork the merge rules into Swift.** Run the existing `sync-core.js`
+  bundle in JavaScriptCore behind a small Swift facade. One implementation of
+  HLC and LWW across all clients is the property worth protecting.
+- **Then:** a WidgetKit "Continue reading" widget, App Intents ("Open my next
+  chapter" in Shortcuts and Siri), and Handoff from Mac Safari to iPhone.
+- Needs an App Group container for the widget's snapshot.
+
+#### C2. Faster sync propagation (fixes C7)
+
+- **Cheap step:** while the library or popup is open, poll every 30 seconds;
+  sync on the browser's `idle`→`active` change; and have the server return
+  `retryAfter` and `hasRemoteChanges` hints.
+- **Real step:** Web Push to the extension service worker, a silent "pull now"
+  with no content. Chrome supports push in extension service workers. Check
+  Firefox and Safari support first, and spike before committing.
+- Server side: `push_subscriptions(subject, device_id, endpoint, keys)`. Send a
+  push after each successful push batch from another device, coalesced.
+
+#### C3. End-to-end encrypted sync (needs A1 and A3, fixes C6)
+
+`plan.md` deferred this as conflicting with server-side merging. That is only
+half true: LWW compares clocks, mutation ids and sequences, never values, so
+values can be ciphertext. The real blockers are:
+
+1. **Identity matching** reads URLs (`findCanonicalNovelId`). Replace it with
+   a blinded `identityKey = HMAC(userKey, canonicalNovelKey)` sent alongside
+   the encrypted payload, and match on equal keys. A server-assisted fuzzy
+   match is lost; it moves client-side.
+2. **Key management:** a passphrase-derived key (Argon2id), or a key wrapped by
+   the Keychain on Apple platforms and synced through a recovery code. Losing
+   the key means losing the cloud copy, which needs an honest UX.
+3. **Migration:** a per-account opt-in that re-encrypts by pushing fresh
+   mutations, then asks the server to truncate the plaintext log (A3's
+   machinery).
+
+Ship as v2 or v3 with a per-account capability flag. Unencrypted accounts keep
+today's path.
+
+### Phase D: server, only when the numbers call for it
+
+- Move the rate limiter from a per-process `Map` to Postgres or a gateway, but
+  only before running a second container.
+- OpenTelemetry traces on push and pull, with replay time as a metric (the
+  20-second O(n²) regression in `plan.md` 1.9 would have shown up there first).
+- Partition `sync_mutations` by subject hash, but only if A3's truncation turns
+  out not to be enough.
+
+## Suggested order
+
+```
+A1 ──► A2 ──► B1 ──► B5
+ │      └───► B4 ◄── B2
+ ├──► A3 ──► C3
+ └──► B2
+B3 (independent; start any time)
+C1 (after A3: wants snapshots)    C2 (independent)
+```
+
+1. ~~**A1**~~ done.
+2. **A2** with **B3** in parallel: B3 touches only `parser-core` and the
+   parsers, A2 touches the parsers' output shape, so coordinate the parser
+   files.
+3. **B1**, the most-requested reader feature, now possible.
+4. **A3** before libraries get large enough to hit C1. Check real blob sizes
+   first (see "Measure first").
+5. **B2 → B4**, then **B5**.
+6. **C1, C2, C3** by demand.
+
+## Measure first
+
+Before committing to A3's timing, add two anonymous, aggregate numbers to the
+existing `api_client_usage` ledger: a bucketed state size and a bucketed
+mutation count per subject. Never per-account values, per the AGENTS.md rule
+against account data in that ledger. Whether C1 and C2 are months or years away
+decides whether A3 is next or fourth.
+
+## Per-feature checklist
+
+Each item ships the way this repo already ships:
+
+- One PR per chunk, with before and after media in `docs/pr-media/`.
+- API changes registered in `docs/api-versions.json` and passing
+  `npm run api:compatibility`.
+- Unit and e2e coverage, keeping the coverage thresholds.
+- Privacy policy updated for anything that adds data (B2 positions, B4 reading
+  time, C2 push endpoints, B3 rules fetch).
+- New permissions (`notifications`, `offscreen`) justified in each store
+  listing's notes.

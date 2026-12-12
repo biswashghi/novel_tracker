@@ -4,6 +4,8 @@ import {
   applyMutation,
   applyMutationBatch,
   createSyncState,
+  fieldCountAfter,
+  libraryChecksum,
   materializeNovels,
   findCanonicalNovelId,
   materializeNovel,
@@ -267,4 +269,92 @@ test("canonical id mapping does not merge two works that only share a title", ()
     payload: { ...manhwa.payload, novelHomeUrl: "https://chikari.moe/novels/the-academys-weapon-replicator", lastReadChapterUrl: "https://chikari.moe/novels/the-academys-weapon-replicator/41" }
   };
   assert.equal(findCanonicalNovelId(state, sameWork), "novel-x");
+});
+
+/* =========================================================
+   FORWARD COMPATIBILITY: fields and keys from newer clients
+========================================================= */
+
+test("a field this version does not know is kept and merged by LWW", () => {
+  let state = createSyncState({ deviceId: deviceA, now: 0 });
+  state = applyMutation(state, mutation());
+  state = applyMutationBatch(state, [
+    mutation({ mutationId: "newer", type: "novel.patch", clock: baseClock(300, deviceB), payload: { chapterOrdinal: 12 } }),
+    mutation({ mutationId: "older", type: "novel.patch", clock: baseClock(200, deviceA), payload: { chapterOrdinal: 9 } })
+  ]);
+  const register = state.novels["novel-1"].fields.chapterOrdinal;
+  assert.equal(register.value, 12);
+  assert.deepEqual(register.clock, baseClock(300, deviceB));
+});
+
+test("a known-field patch, as an older client sends, leaves an unknown field alone", () => {
+  let state = createSyncState({ deviceId: deviceA, now: 0 });
+  state = applyMutation(state, mutation({ payload: { title: "Novel", status: "active", chapterOrdinal: 4 } }));
+  // storage.js patches always carry the full set of known fields and nothing else.
+  state = applyMutation(state, mutation({
+    mutationId: "old-client-edit",
+    type: "novel.patch",
+    clock: baseClock(500, deviceB),
+    payload: { title: "Renamed", status: "paused", tags: [], notes: "", rating: 0 }
+  }));
+  assert.equal(state.novels["novel-1"].fields.chapterOrdinal.value, 4);
+  assert.equal(materializeNovel(state.novels["novel-1"]).title, "Renamed");
+});
+
+test("unknown fields are never materialized and do not change the library checksum", () => {
+  let plain = createSyncState({ deviceId: deviceA, now: 0 });
+  plain = applyMutation(plain, mutation());
+  let extended = createSyncState({ deviceId: deviceA, now: 0 });
+  extended = applyMutation(extended, mutation({ payload: { title: "Novel", status: "active", readingMode: "scroll" } }));
+  assert.equal("readingMode" in materializeNovel(extended.novels["novel-1"]), false);
+  assert.equal(libraryChecksum(extended), libraryChecksum(plain));
+});
+
+test("field names that could pollute objects or collide with structure are ignored", () => {
+  let state = createSyncState({ deviceId: deviceA, now: 0 });
+  const payload = JSON.parse(
+    '{"title":"Novel","__proto__":{"polluted":true},"constructor":"x","id":"other","event":null,' +
+    '"chapterHistory":[],"Bad-Name":1,"UpperStart":1,"' + "a".repeat(41) + '":1}'
+  );
+  state = applyMutation(state, mutation({ payload }));
+  assert.deepEqual(Object.keys(state.novels["novel-1"].fields), ["title"]);
+  assert.equal({}.polluted, undefined);
+  assert.equal(materializeNovel(state.novels["novel-1"]).id, "novel-1");
+});
+
+test("chapter events keep keys a newer client added, but never its computed ones", () => {
+  let state = createSyncState({ deviceId: deviceA, now: 0 });
+  state = applyMutation(state, mutation({
+    payload: {
+      title: "Novel",
+      event: {
+        id: "event-1",
+        url: "https://example.test/chapter-1",
+        label: "Chapter 1",
+        readAt: baseClock(1),
+        ordinal: { chapter: 1 }
+      }
+    }
+  }));
+  const event = state.novels["novel-1"].chapterHistory["event-1"];
+  assert.deepEqual(event.ordinal, { chapter: 1 });
+  assert.deepEqual(event.readAt, baseClock(100), "readAt is the mutation clock, not the payload's");
+  const [materialized] = materializeNovel(state.novels["novel-1"]).chapterHistory;
+  assert.equal("ordinal" in materialized, false);
+});
+
+test("an unknown mutation type advances the clock but never creates or touches a novel", () => {
+  let state = createSyncState({ deviceId: deviceA, now: 0 });
+  state = applyMutation(state, mutation({ mutationId: "future", type: "checkpoint.position", clock: baseClock(900), payload: { at: 0.5 } }));
+  assert.deepEqual(state.novels, {}, "no blank novel");
+  assert.equal(state.appliedMutations.future, true);
+  assert.equal(state.clock.wallMs >= 900, true);
+});
+
+test("fieldCountAfter counts existing and incoming names once, and only for field-carrying types", () => {
+  let state = createSyncState({ deviceId: deviceA, now: 0 });
+  state = applyMutation(state, mutation({ payload: { title: "Novel", status: "active" } }));
+  const novel = state.novels["novel-1"];
+  assert.equal(fieldCountAfter(novel, mutation({ type: "novel.patch", payload: { title: "x", extraOne: 1, "Bad-Name": 1 } })), 3);
+  assert.equal(fieldCountAfter(novel, mutation({ type: "checkpoint.record", payload: { event: {}, extraOne: 1 } })), 2);
 });

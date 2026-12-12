@@ -77,8 +77,47 @@ wedging that account permanently.
 
 `index` is the mutation's position in the submitted array and is the field
 clients should match on — the one mutation an id cannot identify is the one
-rejected for having no usable id. Current reasons are `invalid-mutation` and
-`payload-too-large`.
+rejected for having no usable id. Current reasons are `invalid-mutation`,
+`payload-too-large` and `too-many-fields` (see schema evolution below).
+
+### Schema evolution
+
+Clients and the server keep data they do not understand, so a field added by a
+newer client survives a round trip through older replicas:
+
+- **Fields.** Every payload key of a `novel.create`, `novel.patch` or
+  `novel.restore` except `event` is a field. A field name this version does not
+  know is stored as an LWW register with its clock, merged like any other, and
+  returned in the canonical `state`. It is never materialized, so it does not
+  reach the library UI, exports, or the re-link checksum. Names must match
+  `^[a-z][A-Za-z0-9]{0,39}$` and must not be an inherited `Object` member or a
+  structural name (`id`, `event`, `chapterHistory`, `lifecycle`, `generation`,
+  …); other names are ignored on every replica.
+- **Chapter events.** Extra keys on `payload.event` that follow the same naming
+  rule are kept on the stored event. `id`, `url`, `label`, `source` and `readAt`
+  are always this version's own, and `readAt` remains the mutation clock.
+- **Mutation types.** A client that pulls a type it does not know records it as
+  applied, advances its clock, and otherwise ignores it. It never creates a
+  novel for it. The server still rejects unknown types with `invalid-mutation`,
+  so the server must be deployed before any client that sends a new type.
+- **Field cap.** The server rejects, with `too-many-fields`, a mutation that
+  would give one novel more than `MAX_FIELDS_PER_NOVEL` (64) distinct field
+  names, known fields included. The check lives on the server because the
+  server's order is the one every replica sees.
+- **Authoring boundary.** Backup import and the legacy-array migration author
+  new mutations from untyped JSON and take known fields only
+  (`pickKnownFields`). Preservation is for data a newer client already synced,
+  not for arbitrary keys in a file.
+
+Clients up to 1.1.1 drop unknown fields when they apply pulled mutations, but
+they never erase them elsewhere: their patches carry only known fields, and
+LWW leaves registers a mutation does not mention untouched. They also keep any
+unknown field that arrives in an adopted canonical `state` (and include it in
+their JSON export, which newer versions' import ignores).
+
+A new synced field therefore needs no protocol version. Ship the server first,
+then the client that writes the field, and add the name to `FIELD_NAMES` in the
+version that should display it.
 
 ### `state` and `appliedMutations`
 
