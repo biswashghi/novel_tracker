@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  chaptersToAnnounce,
   CHECK_INTERVAL_MS,
   checkNewChapters,
   newChapters,
@@ -126,4 +127,15 @@ test("a site that refuses is backed off and then retried", async () => {
   const retried = await checkNewChapters({ novels: royalRoadNovels, cache: refused, now: now + 16 * 60_000, fetchImpl, wait: async () => {} });
   assert.equal(calls, 4);
   assert.deepEqual(retried.hosts["royalroad.com"], {});
+});
+
+test("only a newly published chapter past the bookmark is announced", () => {
+  const chapters = parseAo3Index(AO3_INDEX);
+  const before = { novels: { ao3: entryFrom(chapters.slice(0, 2)) } };
+  const after = { novels: { ao3: entryFrom(chapters) } };
+  assert.deepEqual(chaptersToAnnounce([ao3Novel], {}, after), [], "a first check announces nothing");
+  assert.equal(chaptersToAnnounce([ao3Novel], before, after)[0].count, 2);
+  assert.deepEqual(chaptersToAnnounce([ao3Novel], after, after), []);
+  const caughtUp = { ...ao3Novel, lastReadChapterUrl: chapters.at(-1).url };
+  assert.deepEqual(chaptersToAnnounce([caughtUp], before, after), []);
 });

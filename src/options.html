@@ -269,12 +269,31 @@
                     </svg>
                 </button>
 
-                <button type="button" id="new-chapter-toggle" class="icon-action new-chapter-toggle" aria-pressed="true"
-                    aria-label="Check for new chapters: on" title="Check for new chapters: on">
-                    <svg aria-hidden="true">
-                        <use href="#i-spark"></use>
-                    </svg>
-                </button>
+                <details id="new-chapter-menu" class="data-menu new-chapter-menu">
+                    <summary class="icon-action data-menu-toggle" aria-label="New chapters" title="New chapters">
+                        <svg aria-hidden="true">
+                            <use href="#i-spark"></use>
+                        </svg>
+                    </summary>
+
+                    <div class="data-menu-panel">
+                        <label class="data-menu-item setting-item">
+                            <input type="checkbox" id="check-new-chapters" checked>
+                            <span>
+                                <strong>Check for new chapters</strong>
+                                <small>Royal Road, AO3 and Wattpad, every few hours</small>
+                            </span>
+                        </label>
+
+                        <label class="data-menu-item setting-item" id="notify-new-chapters-row">
+                            <input type="checkbox" id="notify-new-chapters">
+                            <span>
+                                <strong>Notify me</strong>
+                                <small>When a novel you follow gets a chapter</small>
+                            </span>
+                        </label>
+                    </div>
+                </details>
 
                 <!-- Three bare arrow icons read as "download" and "upload" on a
                      phone, with no hover titles to tell them apart. One named

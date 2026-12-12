@@ -20,7 +20,7 @@ import {
 } from "./lib/auth.js";
 import { createQueuedTask, deleteAccount, getSyncStatus, libraryWrites, syncNow } from "./lib/sync-service.js";
 import { reportLastTracked } from "./lib/last-tracked.js";
-import { checkNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY } from "./lib/new-chapters.js";
+import { chaptersToAnnounce, checkNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
 
 const extensionApi = getExtensionApi();
 
@@ -55,6 +55,8 @@ async function runLibraryWrite(write, payload) {
   // `updated: false` is autoUpdateNovelProgress reporting a no-op.
   if (result?.updated !== false) {
     syncNow().catch((error) => console.warn("Novel Tracker automatic sync deferred", error));
+    // Reading a new chapter lowers the count.
+    refreshNewChapterBadge().catch(() => {});
   }
   return result ?? { ok: true };
 }
@@ -141,21 +143,75 @@ const NEW_CHAPTERS_ALARM = "novel-tracker:new-chapters";
 
 // One pass at a time; the library page also asks for one when it opens,
 // which is the only reliable trigger on Safari for iOS.
+const NOTIFICATION_PREFIX = "novel-tracker:new-chapters:";
+const MAX_NOTIFICATIONS = 3;
+
+async function announce(found) {
+  const notifications = extensionApi.notifications;
+  if (!notifications?.create || !found.length) return;
+  const iconUrl = extensionApi.runtime.getURL("icons/icon-128.png");
+  // A burst of separate alerts is noise; past a few, one summary.
+  if (found.length > MAX_NOTIFICATIONS) {
+    await notifications.create(`${NOTIFICATION_PREFIX}library`, {
+      type: "basic",
+      iconUrl,
+      title: "New chapters",
+      message: `${found.length} novels in your library have new chapters.`
+    });
+    return;
+  }
+  for (const { novel, count, latest } of found) {
+    await notifications.create(`${NOTIFICATION_PREFIX}${novel.id}`, {
+      type: "basic",
+      iconUrl,
+      title: novel.title,
+      message: count == null ? `New: ${latest.label}` : `${count} new chapter${count === 1 ? "" : "s"}: ${latest.label}`
+    });
+  }
+}
+
+// One pass at a time; the library page also asks for one when it opens,
+// which is the only reliable trigger on Safari for iOS.
 const checkForNewChapters = createQueuedTask(async () => {
   const storage = extensionApi.storage.local;
   const stored = await storage.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY]);
   if (stored[NEW_CHAPTER_SETTINGS_KEY]?.enabled === false) return;
-  const next = await checkNewChapters({
-    novels: await getNovels(),
-    cache: stored[NEW_CHAPTERS_KEY],
-    fetchImpl: globalThis.fetch.bind(globalThis)
-  });
+  const novels = await getNovels();
+  const next = await checkNewChapters({ novels, cache: stored[NEW_CHAPTERS_KEY], fetchImpl: globalThis.fetch.bind(globalThis) });
   // Turned off while the pass was running: drop what it fetched.
-  if ((await storage.get(NEW_CHAPTER_SETTINGS_KEY))[NEW_CHAPTER_SETTINGS_KEY]?.enabled === false) return;
+  const settings = (await storage.get(NEW_CHAPTER_SETTINGS_KEY))[NEW_CHAPTER_SETTINGS_KEY];
+  if (settings?.enabled === false) return;
   await storage.set({ [NEW_CHAPTERS_KEY]: next });
+  if (settings?.notify) await announce(chaptersToAnnounce(novels, stored[NEW_CHAPTERS_KEY], next)).catch(() => {});
 });
 
-extensionApi.runtime.onStartup?.addListener(() => syncNow().catch(() => {}));
+async function refreshNewChapterBadge() {
+  const action = extensionApi.action;
+  if (!action?.setBadgeText) return;
+  const stored = await extensionApi.storage.local.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY]);
+  const checked = stored[NEW_CHAPTER_SETTINGS_KEY]?.enabled === false ? {} : stored[NEW_CHAPTERS_KEY]?.novels || {};
+  const count = (await getNovels()).filter((novel) => newChapters(novel, checked[novel.id])).length;
+  await action.setBadgeBackgroundColor?.({ color: "#2f5f92" });
+  await action.setBadgeText({ text: count ? String(count) : "" });
+}
+
+extensionApi.storage.onChanged?.addListener((changes, areaName) => {
+  if (areaName !== "local") return;
+  if (NEW_CHAPTERS_KEY in changes || NEW_CHAPTER_SETTINGS_KEY in changes) refreshNewChapterBadge().catch(() => {});
+});
+
+extensionApi.notifications?.onClicked?.addListener(async (notificationId) => {
+  if (!notificationId.startsWith(NOTIFICATION_PREFIX)) return;
+  extensionApi.notifications.clear(notificationId);
+  const novelId = notificationId.slice(NOTIFICATION_PREFIX.length);
+  const latest = (await extensionApi.storage.local.get(NEW_CHAPTERS_KEY))[NEW_CHAPTERS_KEY]?.novels?.[novelId]?.latest;
+  await extensionApi.tabs.create({ url: latest?.url || extensionApi.runtime.getURL("options.html") });
+});
+
+extensionApi.runtime.onStartup?.addListener(() => {
+  syncNow().catch(() => {});
+  refreshNewChapterBadge().catch(() => {});
+});
 extensionApi.runtime.onInstalled?.addListener(() => {
   extensionApi.alarms?.create("novel-tracker:sync", { periodInMinutes: 15 });
   extensionApi.alarms?.create(NEW_CHAPTERS_ALARM, { periodInMinutes: 30 });
@@ -194,7 +250,8 @@ async function showSaveResult(tabId, ok, title) {
     await action.setBadgeText({ tabId, text: ok ? "✓" : "!" });
     await action.setTitle?.({ tabId, title });
     setTimeout(() => {
-      action.setBadgeText({ tabId, text: "" })?.catch?.(() => {});
+      // null, not "": back to the global badge (new chapters), not a blank one.
+      action.setBadgeText({ tabId, text: null })?.catch?.(() => {});
       action.setTitle?.({ tabId, title: "" })?.catch?.(() => {});
     }, BADGE_MS);
   } catch {
