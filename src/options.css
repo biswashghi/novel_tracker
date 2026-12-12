@@ -124,23 +124,9 @@ svg {
 }
 
 .brand-mark {
-  width: 30px;
-  height: 30px;
-
-  display: grid;
-  place-items: center;
-
-  border-radius: var(--radius-sm);
-
-  background: var(--fill);
-  color: var(--on-fill);
-
+  flex: none;
+  border-radius: 22%;
   box-shadow: var(--shadow-small);
-}
-
-.brand-mark svg {
-  width: 15px;
-  height: 17px;
 }
 
 .brand-name {
@@ -618,15 +604,11 @@ a.top-action {
 }
 
 .stat-copy span {
-  overflow: hidden;
-
   color: var(--muted);
-
   font-size: 0.74rem;
   font-weight: 550;
-
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.25;
+  text-wrap: balance;
 }
 
 /* =========================================================
@@ -1923,39 +1905,11 @@ a.top-action {
   }
 }
 
-@media (max-width: 560px) {
-  .topbar-inner {
-    padding: 8px 14px;
-    gap: 8px;
-  }
-
-  .brand-name {
-    display: none;
-  }
-
-  .topbar-data {
-    padding-left: 6px;
-    gap: 0;
-  }
-
-  .icon-action {
-    width: 32px;
-  }
-
-  .account-summary {
-    display: none;
-  }
-
-  .sync-line {
-    display: flex;
-  }
-
+@media (max-width: 560px), (pointer: coarse) and (max-height: 720px) and (max-width: 1000px) {
   /* On a phone the reader came to continue a novel: put the list first and
      the stats after it, instead of four stat cards and a year-long heatmap
      pushing the first novel below the fold. */
   .workspace {
-    padding: 22px 14px 80px;
-
     display: flex;
     flex-direction: column;
   }
@@ -1989,7 +1943,59 @@ a.top-action {
   /* A stuck bar would cover a third of a phone screen. */
   .filter-bar {
     position: static;
+  }
+}
 
+/* Safari's side controls can leave less space than the display width. */
+@media (max-width: 415px) {
+  /* Anchor the panel to the sticky header when there is too little room
+     to the left of the settings button. */
+  .settings-menu {
+    position: static;
+  }
+
+  .settings-menu .data-menu-panel {
+    right: 14px;
+    top: 100%;
+  }
+
+  .app-sign-in-detail {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar-inner {
+    padding: 8px 14px;
+    gap: 8px;
+  }
+
+  .brand-name {
+    display: none;
+  }
+
+  .topbar-data {
+    padding-left: 6px;
+    gap: 0;
+  }
+
+  .icon-action {
+    width: 32px;
+  }
+
+  .account-summary {
+    display: none;
+  }
+
+  .sync-line {
+    display: flex;
+  }
+
+  .workspace {
+    padding: 22px 14px 80px;
+  }
+
+  .filter-bar {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
   }
@@ -2016,11 +2022,6 @@ a.top-action {
   .stat-card {
     align-items: flex-start;
     padding: 12px;
-  }
-
-  .stat-copy span {
-    white-space: normal;
-    line-height: 1.25;
   }
 
   .card {

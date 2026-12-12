@@ -64,3 +64,23 @@ class AppStoreReleaseTest < Minitest::Test
     assert_equal ["en-US"], AppStoreRelease.listing_languages(empty, "IOS")
   end
 end
+
+class ListingScreenshotsTest < Minitest::Test
+  def test_fastlane_recognizes_one_ordered_duo_set
+    require "fastlane"
+    require "deliver/app_screenshot"
+    root = File.expand_path("../store-assets/app-store", __dir__)
+    sources = %w[ios ipad duo-outer duo-inner].map { |folder| File.join(root, folder) }
+    staging = AppStoreRelease.stage_screenshots("en-US", sources)
+    images = Dir.glob(File.join(staging, "en-US", "*.jpg")).sort
+    assert_equal 26, images.size
+    duo = images.select { |file| Deliver::AppScreenshot.calculate_display_type(file) == "APP_IPHONE_DUO" }
+    assert_equal 10, duo.size
+    assert_equal 5, duo.count { |file| file.include?("duo-outer") }
+    assert_equal 5, duo.count { |file| file.include?("duo-inner") }
+    assert_match(/outer-01-library/, duo.first)
+    assert_match(/inner-01-library/, duo[1])
+  ensure
+    FileUtils.remove_entry(staging) if staging
+  end
+end

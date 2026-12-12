@@ -62,3 +62,15 @@ test("store publishing is approved once, verifies the bound candidate, and tags 
   assert.doesNotMatch(firefoxPublisher, /\bnpx\b/);
   assert.match(firefoxPublisher, /'npm',[\s\S]*'exec',[\s\S]*'web-ext'/);
 });
+
+test("native listing capture is manual and publishers use the committed bundle", async () => {
+  const manual = await readFile(new URL("../.github/workflows/listing.yml", import.meta.url), "utf8");
+  assert.match(manual, /workflow_dispatch:/);
+  assert.doesNotMatch(manual, /pull_request:|workflow_call:|^  push:/m);
+  for (const workflow of [pullRequestWorkflow, releaseWorkflow]) {
+    assert.doesNotMatch(workflow, /listing\.yml|assets:all|store:(screenshots|assets|duo|desktop)/);
+    assert.match(workflow, /npm run store:bundle/);
+  }
+  assert.match(pullRequestWorkflow, /npm run store:layouts/);
+  assert.match(releaseWorkflow, /mv build\/listing candidate\/listing/);
+});

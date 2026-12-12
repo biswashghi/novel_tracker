@@ -100,12 +100,39 @@ scripts/
   package-*.mjs|.sh           Store packaging per target
   publish-*.mjs               Automated store uploads (used by CI)
   e2e-stack.mjs               Brings the local API + Keycloak stack up/down
-  generate-icons.mjs, generate-store-assets.mjs, generate-appstore-screenshots.mjs
+  brand.mjs, brand-safari.mjs, generate-icons.mjs
+  generate-store-assets.mjs, capture-appstore-screenshots.mjs
   deploy-vps.sh, backup-vps.sh, configure-keycloak.sh
 tests/                        node:test unit suites (npm test)
   e2e/                        Playwright specs against the real extension
 docs/                         Architecture, sync API, release, operations
 ```
+
+## Artwork and screenshots
+
+The [vector artwork](scripts/brand.mjs) drives the browser icons, library, popup,
+Safari app catalogs and promotion tiles. Run `npm run icons` after editing it.
+The extension build also regenerates the four manifest sizes. Safari packaging
+renders each Apple slot at native resolution, with a square opaque iOS master.
+
+Run `npm run assets:all` on a Mac for a fresh capture. Inspect
+`build/listing/gallery.html`, then run `npm run store:approve` to copy
+the reviewed images and their checksums into `store-assets/`. Commit
+those files with the UI change. This command only updates local files.
+See the [capture guide](.claude/skills/app-store-screenshots/SKILL.md)
+for simulator setup and the optional manual Actions workflow.
+
+Run `npm run store:bundle` on any supported development host to verify the
+committed images and assemble the gallery and Chrome ZIP without a simulator.
+PRs also run `npm run store:layouts` against the packaged extension in
+Chromium, checking desktop and both Duo displays in both orientations.
+Releases use the same committed files. See the
+[listing approval and recovery guide](docs/release.md#review-and-recover-listing-assets).
+
+For design work, `npm run store:assets` renders SVGs, PNGs and a contact
+sheet under `build/brand/`. The optional `store:desktop:preview` and
+`store:duo:preview` commands capture browser previews after a build.
+The files in `store-assets/original/` are historical.
 
 ## Development and Local Testing
 

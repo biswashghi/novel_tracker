@@ -70,8 +70,8 @@ function repo() {
   const dir = mkdtempSync(path.join(tmpdir(), "release-plan-git-"));
   const git = (...args) => execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: dir });
   git("init", "-q");
-  const shot = (name, contents) => {
-    const full = path.join(dir, "store-assets/app-store/macos", name);
+  const shot = (name, contents, folder = "macos") => {
+    const full = path.join(dir, "store-assets/app-store", folder, name);
     mkdirSync(path.dirname(full), { recursive: true });
     writeFileSync(full, contents);
   };
@@ -109,6 +109,25 @@ test("screenshots are replaced only when they changed since the previous release
     r.cleanup();
   }
 });
+
+for (const display of ["duo-outer", "duo-inner"]) {
+  test(`a ${display} change refreshes only the iOS listing`, () => {
+    const r = repo();
+    try {
+      r.shot("01.jpg", "before", display);
+      r.commit("first");
+      r.git("tag", "v1.1.0");
+      r.shot("01.jpg", "after", display);
+      r.commit("update Duo");
+      const plan = { version: "1.2.0", screenshots: "changed" };
+      assert.equal(shouldUploadScreenshots(plan, "ios", r.dir), true);
+      assert.equal(shouldUploadScreenshots(plan, "mac", r.dir), false);
+      assert.equal(shouldUploadScreenshots(plan, "firefox", r.dir), false);
+    } finally {
+      r.cleanup();
+    }
+  });
+}
 
 test("release.json can force screenshots on or off", () => {
   assert.equal(shouldUploadScreenshots({ version: "1.2.0", screenshots: true }, "mac"), true);

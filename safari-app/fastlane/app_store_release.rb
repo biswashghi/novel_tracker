@@ -1,3 +1,7 @@
+require "json"
+require "fileutils"
+require "tmpdir"
+
 # Decisions the Fastfile makes against App Store Connect before submitting a
 # version, kept apart from the lanes so they can be tested without Apple
 # (tests/app-store-release.test.rb). Objects are Spaceship::ConnectAPI models,
@@ -14,7 +18,32 @@ module AppStoreRelease
     INVALID_BINARY
   ].freeze
 
+  # Deliver groups both displays as APP_IPHONE_DUO, with ten slots total.
+  DUO_ORDER = JSON.parse(File.read(File.expand_path("../../scripts/duo-order.json", __dir__))).freeze
+
   module_function
+
+  def stage_screenshots(language, sources)
+    return nil if sources.empty?
+
+    staging = File.join(Dir.mktmpdir("novel-tracker-screenshots"), language)
+    FileUtils.mkdir_p(staging)
+    duo, regular = sources.partition { |source| File.basename(source).start_with?("duo-") }
+    regular.each do |source|
+      Dir.glob(File.join(source, "*.{jpg,jpeg,png}")).sort.each do |file|
+        FileUtils.cp(file, File.join(staging, "#{File.basename(source)}-#{File.basename(file)}"))
+      end
+    end
+    unless duo.empty?
+      directories = duo.to_h { |source| [File.basename(source), source] }
+      DUO_ORDER.each_with_index do |relative, index|
+        display, name = relative.split("/")
+        file = File.join(directories.fetch(display), name)
+        FileUtils.cp(file, File.join(staging, format("duo-%02d-%s-%s", index + 1, display, name)))
+      end
+    end
+    File.dirname(staging)
+  end
 
   # The app's App Store version for `version_string` on `platform` if it is
   # past the point of taking a new build, else nil.

@@ -30,12 +30,13 @@
 // edit form, to make the captures deterministic.
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import sharp from "sharp";
+import { duoProfiles } from "./duo-layouts.mjs";
 
 const run = promisify(execFile);
 const rootDir = path.resolve(
@@ -43,8 +44,9 @@ const rootDir = path.resolve(
   "..",
 );
 const distDir = path.join(rootDir, "dist");
-const outDir = path.join(rootDir, "store-assets", "app-store");
-const PORT = 8899;
+const outDir = process.env.NOVEL_TRACKER_CAPTURE_DIR || path.join(rootDir, "store-assets", "app-store");
+const sampleTime = Date.UTC(2026, 10, 18, 16);
+const PORT = Number(process.env.NOVEL_TRACKER_CAPTURE_PORT || 8899);
 const ORIGIN = `http://localhost:${PORT}`;
 const BUNDLE_ID = "app.noveltracker.extension";
 const keepDevices = process.argv.includes("--keep-devices");
@@ -79,13 +81,23 @@ const DEVICES = [
     folder: "macos",
   },
 ];
-const devicesToCapture = deviceKey
-  ? DEVICES.filter((device) => device.key === deviceKey)
-  : DEVICES;
-
-if (deviceKey && devicesToCapture.length === 0) {
+// Opt in so a standard capture still works on older Xcode installations.
+const layoutsOnly = deviceKey === "layouts";
+const previewDuo = deviceKey === "duo-preview";
+const previewDesktop = deviceKey === "desktop-preview";
+function selectDevices(key) {
+  if (key === "desktop-preview") return DEVICES.filter((device) => device.key === "mac");
+  if (key === "layouts") return [...DEVICES.filter(d => d.browser), ...duoProfiles(true)];
+  if (key === "duo-preview") return duoProfiles(true);
+  if (key === "duo") return duoProfiles();
+  const all = [...DEVICES, ...duoProfiles()];
+  if (key) return all.filter((device) => device.key === key);
+  return process.argv.includes("--include-duo") ? all : DEVICES;
+}
+const devicesToCapture = selectDevices(deviceKey);
+if (!devicesToCapture.length) {
   throw new Error(
-    `Unknown --device=${deviceKey}. Use --device=ipad, --device=iphone, or --device=mac.`,
+    "Unknown device. Choose iphone, ipad, mac, duo, duo-outer, duo-inner, desktop-preview or duo-preview.",
   );
 }
 
@@ -95,14 +107,12 @@ if (deviceKey && devicesToCapture.length === 0) {
 // popup in dark mode instead. Every path must differ from the one before it,
 // since that is how the open tab knows to move on.
 //
-// On iPhone, Safari presents the popup as a system sheet with its own title bar
-// that covers Safari's toolbars, which a page cannot draw over. That slot is
-// captured by hand instead (open a chapter in the simulator, tap the page menu,
-// then Novel Tracker, swipe the sheet up, and `xcrun simctl io <device>
-// screenshot`), and this script leaves the file alone.
+// On iPhone, opening the real Safari popup sheet requires manual taps.
+// Show the shipping chapter settings here so the complete set is repeatable.
 const SHOTS = [
   { name: "library", path: "capture.html" },
-  { name: "popup", path: "chapter.html", manual: ["iphone"] },
+  { name: "settings", path: "capture.html?settings", only: ["iphone"] },
+  { name: "popup", path: "chapter.html", only: ["ipad", "mac"] },
   { name: "history", path: "capture.html?history=n1" },
   { name: "search", path: "capture.html?q=cultivation" },
   // The stats and heatmap already show in the wide library shots. A phone
@@ -142,7 +152,7 @@ function readingDays(seed, { spanDays, density, recentDays = 0, perDay = 2 }) {
 }
 
 function demoLibrary() {
-  const now = Date.now();
+  const now = sampleTime;
   const at = (d) => new Date(now - d * day).toISOString();
   const novel = ({
     id,
@@ -161,7 +171,8 @@ function demoLibrary() {
     title,
     sourceSite: site,
     novelHomeUrl: home,
-    lastReadChapterUrl: `${home}/chapter-${chapter}`,
+    lastReadChapterUrl:
+      id === "n1" ? `${home}/chapter/${chapter}` : `${home}/chapter-${chapter}`,
     lastReadChapterLabel: label,
     coverImageUrl: `${ORIGIN}/covers/${id}.svg`,
     status,
@@ -173,7 +184,10 @@ function demoLibrary() {
     chapterHistory: days.map((d, i) => {
       const number = chapter - days.length + i + 1;
       return {
-        url: `${home}/chapter-${number}`,
+        url:
+          id === "n1"
+            ? `${home}/chapter/${number}`
+            : `${home}/chapter-${number}`,
         label: i === days.length - 1 ? label : `Chapter ${number}`,
         readAt: at(d),
       };
@@ -343,6 +357,15 @@ function captureHarness(optionsHtml) {
   const stub = `    <meta name="apple-mobile-web-app-capable" content="yes">
     <script>
       window.browser = {
+        storage: { local: {
+          async get(keys) {
+            return Object.fromEntries([].concat(keys).map(key => [key, JSON.parse(localStorage.getItem(key) || "null") ?? undefined]));
+          },
+          async set(items) {
+            for (const [key, value] of Object.entries(items)) localStorage.setItem(key, JSON.stringify(value));
+          },
+          async remove(keys) { for (const key of [].concat(keys)) localStorage.removeItem(key); }
+        } },
         runtime: {
           sendMessage: async (message) =>
             message?.type === "novel-tracker:account-status"
@@ -351,7 +374,7 @@ function captureHarness(optionsHtml) {
           // What Safari reports, so iOS shows "Sign in with the app" and the
           // Mac shows the provider buttons.
           getPlatformInfo: async () => ({
-            os: /iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 ? "ios" : "mac"
+            os: /iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 0 ? "ios" : "mac"
           })
         }
       };
@@ -360,6 +383,11 @@ function captureHarness(optionsHtml) {
         for (let tries = 0; tries < 50 && !document.querySelector("#library .card"); tries += 1) {
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
+        await document.fonts.ready;
+        await Promise.race([
+          Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))),
+          new Promise(resolve => setTimeout(resolve, 1500))
+        ]);
         const card = (id) => document.querySelector(\`#library .card[data-id="\${id}"]\`);
         // The top bar and filter bar stick, so land the target just below both.
         const reveal = (element) => {
@@ -369,6 +397,7 @@ function captureHarness(optionsHtml) {
           const top = element.getBoundingClientRect().top + scrollY;
           scrollTo({ top: Math.max(0, top - stuck - 20), behavior: "instant" });
         };
+        if (params.has("settings")) document.getElementById("settings-menu").open = true;
         const q = params.get("q");
         if (q) {
           const search = document.querySelector("#search");
@@ -413,7 +442,11 @@ function captureHarness(optionsHtml) {
 const FOLLOW = `    <script>
       setInterval(async () => {
         try {
-          const next = await (await fetch("/__shot", { cache: "no-store" })).text();
+          const ready = (document.documentElement.dataset.captureReady && document.querySelector("#library .card")) ||
+            document.querySelector("iframe")?.contentDocument?.querySelector("#save-button:not([disabled])");
+          const current = location.pathname.slice(1) + location.search;
+          const query = ready && !document.hidden ? "?ready=" + encodeURIComponent(current) : "";
+          const next = await (await fetch("/__shot" + query, { cache: "no-store" })).text();
           if (next && next !== location.pathname.slice(1) + location.search) location.replace("/" + next);
         } catch {}
       }, 400);
@@ -424,6 +457,17 @@ function seedPage(novels) {
   return `<!doctype html><meta charset="utf-8"><title>Seeding</title><script>
 localStorage.setItem("novel-tracker:novels", ${JSON.stringify(JSON.stringify(novels))});
 localStorage.removeItem("novel-tracker:sync-state");
+localStorage.removeItem("novel-tracker:library");
+const home = "https://www.royalroad.com/fiction/44001/the-lantern-archivist";
+localStorage.setItem("novel-tracker:new-chapters", JSON.stringify({
+  novels: {n1: {latest: {url: home+"/chapter/215", label: "Chapter 215: Dawn"}, keys: ["212","213","214","215"]}}
+}));
+const today = new Date();
+const key = [today.getFullYear(), String(today.getMonth()+1).padStart(2,"0"), String(today.getDate()).padStart(2,"0")].join("-");
+localStorage.setItem("novel-tracker:reading-time", JSON.stringify({
+  days: {[key]: 8040},
+  novels: {n1: {seconds: 8040, chapters: [210,211,212].map(n => ({url: home+"/chapter/"+n, seconds: 480}))}}
+}));
 location.replace("capture.html");
 </script>`;
 }
@@ -599,6 +643,7 @@ async function startServer(extra, state) {
     const url = new URL(request.url, ORIGIN);
     const name = url.pathname.replace(/^\//, "") || "index.html";
     if (name === "__shot") {
+      if (url.searchParams.get("ready") === state.current) state.ready = true;
       response.writeHead(200, {
         "content-type": "text/plain",
         "cache-control": "no-store",
@@ -606,9 +651,16 @@ async function startServer(extra, state) {
       return response.end(state.current);
     }
     if (extra[name]) {
-      response.writeHead(200, {
-        "content-type": MIME[path.extname(name)] || MIME[".html"],
-      });
+      if (name.endsWith(".html") && !layoutsOnly) console.log("Serving " + name);
+      response.setHeader("content-type", MIME[path.extname(name)] || MIME[".html"]);
+      if (name.endsWith(".html")) {
+        response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:");
+        const clock = `<script>const RealDate = Date; window.Date = class extends RealDate {
+          constructor(...args) { super(...(args.length ? args : [${sampleTime}])); }
+          static now() { return ${sampleTime}; }
+        };</script>`;
+        return response.end(extra[name].replace(/<!doctype html>/i, match => match + clock));
+      }
       return response.end(extra[name]);
     }
     const file = path.join(distDir, name);
@@ -633,7 +685,7 @@ async function startServer(extra, state) {
 async function simctl(args) {
   const { stdout } = await run("xcrun", ["simctl", ...args], {
     encoding: "utf8",
-    timeout: 180_000,
+    timeout: args[0] === "bootstatus" ? 480_000 : 180_000,
   });
   return stdout;
 }
@@ -642,12 +694,16 @@ async function simctl(args) {
 // seeded storage from an older library, and possibly an unfinished
 // ASWebAuthenticationSession whose prompt would sit above Safari in every shot.
 async function ensureDevice(device) {
-  if ((await simctl(["list", "devices"])).includes(device.name))
-    await deleteDevice(device);
-  await simctl(["create", device.name, device.deviceType]);
-  console.log(`Booting ${device.name} and waiting for it to be ready...`);
+  // Use this run's UUID for every command, including cleanup. Never delete
+  // a developer's existing simulator with the same display name.
+  const name = device.name + "-" + process.pid;
+  device.name = (await simctl(["create", name, device.deviceType])).trim();
+  console.log(
+    `Booting ${name} (${device.name}) and waiting for it to be ready...`,
+  );
   await simctl(["boot", device.name]);
   await simctl(["bootstatus", device.name, "-b"]);
+  if (device.side) await waitForDisplay(device);
   // A fresh iPhone's Safari shows a "View Bookmarks, Share Menu, and Open
   // Tabs" tip over the toolbar until it is tapped away. TipKit honours this
   // default, the same switch as its -com.apple.TipKit.HideAllTips argument.
@@ -667,7 +723,8 @@ async function ensureDevice(device) {
     device.name,
     "override",
     "--time",
-    "9:41",
+    // simctl requires fractional seconds to recognize an ISO date.
+    new Date(2026, 10, 18, 9, 41).toISOString(),
     "--dataNetwork",
     "wifi",
     "--wifiMode",
@@ -688,7 +745,7 @@ async function ensureDevice(device) {
 
 function shotFile(device, index, shot) {
   return path.join(
-    outDir,
+    previewDuo || previewDesktop ? path.join(rootDir, "build", deviceKey) : outDir,
     device.folder,
     `${String(index).padStart(2, "0")}-${shot.name}.jpg`,
   );
@@ -703,10 +760,57 @@ async function deleteDevice(device) {
 
 async function assertSize(device, file) {
   const meta = await sharp(file).metadata();
+  if (
+    device.side &&
+    (await sharp(file).stats()).channels
+      .slice(0, 3)
+      .every((channel) => channel.stdev < 2)
+  ) {
+    throw Error(
+      device.key +
+        " returned a blank image. Check the active display in DeviceHub.",
+    );
+  }
   if (`${meta.width}x${meta.height}` !== device.size) {
     throw new Error(
       `${device.key} produced ${meta.width}x${meta.height}, expected ${device.size}. App Store slots require exact dimensions.`,
     );
+  }
+}
+
+// simctl can select a display, but an inactive screen may return a black PNG.
+// Wait for an actual frame, never stretch or crop a different screen to fit.
+async function waitForDisplay(device) {
+  const helper = process.env.NOVEL_TRACKER_DUO_HINGE;
+  if (helper) {
+    await run(helper, ["-d", device.name, device.pose], { timeout: 30000 });
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
+  const probe = path.join(rootDir, "build", device.name + "-display.png");
+  await mkdir(path.dirname(probe), { recursive: true });
+  try {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      try {
+        await simctl([
+          "io",
+          device.name,
+          "screenshot",
+          "--display=" + device.screen,
+          probe,
+        ]);
+        await assertSize(device, probe);
+        return;
+      } catch (error) {
+        if (attempt === 59) throw error;
+        if (attempt === 0)
+          console.log(
+            `In DeviceHub set ${device.name} to ${device.pose} (${device.size}). Waiting for the active display...`,
+          );
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+    }
+  } finally {
+    await rm(probe, { force: true });
   }
 }
 
@@ -716,22 +820,9 @@ async function captureSimulator(device, shots, appPath, state) {
   let tabOpen = false;
 
   for (const shot of shots) {
-    if (shot.app && !appPath) {
-      console.warn(
-        `Skipping the app screenshot for ${device.name}: set NOVEL_TRACKER_APP_PATH to a simulator build of Novel Tracker.app.`,
-      );
-      continue;
-    }
     index += 1;
     const target = shotFile(device, index, shot);
-    const raw = `${target}.png`;
-    if (shot.manual?.includes(device.key)) {
-      console.log(
-        `${path.relative(rootDir, target)}  kept: captured by hand (${shot.name})`,
-      );
-      continue;
-    }
-
+    const raw = path.join(rootDir, "build", device.name + "-shot.png");
     console.log(`Capturing ${device.key}: ${shot.name}...`);
     await simctl([
       "ui",
@@ -747,32 +838,58 @@ async function captureSimulator(device, shots, appPath, state) {
       );
       await simctl(["launch", device.name, BUNDLE_ID]);
     } else {
+      state.ready = false;
       state.current = shot.path;
       if (!tabOpen) {
         // The seed page stores the library, then hands off to the shot.
-        await simctl(["openurl", device.name, `${ORIGIN}/seed.html`]);
+        try {
+          await simctl(["openurl", device.name, `${ORIGIN}/seed.html`]);
+        } catch (error) {
+          if (!/timed out/i.test(error.message)) throw error;
+          await simctl(["openurl", device.name, `${ORIGIN}/seed.html`]);
+        }
         tabOpen = true;
       }
     }
-    // A freshly-created simulator can display Safari onboarding cards and
-    // transient system tips while the first URL is still loading. Give the
-    // first capture enough time for those to settle and the seeded library to
-    // render; later shots only navigate the open tab.
-    const settleTime = index === 1 ? 20_000 : 6_000;
-    await new Promise((resolve) => setTimeout(resolve, settleTime));
+    // A fresh Safari profile may still be showing Start Page after openurl
+    // returns. Wait for the foreground page to report the requested UI.
+    if (!shot.app) {
+      for (let tick = 0; !state.ready && tick < 240; tick++) {
+        if (tick === 90 && index === 1) {
+          console.log("Still waiting for Safari. Reopening the seed page.");
+          await simctl(["openurl", device.name, `${ORIGIN}/seed.html`]);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      if (!state.ready) {
+        const diagnostic = path.join(rootDir, "build", "failed-" + device.folder + ".png");
+        await simctl(["io", device.name, "screenshot",
+          ...(device.side ? ["--display=" + device.screen] : []), diagnostic])
+          .catch(error => console.warn("Cannot save simulator frame:", error.message));
+        throw Error("Safari did not render " + shot.path);
+      }
+    }
+    // Let the system chrome and scroll animations settle.
+    await new Promise((resolve) =>
+      setTimeout(resolve, shot.app ? 6000 : index === 1 ? 20000 : 3000),
+    );
 
-    await simctl(["io", device.name, "screenshot", raw]);
+    await simctl([
+      "io",
+      device.name,
+      "screenshot",
+      ...(device.side ? ["--display=" + device.screen] : []),
+      raw,
+    ]);
     await assertSize(device, raw);
     await sharp(raw)
       .jpeg({ quality: 92, chromaSubsampling: "4:4:4" })
       .toFile(target);
-    await run("rm", ["-f", raw]);
+    await rm(raw, { force: true });
     console.log(
       `${path.relative(rootDir, target)}  ${device.size}  (${shot.name})`,
     );
   }
-
-  if (!keepDevices) await deleteDevice(device);
 }
 
 // The Mac app is a Safari extension, so its screenshots are the same pages at
@@ -786,10 +903,15 @@ async function captureBrowser(device, shots, state) {
     for (const shot of shots) {
       index += 1;
       const target = shotFile(device, index, shot);
-      console.log(`Capturing ${device.key}: ${shot.name}...`);
+      console.log(`${layoutsOnly ? "Checking" : "Capturing"} ${device.folder}: ${shot.name}...`);
       const context = await browser.newContext({
+        reducedMotion: "reduce",
+        locale: "en-US",
+        timezoneId: "UTC",
         viewport: device.viewport,
-        deviceScaleFactor: 2,
+        deviceScaleFactor: layoutsOnly ? 1 : device.side ? 3 : 2,
+        isMobile: Boolean(device.side),
+        hasTouch: Boolean(device.side),
         colorScheme: shot.dark ? "dark" : "light",
       });
       const page = await context.newPage();
@@ -808,14 +930,67 @@ async function captureBrowser(device, shots, state) {
       // The follow script polls, so the network never idles; wait for covers
       // (lazy ones in a closed list never load, so they are skipped).
       for (const frame of page.frames()) {
+        await frame.evaluate(() => document.fonts.ready.then(() => true));
         await frame.waitForFunction(() =>
           [...document.images].every(
             (image) => image.complete || image.loading === "lazy",
           ),
         );
       }
-      await page.waitForTimeout(800);
-      const png = await page.screenshot({ type: "png" });
+      if (!layoutsOnly) await page.waitForTimeout(800);
+      if (device.side) {
+        if (shot.name === "library" || shot.name === "settings") {
+          const first = page.locator("#library .card").first();
+          await first.waitFor();
+          if ((await first.boundingBox()).y >= device.viewport.height) {
+            throw Error(device.folder + " has no book visible on first load");
+          }
+          // Safari can reserve a rail on either display. Exercise the
+          // reduced viewport as well as the full-size browser preview.
+          for (const width of [
+            device.viewport.width - 84,
+            device.viewport.width,
+          ]) {
+            await page.setViewportSize({ ...device.viewport, width });
+            const overlap = await page.evaluate(() => {
+              const logo = document
+                .querySelector(".brand-mark")
+                .getBoundingClientRect();
+              const signIn = document
+                .querySelector("#sign-in-app")
+                .getBoundingClientRect();
+              const panel = document
+                .querySelector("#settings-menu[open] .data-menu-panel")
+                ?.getBoundingClientRect();
+              return (
+                (panel && (panel.left < 0 || panel.right > innerWidth)) ||
+                signIn.left < logo.right ||
+                document.documentElement.scrollWidth > innerWidth + 1
+              );
+            });
+            if (overlap)
+              throw Error(
+                device.folder + " header overlaps at " + width + "px",
+              );
+          }
+          if (!layoutsOnly) await page.waitForTimeout(400);
+        }
+        await page.locator("#library .card").first().waitFor();
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        );
+        if (overflow > 1)
+          throw new Error(
+            `${device.folder} ${shot.name} overflows by ${overflow}px`,
+          );
+      }
+      if (layoutsOnly) {
+        if (!device.side && await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1))
+          throw Error("Desktop overflow on " + shot.name);
+        await context.close();
+        continue;
+      }
+      const png = await page.screenshot({ type: "png", animations: "disabled", caret: "hide" });
       await context.close();
       const image = sharp(png);
       const meta = await image.metadata();
@@ -824,11 +999,14 @@ async function captureBrowser(device, shots, state) {
           `${device.key} produced ${meta.width}x${meta.height}, expected ${device.size}.`,
         );
       }
-      await image
-        .jpeg({ quality: 92, chromaSubsampling: "4:4:4" })
-        .toFile(target);
+      const jpeg = image.jpeg({ quality: 92, chromaSubsampling: "4:4:4" });
+      if (previewDesktop) {
+        await sharp(await jpeg.toBuffer()).resize(1280, 800).jpeg({ quality: 88 }).toFile(target);
+      } else {
+        await jpeg.toFile(target);
+      }
       console.log(
-        `${path.relative(rootDir, target)}  ${device.size}  (${shot.name})`,
+        `${path.relative(rootDir, target)}  ${previewDesktop ? "1280x800" : device.size}  (${shot.name})`,
       );
     }
   } finally {
@@ -843,10 +1021,19 @@ async function main() {
     );
   }
 
+  await mkdir(path.join(rootDir, "build"), { recursive: true });
   const appPath = process.env.NOVEL_TRACKER_APP_PATH;
   if (appPath && !existsSync(appPath))
     throw new Error(`NOVEL_TRACKER_APP_PATH does not exist: ${appPath}`);
 
+  if (
+    !serveOnly && devicesToCapture.some((device) => !device.browser) &&
+    !appPath
+  ) {
+    throw Error(
+      "Set NOVEL_TRACKER_APP_PATH to the simulator app for native captures.",
+    );
+  }
   const novels = demoLibrary();
   const optionsHtml = await readFile(
     path.join(distDir, "options.html"),
@@ -880,12 +1067,26 @@ async function main() {
 
   try {
     for (const device of devicesToCapture) {
-      await mkdir(path.join(outDir, device.folder), { recursive: true });
+      if (!layoutsOnly) await mkdir(path.dirname(shotFile(device, 1, SHOTS[0])), {
+        recursive: true,
+      });
       const shots = SHOTS.filter(
-        (shot) => !shot.only || shot.only.includes(device.key),
+        (shot) =>
+          (!layoutsOnly || ["library", "settings", "popup", "edit"].includes(shot.name)) &&
+          !(device.browser && shot.app) &&
+          (!shot.only ||
+            shot.only.includes(device.side ? "iphone" : device.key)),
       );
       if (device.browser) await captureBrowser(device, shots, state);
-      else await captureSimulator(device, shots, appPath, state);
+      else {
+        const originalName = device.name;
+        try {
+          await captureSimulator(device, shots, appPath, state);
+        } finally {
+          if (!keepDevices && device.name !== originalName)
+            await deleteDevice(device);
+        }
+      }
     }
   } finally {
     server.close();

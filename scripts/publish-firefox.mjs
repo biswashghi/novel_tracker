@@ -1,14 +1,12 @@
 #!/usr/bin/env node
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { delivered, recordDelivery, report } from './listing-delivery.mjs';
 import { createAmoClient } from './amo-api.mjs';
-import { SCREENSHOT_SETS, loadReleasePlan, packageVersion, shouldUploadScreenshots } from './release-plan.mjs';
-
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import { loadReleasePlan, packageVersion } from './release-plan.mjs';
 
 const required = ['AMO_API_KEY', 'AMO_API_SECRET'];
 const missing = required.filter((key) => !process.env[key]);
@@ -35,25 +33,13 @@ if (plan.errors.length) {
   process.exit(1);
 }
 
-// AMO's screenshot size for extensions. The Mac App Store captures are the
-// same 16:10 pages, so they're scaled down rather than kept twice.
-const PREVIEW_SIZE = { width: 1280, height: 800 };
-
-async function previewImages() {
-  const { default: sharp } = await import('sharp');
-  const images = [];
-  for (const directory of SCREENSHOT_SETS.firefox) {
-    const files = readdirSync(path.join(root, directory)).filter((name) => /\.(jpe?g|png)$/i.test(name)).sort();
-    for (const name of files) {
-      const data = await sharp(path.join(root, directory, name))
-        .resize(PREVIEW_SIZE.width, PREVIEW_SIZE.height, { fit: 'cover' })
-        .jpeg({ quality: 88 })
-        .toBuffer();
-      images.push({ name: name.replace(/\.\w+$/, '.jpg'), data });
-    }
-  }
-  return images;
-}
+const candidate = path.resolve(path.dirname(zipPath), '..');
+const release = JSON.parse(await readFile(path.join(candidate, 'release-manifest.json')));
+const previews = release.entries.filter(entry => entry.group === 'browser');
+if (release.version !== plan.version || previews.length !== 8) throw Error('Invalid Firefox listing candidate');
+const images = await Promise.all(previews.map(async entry => ({
+  name: path.basename(entry.path), data: await readFile(path.join(candidate, 'listing', entry.path))
+})));
 
 // `web-ext sign` builds and submits from a source *directory* — it has no
 // flag to accept a pre-built zip directly (confirmed against `web-ext sign
@@ -115,16 +101,17 @@ try {
 
       await rm(metadataPath, { force: true });
       if (result.error) throw result.error;
-      exitCode = result.status ?? 0;
+      exitCode = result.status ?? 1;
     }
 
     // Screenshots belong to the listing rather than the version; replace
     // them only once the version itself went through, and only if changed.
-    if (exitCode === 0 && shouldUploadScreenshots(plan, 'firefox')) {
-      const { added, removed } = await amo.replacePreviews(await previewImages());
+    if (exitCode === 0 && release.replace.firefox && !delivered(release, 'firefox')) {
+      const { added, removed } = await amo.replacePreviews(images);
+      recordDelivery(release, 'firefox');
       console.log(`Replaced the Firefox listing's screenshots (${removed} old, ${added} new).`);
     } else if (exitCode === 0) {
-      console.log("Kept the Firefox listing's current screenshots.");
+      report("Kept the Firefox listing's current screenshots.");
     }
   }
 } finally {

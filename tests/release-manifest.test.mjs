@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { rm, cp, unlink, mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { after } from "node:test";
 import test from 'node:test';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -10,8 +11,18 @@ const script = path.join(root, 'scripts/release-manifest.mjs');
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 
+const temporary = await mkdtemp(path.join(tmpdir(), 'listing-test-'));
+after(() => rm(temporary, {recursive: true, force: true}));
+const generated = process.env.NOVEL_TRACKER_TEST_LISTING || path.join(temporary, 'listing');
+if (!process.env.NOVEL_TRACKER_TEST_LISTING) {
+  execFileSync(process.execPath, ['scripts/listing-assets.mjs'], {
+    cwd: root, env: { ...process.env, NOVEL_TRACKER_ARTWORK_DIR: temporary }
+  });
+}
+
 async function fixture() {
-  const directory = await mkdtemp(path.join(tmpdir(), 'novel-release-manifest-'));
+  const directory = await mkdtemp(path.join(temporary, 'novel-release-manifest-'));
+  await cp(generated, path.join(directory, 'listing'), { recursive: true });
   const artifactDirectory = path.join(directory, 'artifacts');
   await mkdir(artifactDirectory);
 
@@ -40,6 +51,10 @@ test('release manifest binds all store packages to one version and commit', asyn
 
   const contents = JSON.parse(await readFile(manifest, 'utf8'));
   assert.equal(contents.commit, commit);
+  const reviewed = JSON.parse(await readFile(path.join(root, 'store-assets/listing-sha256.json')));
+  const actual = Object.fromEntries(contents.entries.filter(entry => entry.format).map(entry => [entry.path, entry.sha256]));
+  assert.equal(Object.keys(actual).length, 50);
+  assert.deepEqual(actual, reviewed);
   assert.ok(Number.isInteger(contents.appleBuildNumber));
   assert.match(contents.schemaMigration.version, /^\d{4}_/);
   assert.deepEqual(
@@ -59,4 +74,25 @@ test('release manifest verification rejects a changed package', async () => {
   const verified = run(['verify', manifest]);
   assert.notEqual(verified.status, 0);
   assert.match(verified.stderr, /verification failed for chrome/);
+});
+
+test('listing verification rejects reordering, extra files, altered images and missing captures', async () => {
+  const { artifacts, manifest } = await fixture();
+  assert.equal(run(['create', manifest, ...artifacts]).status, 0);
+  const original = await readFile(manifest);
+  const edited = JSON.parse(original);
+  edited.entries.reverse();
+  await writeFile(manifest, JSON.stringify(edited));
+  assert.match(run(['verify', manifest]).stderr, /Listing verification failed/);
+  await writeFile(manifest, original);
+  const listing = path.join(path.dirname(manifest), 'listing');
+  const extra = path.join(listing, 'extra.txt');
+  await writeFile(extra, 'unexpected');
+  assert.notEqual(run(['verify', manifest]).status, 0);
+  await unlink(extra);
+  const shot = path.join(listing, 'ios/01-library.jpg');
+  await writeFile(shot, Buffer.concat([await readFile(shot), Buffer.from([1])]));
+  assert.notEqual(run(['verify', manifest]).status, 0);
+  await unlink(shot);
+  assert.notEqual(run(['verify', manifest]).status, 0);
 });

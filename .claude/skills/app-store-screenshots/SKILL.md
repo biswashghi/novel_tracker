@@ -20,6 +20,26 @@ old upscaled promo tiles). Demo content is invented — titles, covers, and
 reading history come from `demoLibrary()` / `coverSvg()` in the script. Never
 ship third-party cover art, site logos, or real novel pages (guideline 5.2.1).
 
+For a clean run with all devices use `npm ci`, `bundle install`,
+`npx playwright install chromium`, and `npm run assets:all`. The last command
+builds the app, captures in a new folder under `build/`, and creates
+`build/listing/gallery.html`. For unattended Duo capture see the helper
+instructions below. CI pins Xcode 27.2 and verifies the helper checksums.
+The **Store artwork and native screenshots** workflow is manual only.
+For its output, extract the contents of the `listing-assets` artifact into
+an empty `build/listing/` on the same commit.
+
+Review `build/listing/gallery.html` and the remaining Duo images, then run
+`npm run store:approve`. This replaces the tracked Apple and browser images,
+both promo tiles and `store-assets/listing-sha256.json` from the local bundle.
+Check the diff, run `npm run store:bundle`, then commit the reviewed files.
+The approval command has no effect on GitHub environments or store publishing.
+
+The following steps are for updating individual tracked examples. After
+a partial refresh, run `npm run store:assets` and
+`node scripts/listing-assets.mjs --fresh` to rebuild the review folder
+from the Apple examples before reviewing and updating checksums.
+
 ## 1. Build
 
 ```bash
@@ -48,10 +68,10 @@ pages at `http://localhost:8899/seed.html` for previewing in a browser.
 
 What the script handles (don't re-solve these):
 
-- **Fresh simulators every run** (`NT-appstore-6.5in`, `NT-appstore-13in`):
-  deleted and recreated, so leftover tabs, storage, or auth prompts never leak
-  in. It will delete a simulator you configured by hand — capture manual shots
-  first.
+- **Fresh simulators every run** use unique names and only this run's UUIDs
+  for boot, capture and cleanup. Use `--keep-devices` for inspection.
+- **iPhone slot 02** shows the real library settings panel. The iPhone Safari
+  popup is a separate system sheet and is never simulated in a listing image.
 - **One Safari tab**: `openurl` opens a new tab per call, so it opens
   `seed.html` once and every page polls `/__shot` to follow the script.
 - **Safari's first-run tip** is hidden with the global default
@@ -60,45 +80,41 @@ What the script handles (don't re-solve these):
 - **Safari is closed before the app shot** so no "◀ Safari" back link shows.
 - Dark shots switch `simctl ui appearance dark` (Chromium `colorScheme` on Mac).
 
-## 3. Manual shot: iPhone popup (`ios/02-popup.jpg`)
+## 3. Verify
 
-On iPhone, Safari shows the popup as a system sheet (its own "Novel Tracker"
-title bar and blue ✓, covering Safari's toolbars). A page can't draw over
-Safari's chrome and `simctl` can't tap, so the script skips this slot
-(`manual: ["iphone"]`) and never overwrites the file. Capture it with the iOS
-Simulator control tool (points for iPhone 14 Plus, 428×926):
+Run `npm run store:assets`. Look at every screenshot in
+`build/brand/captures.jpg` for loading screens, Safari tips, clipping,
+incorrect covers or stale UI. Inspect the native JPEGs at full size if needed.
+The iPad popup and continue shots use the shipping popup in a scripted
+popover. Check their presentation against Safari on iPad before submission.
 
-1. Boot `NT-appstore-6.5in`, install the app, and pin the status bar:
-   `xcrun simctl status_bar NT-appstore-6.5in override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100`
-2. Enable the extension: `xcrun simctl openurl <dev> "App-prefs:SAFARI&path=WEB_EXTENSIONS"`,
-   tap Extensions → Novel Tracker → Allow Extension. The simulator lags; wait
-   2–4 s and screenshot before each tap.
-3. Press HOME first, then `openurl` a supported chapter page. Opening from
-   Settings leaves a "◀ Settings" back link in the status bar.
-4. Tap the page-menu button at the left of the address pill (~113, 868), then
-   "Novel Tracker" in the menu (its y shifts when Safari shows a tip; read it
-   off a screenshot). Tap "Allow for One Day" if prompted.
-5. Swipe the sheet up (214,470 → 214,80) to its full height. Half height cuts
-   off at the Save bookmark button, and the page behind shows.
-6. `xcrun simctl io NT-appstore-6.5in screenshot <scratch>/popup.png`, then
-   convert it to `store-assets/app-store/ios/02-popup.jpg` (sharp, jpeg q92,
-   4:4:4) and check it's 1284×2778.
+## iPhone Duo
 
-The real sheet only shows the site's name, title, and URL as field text. The
-"Already tracking…" state (the novel saved once before) is the strongest.
+Run `npm run store:duo:preview` after building the extension. The seven web
+shots run on both displays at 3× in both orientations. These Chromium checks
+fail on horizontal overflow or a missing first card. They go to
+`build/duo-preview/` only. The native app shot requires a simulator.
 
-## 4. Verify
+For native captures, install a Duo-compatible runtime (iOS 27.1 or later)
+and set `NOVEL_TRACKER_APP_PATH` as above. Use `npm run store:duo` for both
+sets, or `npm run store:screenshots -- --include-duo` for every platform.
+To repeat one display use `--device=duo-outer` or `--device=duo-inner`.
 
-Build a contact sheet per folder with sharp and look at every image: no Safari
-tips, no blank or loading pages, no back links in the status bar, no stale
-library (initials instead of covers), correct dimensions.
+| Folder under store-assets/app-store | Device Hub pose | Native size |
+| --- | --- | --- |
+| duo-outer | Closed, portrait | 1398×2034 |
+| duo-inner | Open, landscape | 2853×2007 |
 
-## Open items
+Set the requested pose in Device Hub when prompted. For unattended runs
+set `NOVEL_TRACKER_DUO_HINGE` to the absolute path of a trusted simulator
+[hinge](https://github.com/artemnovichkov/hinge) executable. The script calls
+it with `-d <disposable-device-uuid> closed` or `open`. This optional development
+tool is never bundled. A black frame or a wrong size fails the capture.
 
-- The iPad popup (`ipad/02-popup`, `ipad/05-continue`) is still the scripted
-  stand-in: a popover anchored top-right. It hasn't been checked against a
-  real iPad popup the way the iPhone one was.
-- `popup.css` fixes the popup at 390px, so wider phones show an empty strip on
-  the right of the real sheet.
-- `scripts/generate-appstore-screenshots.mjs` is the old rejected upscale path;
-  don't use it.
+Run `npm run store:assets` to review both native sets. Use the dedicated
+duo-outer and duo-inner folders in the branding artifact for App Store Connect.
+Fastlane groups both displays in one ten-image set. App Store releases
+stage five captures from each display in the order defined by
+`AppStoreRelease::DUO_ORDER`. Keep all sixteen captures for review. Check the
+[Apple screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications)
+before submission.

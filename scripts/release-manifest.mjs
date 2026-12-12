@@ -1,5 +1,9 @@
 #!/usr/bin/env node
 
+import { changes } from './listing-delivery.mjs';
+import { inspectListing, fingerprints } from './listing-assets.mjs';
+import { loadReleasePlan } from './release-plan.mjs';
+import { appendFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFile, stat, writeFile } from 'node:fs/promises';
@@ -44,7 +48,7 @@ async function describeArtifact(artifactArgument) {
 }
 
 function validateShape(manifest) {
-  if (manifest.schemaVersion !== 1) throw new Error('Unsupported release manifest schema.');
+  if (manifest.schemaVersion !== 2) throw new Error('Unsupported release manifest schema.');
   if (manifest.version !== packageJson.version) {
     throw new Error(`Manifest version ${manifest.version} does not match package.json ${packageJson.version}.`);
   }
@@ -84,6 +88,18 @@ function validateShape(manifest) {
   }
 }
 
+const entries = await inspectListing(path.join(manifestDirectory, 'listing'));
+const digests = fingerprints(entries);
+const plan = loadReleasePlan(packageJson.version);
+
+async function verifyInventory(artifacts) {
+  const paths = (await readdir(manifestDirectory, { recursive: true, withFileTypes: true }))
+    .filter(p => !p.isDirectory()).map(p => path.relative(manifestDirectory, path.join(p.parentPath, p.name)))
+    .filter(p => !p.startsWith('listing/') && p !== path.basename(manifestPath)).sort();
+  if (JSON.stringify(paths) !== JSON.stringify(artifacts.map(a => a.path).sort()))
+    throw Error('Unexpected or missing release package');
+}
+
 if (mode === 'create') {
   if (artifactArguments.length !== 3) {
     throw new Error('Exactly three release ZIP paths are required.');
@@ -91,7 +107,8 @@ if (mode === 'create') {
 
   const artifacts = await Promise.all(artifactArguments.map(describeArtifact));
   const manifest = {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    entries, digests,
     version: packageJson.version,
     commit: expectedCommit,
     appleBuildNumber: expectedAppleBuild,
@@ -110,6 +127,19 @@ if (mode === 'create') {
     artifacts: artifacts.sort((left, right) => left.platform.localeCompare(right.platform)),
   };
   validateShape(manifest);
+  await verifyInventory(artifacts);
+  const previous = process.env.LISTING_BASELINE
+    ? JSON.parse(await readFile(process.env.LISTING_BASELINE, 'utf8')).published || {} : {};
+  manifest.previous = previous;
+  manifest.replace = changes(plan, digests, previous);
+  const summary = ['## Listing review', 'Download release-candidate and open listing/gallery.html before approval.', ''];
+  for (const [store, digest] of Object.entries(digests)) {
+    const manual = store === 'chrome';
+    const replace = manifest.replace[store];
+    summary.push('- ' + store + ' — ' + (replace ? (manual ? 'manual dashboard review' : 'replace') : 'keep') +
+      (!previous[store] ? ' (no previous delivery recorded)' : '') + ' · ' + digest.slice(0,12));
+  }
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, summary.join('\n') + '\n');
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   console.log(`Created release manifest at ${manifestPath}`);
 } else {
@@ -118,6 +148,11 @@ if (mode === 'create') {
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   validateShape(manifest);
 
+  await verifyInventory(manifest.artifacts);
+  if (JSON.stringify(manifest.replace) !== JSON.stringify(changes(plan, digests, manifest.previous)) ||
+      JSON.stringify(manifest.entries) !== JSON.stringify(entries) ||
+      JSON.stringify(manifest.digests) !== JSON.stringify(digests))
+    throw Error('Listing verification failed for file contents, metadata or order');
   for (const expected of manifest.artifacts) {
     const actual = await describeArtifact(path.resolve(manifestDirectory, expected.path));
     if (
