@@ -137,9 +137,12 @@ supported site already has a host permission. A pass every 30 minutes checks
 at most 12 novels, 4 per site, each at most every 6 hours, with
 `If-None-Match`/`If-Modified-Since`, a doubling backoff on 403/429/5xx, and no
 cookies. The library page asks for a pass when it opens (Safari on iOS). An
-on/off toggle sits in the top bar; off also deletes what was fetched. Still to
-do: the other sites (HTML, so an offscreen document on Chrome), the toolbar
-badge, opt-in notifications, and B3's remote kill switch.
+on/off toggle sits in the top bar; off also deletes what was fetched. The toolbar
+badge counts novels with new chapters, and notifications are opt-in through
+`optional_permissions` (asked for when switched on, so updating the extension
+prompts no one; Safari has no notifications API and its build drops the
+permission). Still to do: the other sites (HTML, so an offscreen document on
+Chrome) and B3's remote kill switch.
 
 The original sketch:
 

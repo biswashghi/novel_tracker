@@ -1201,8 +1201,19 @@ a.top-action {
   height: 12px;
 }
 
-.new-chapter-toggle[aria-pressed="false"] svg {
+.new-chapter-menu.is-off .data-menu-toggle svg {
   opacity: 0.4;
+}
+
+.setting-item {
+  cursor: pointer;
+}
+
+.setting-item input {
+  flex: none;
+  margin: 2px 0 0;
+
+  accent-color: var(--copper);
 }
 
 .progress-count {

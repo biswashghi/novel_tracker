@@ -784,7 +784,8 @@ function createNewChaptersPill({ count, latest }) {
 
 async function readNewChapters() {
   const stored = (await getStorageLocal()?.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY])) || {};
-  newChapterChecks = stored[NEW_CHAPTER_SETTINGS_KEY]?.enabled !== false;
+  newChapterSettings = stored[NEW_CHAPTER_SETTINGS_KEY] || {};
+  newChapterChecks = newChapterSettings.enabled !== false;
   renderNewChapterToggle();
   return newChapterChecks ? stored[NEW_CHAPTERS_KEY]?.novels || {} : {};
 }
@@ -1106,23 +1107,46 @@ const THEME_KEY = "novel-tracker:theme";
 const THEME_CHOICES = ["system", "light", "dark"];
 const THEME_LABELS = { system: "match system", light: "light", dark: "dark" };
 const themeToggle = document.querySelector("#theme-toggle");
-const newChapterToggle = document.querySelector("#new-chapter-toggle");
+const newChapterMenu = document.querySelector("#new-chapter-menu");
+const checkNewChaptersInput = document.querySelector("#check-new-chapters");
+const notifyNewChaptersInput = document.querySelector("#notify-new-chapters");
+let newChapterSettings = {};
+
+// Safari has no notifications API, so the build leaves the permission out.
+const canNotify = Boolean(getExtensionApi()?.runtime?.getManifest?.()?.optional_permissions?.includes("notifications"));
+document.querySelector("#notify-new-chapters-row").hidden = !canNotify;
 
 function renderNewChapterToggle() {
-  const label = `Check for new chapters: ${newChapterChecks ? "on" : "off"}`;
-  newChapterToggle.setAttribute("aria-pressed", String(newChapterChecks));
-  newChapterToggle.setAttribute("aria-label", label);
-  newChapterToggle.title = label;
+  newChapterMenu.classList.toggle("is-off", !newChapterChecks);
+  checkNewChaptersInput.checked = newChapterChecks;
+  notifyNewChaptersInput.checked = newChapterChecks && Boolean(newChapterSettings.notify);
+  notifyNewChaptersInput.disabled = !newChapterChecks;
 }
 
-newChapterToggle.addEventListener("click", async () => {
-  newChapterChecks = !newChapterChecks;
+async function saveNewChapterSettings(patch) {
+  newChapterSettings = { ...newChapterSettings, ...patch };
+  await getStorageLocal()?.set({ [NEW_CHAPTER_SETTINGS_KEY]: newChapterSettings });
+}
+
+checkNewChaptersInput.addEventListener("change", async () => {
+  newChapterChecks = checkNewChaptersInput.checked;
   renderNewChapterToggle();
-  const storage = getStorageLocal();
-  await storage?.set({ [NEW_CHAPTER_SETTINGS_KEY]: { enabled: newChapterChecks } });
+  await saveNewChapterSettings({ enabled: newChapterChecks });
   // Off means nothing fetched from the sites is kept either.
   if (newChapterChecks) sendMessage("novel-tracker:check-new-chapters").catch(() => {});
-  else await storage?.remove(NEW_CHAPTERS_KEY);
+  else await getStorageLocal()?.remove(NEW_CHAPTERS_KEY);
+});
+
+notifyNewChaptersInput.addEventListener("change", async () => {
+  let notify = notifyNewChaptersInput.checked;
+  // Asked for here, in the click, because a permission request needs a user gesture.
+  if (notify) notify = await getExtensionApi().permissions.request({ permissions: ["notifications"] }).catch(() => false);
+  notifyNewChaptersInput.checked = notify;
+  await saveNewChapterSettings({ notify });
+});
+
+document.addEventListener("click", (event) => {
+  if (newChapterMenu.open && !newChapterMenu.contains(event.target)) newChapterMenu.open = false;
 });
 let themeFadeTimer = null;
 

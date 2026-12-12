@@ -11,6 +11,9 @@
     "alarms",
     "contextMenus"
   ],
+  "optional_permissions": [
+    "notifications"
+  ],
   "host_permissions": [
     "https://*.royalroad.com/*",
     "https://*.patreon.com/*",

@@ -217,3 +217,19 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
   }
   return next;
 }
+
+/**
+ * Novels whose newest chapter changed in this pass and is past the bookmark.
+ * A novel's first check announces nothing, or turning checks on would flood.
+ */
+export function chaptersToAnnounce(novels, previous = {}, next = {}) {
+  return novels
+    .map((novel) => {
+      const before = previous.novels?.[novel.id];
+      const after = next.novels?.[novel.id];
+      if (!before?.latest || !after?.latest || before.latest.url === after.latest.url) return null;
+      const found = newChapters(novel, after);
+      return found ? { novel, ...found } : null;
+    })
+    .filter(Boolean);
+}

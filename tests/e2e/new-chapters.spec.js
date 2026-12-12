@@ -3,7 +3,7 @@ import { test, expect, extensionUrl } from './fixtures/extension.js';
 const WORK = 'https://archiveofourown.org/works/10057010';
 const chapter = (id) => `${WORK}/chapters/${id}`;
 
-test('the library shows new chapters, and turning checks off forgets them', async ({ context, extensionId }) => {
+test('the library shows new chapters, and turning checks off forgets them', async ({ context, extensionId, serviceWorker }) => {
   const page = await context.newPage();
   await page.goto(extensionUrl(extensionId, 'options.html'));
 
@@ -28,13 +28,17 @@ test('the library shows new chapters, and turning checks off forgets them', asyn
   const pill = page.locator('.card', { hasText: 'All the Young Dudes' }).locator('.new-chapters-pill');
   await expect(pill).toHaveText('2 new');
   await expect(pill).toHaveAttribute('href', chapter(22443824));
+  const badge = () => serviceWorker.evaluate(() => chrome.action.getBadgeText({}));
+  await expect.poll(badge).toBe('1');
 
   await page.locator('#sort').selectOption('new');
   await expect(page.locator('.card h2').first()).toHaveText('All the Young Dudes');
 
-  await page.locator('#new-chapter-toggle').click();
-  await expect(page.locator('#new-chapter-toggle')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('#new-chapter-menu summary').click();
+  await page.locator('#check-new-chapters').uncheck();
+  await expect(page.locator('#notify-new-chapters')).toBeDisabled();
   await expect(pill).toHaveCount(0);
+  await expect.poll(badge).toBe('');
   const stored = await page.evaluate(() => chrome.storage.local.get('novel-tracker:new-chapters'));
   expect(stored['novel-tracker:new-chapters']).toBeUndefined();
 });
