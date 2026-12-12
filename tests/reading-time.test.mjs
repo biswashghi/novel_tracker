@@ -9,7 +9,7 @@ test("reading time adds up per day and per novel, and forgets days past the wind
   record = addReadingTime(record, { novelId: "n", url: "c1", seconds: 5000, now: at(10) });
   record = addReadingTime(record, { novelId: "n", url: "c2", seconds: 120, now: at(12) });
   assert.deepEqual(record.days, { "2026-12-10": 900, "2026-12-12": 120 }, "a report is capped at ten minutes, and 2025 is gone");
-  assert.deepEqual(record.novels.n, { seconds: 1020, chapters: ["c1", "c2"] }, "a chapter read twice counts once for the pace");
+  assert.deepEqual(record.novels.n, { seconds: 1020, chapters: [{ url: "c1", seconds: 900 }, { url: "c2", seconds: 120 }] }, "a chapter read twice counts once for the pace");
 });
 
 test("the week is the last seven days, and an estimate needs a pace from a few chapters", () => {
@@ -18,4 +18,27 @@ test("the week is the last seven days, and an estimate needs a pace from a few c
   assert.equal(readingSecondsThisWeek(record, at(12)), 1200);
   assert.equal(estimateMinutes(record, "n", 4), 40);
   assert.equal(estimateMinutes(addReadingTime({}, { novelId: "n", url: "c1", seconds: 600, now: at(1) }), "n", 4), null);
+});
+
+test("pace uses only the most recent 50 distinct chapters, keeping lifetime and weekly totals", () => {
+  let record = {};
+  const read = (url, seconds) => {
+    record = addReadingTime(record, { novelId: "n", url, seconds, now: at(12) });
+  };
+  for (let index = 1; index <= 100; index++) read("c" + index, 300);
+  assert.equal(estimateMinutes(record, "n", 1), 5);
+  read("c51", 300);
+  read("c101", 600);
+  assert.equal(estimateMinutes(record, "n", 50), 260, "c51 is refreshed and c52 is evicted");
+  assert.equal(record.novels.n.chapters.length, 50);
+  assert.equal(record.novels.n.seconds, 30900);
+  assert.equal(readingSecondsThisWeek(record, at(12)), 30900);
+});
+
+test("URL-only test builds keep totals and restart the pace sample", () => {
+  const old = { novels: { n: { seconds: 1800, chapters: ["a", "b", "c"] } } };
+  assert.equal(estimateMinutes(old, "n", 1), null);
+  const record = addReadingTime(old, { novelId: "n", url: "d", seconds: 60 });
+  assert.equal(record.novels.n.seconds, 1860);
+  assert.deepEqual(record.novels.n.chapters, [{ url: "d", seconds: 60 }]);
 });
