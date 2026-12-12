@@ -20,6 +20,7 @@
     "package:safari": "bash scripts/package-safari.sh",
     "package:firefox": "node scripts/package-firefox.mjs",
     "icons": "node scripts/generate-icons.mjs",
+    "brand:preview": "node scripts/brand-preview.mjs",
     "assets:all": "bash scripts/capture-listings.sh",
     "store:bundle": "node scripts/listing-assets.mjs",
     "store:approve": "node scripts/listing-assets.mjs --approve",
