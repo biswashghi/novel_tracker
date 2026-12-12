@@ -12,6 +12,7 @@ import { SYNC_META_KEY } from "./lib/sync-service.js";
 import { computeReadingHeatmap, computeReadingStats } from "./lib/reading-stats.js";
 import { novelsToCsv } from "./lib/csv.js";
 import { chaptersRead as countChaptersRead, SORT_MODES, sortNovels } from "./lib/library-sort.js";
+import { groupLinkedNovels } from "./lib/linked-novels.js";
 
 import { getExtensionApi } from "./lib/extension-api.js";
 import { requireFirefoxSyncDataConsent } from "./lib/firefox-data-consent.js";
@@ -530,6 +531,27 @@ function createCard(novel) {
   if (chaptersRead > 1) progress.append(element("span", "progress-count", `${chaptersRead} chapters read`));
   content.append(progress);
 
+  // The same work read on other sites.
+  if (novel.linked?.length) {
+    const also = element("div", "also-on");
+    also.append(element("span", "also-on-label", "Also on"));
+    for (const linked of novel.linked) {
+      const item = element("span", "also-on-item");
+      const link = element("a", "", `${linked.sourceSite} · ${linked.lastReadChapterLabel || "Saved page"}`);
+      link.href = linked.lastReadChapterUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      const unlink = element("button", "also-on-unlink", "Unlink");
+      unlink.type = "button";
+      unlink.dataset.action = "unlink";
+      unlink.dataset.linkedId = linked.id;
+      unlink.title = `Show ${linked.sourceSite} as its own card again`;
+      item.append(link, unlink);
+      also.append(item);
+    }
+    content.append(also);
+  }
+
   // Tag chips
   if (novel.tags?.length) {
     const tagRow = element("div", "tag-chips");
@@ -605,6 +627,21 @@ function createCard(novel) {
   }
   statusField.append(statusLabel, statusSelect);
 
+  const linkField = element("div", "field");
+  const linkLabel = element("label", "", "Same novel as");
+  const linkSelect = document.createElement("select");
+  linkSelect.name = "aliasOf";
+  const unlinked = element("option", "", "Not linked");
+  unlinked.value = "";
+  linkSelect.append(unlinked);
+  for (const other of novels.filter((item) => item.id !== novel.id && !item.aliasOf)) {
+    const option = element("option", "", `${other.title} (${other.sourceSite})`);
+    option.value = other.id;
+    option.selected = novel.aliasOf === other.id;
+    linkSelect.append(option);
+  }
+  linkField.append(linkLabel, linkSelect);
+
   const formActions = element("div", "actions");
   const submit = element("button", "primary-card-action");
   submit.type = "submit";
@@ -613,6 +650,7 @@ function createCard(novel) {
 
   // Status sits beside Rating, ahead of the full-width Notes.
   form.insertBefore(statusField, form.querySelector(".field-wide"));
+  form.insertBefore(linkField, form.querySelector(".field-wide"));
   form.append(formActions);
   content.append(form);
   article.append(cover, content);
@@ -741,7 +779,8 @@ function showUndoToast(novel) {
 ========================================================= */
 
 function render() {
-  const filtered = sortNovels(novels.filter(matchesFilters), sortSelect.value);
+  const cards = groupLinkedNovels(novels).filter((novel) => matchesFilters(novel) || novel.linked.some(matchesFilters));
+  const filtered = sortNovels(cards, sortSelect.value);
   // A re-render can come from storage changing underneath the page, not only
   // from the reader; don't fold away a history they had opened.
   const openHistories = new Set(
@@ -826,6 +865,12 @@ library.addEventListener("click", async (event) => {
     return;
   }
 
+  if (action === "unlink") {
+    await sendMessage("novel-tracker:library-link", { id: button.dataset.linkedId, aliasOf: "" });
+    await refresh();
+    return;
+  }
+
   if (action === "delete") {
     // No confirm(): the delete is undoable from the toast, and from Recently
     // deleted for the next 30 days.
@@ -859,6 +904,10 @@ library.addEventListener("submit", async (event) => {
   };
 
   await sendMessage("novel-tracker:library-update", { id, patch });
+  const aliasOf = String(data.get("aliasOf") || "");
+  if (aliasOf !== (novels.find((item) => item.id === id)?.aliasOf || "")) {
+    await sendMessage("novel-tracker:library-link", { id, aliasOf });
+  }
 
   await refresh();
 });
