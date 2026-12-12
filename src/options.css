@@ -1201,8 +1201,15 @@ a.top-action {
   height: 12px;
 }
 
-.new-chapter-menu.is-off .data-menu-toggle svg {
-  opacity: 0.4;
+.setting-heading {
+  margin: 6px 12px 2px;
+
+  color: var(--muted);
+
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .setting-item {
