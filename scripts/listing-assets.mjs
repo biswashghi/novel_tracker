@@ -1,3 +1,4 @@
+import { brandPreviewSection } from "./brand-preview.mjs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
@@ -251,7 +252,9 @@ async function build(fresh) {
       "<style>body{margin:4vw;background:#fcf7ec;color:#11343c;font:16px system-ui}h1,h2{font-family:Georgia,serif}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:22px}figure{margin:0}img{max-width:100%;max-height:60vh}figcaption{margin:8px 0}</style>",
       "<h1>Novel Tracker " +
         version +
-        "</h1><h2>Chrome artwork</h2><section>" +
+        "</h1>" +
+        (await brandPreviewSection()) +
+        "<h2>Chrome artwork</h2><section>" +
         tiles.map((n) => figure(n, n)).join("") +
         "</section>",
       ...Object.entries(groups).map(
