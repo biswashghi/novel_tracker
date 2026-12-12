@@ -1,0 +1,7 @@
+What's new in 1.3.0
+• New chapters: Royal Road, Archive of Our Own, Wattpad and Wuxiaworld novels show how many chapters are out since your bookmark; the toolbar icon counts them, and notifications are optional.
+• Reopen a chapter part-way through and you're back at the same paragraph, on any device.
+• Optionally count a chapter only once you've read most of it.
+• Reading time this week, and how long new chapters will take at your pace.
+• Link the same novel read on two sites into one card.
+• A fresh new look, and faster saves for large libraries.

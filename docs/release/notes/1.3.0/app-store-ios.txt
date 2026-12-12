@@ -1,0 +1,21 @@
+Novel Tracker now tells you when the novels you follow have new chapters, and picks up exactly where you stopped.
+
+NEW CHAPTERS
+• Novels from Royal Road, Archive of Our Own, Wattpad and Wuxiaworld show how many chapters have come out since your bookmark, with a link to the newest one.
+• Sort your library by "New chapters" to see what's waiting.
+• Once Novel Tracker knows your pace on a novel, it estimates how long the new chapters will take.
+• Turn checking off any time in Settings; doing so also deletes what was fetched.
+
+PICK UP WHERE YOU STOPPED
+• Reopen a chapter you left part-way and Novel Tracker scrolls back to the same paragraph, on any of your devices.
+• Optionally count a chapter only once you've read most of it, instead of as soon as it opens.
+
+YOUR LIBRARY
+• A fresh new look.
+• See your reading time this week.
+• Reading the same novel on two sites? Link them, and they share one card.
+• Large libraries save faster.
+
+FIXES
+• A chapter read while your library was syncing is no longer lost.
+• Light Novels Translations and Shin Translations are read correctly again after their sites changed.

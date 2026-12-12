@@ -1,0 +1,7 @@
+• New chapters: novels from Royal Road, Archive of Our Own, Wattpad and Wuxiaworld show how many chapters have come out since your bookmark, and the toolbar icon counts them. Sort the library by "New chapters", and turn on notifications in Settings if you'd like them. Checks go straight to those sites, without cookies, at most every six hours per novel; turning them off deletes what was fetched.
+• Reopen a chapter you left part-way and Novel Tracker scrolls back to the same paragraph, on any of your devices.
+• Optionally count a chapter only once you've read most of it.
+• Reading time this week, and an estimate of how long new chapters will take at your pace. Reading time stays in your browser.
+• Reading the same novel on two sites? Link them into one card.
+• A fresh new look, and faster saves for large libraries.
+• Fixes: a chapter read during a sync is no longer lost, and Light Novels Translations and Shin Translations are read correctly again.
