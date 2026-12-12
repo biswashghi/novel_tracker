@@ -1,24 +1,13 @@
 (function () {
-  NovelTrackerParserCore.registerSiteParser({
+  NovelTrackerParserCore.registerRuleSet({
     id: "novelbin",
     hostnames: ["novelbin.com"],
-    parse({ core, root, segments, url, ogImage, ogTitle }) {
-      const baseIndex = segments.indexOf("b");
-      if (baseIndex < 0 || segments.length < baseIndex + 2) {
-        return null;
-      }
-
-      const novelSlug = segments[baseIndex + 1];
-      return {
-        title:
-          core.firstText(root, [".info h3", ".book h3", ".truyen-title", "h1"]) ||
-          core.titleCaseFromSlug(novelSlug),
-        novelHomeUrl: core.normalizePathUrl(url.toString(), `/b/${novelSlug}`),
-        lastReadChapterLabel:
-          core.firstText(root, [".chr-title", ".chapter-title", "h1", "h2"]) ||
-          ogTitle,
-        coverImageUrl: core.pickCoverImage(root, ogImage, ".book img, .info img")
-      };
+    path: { anchor: "b", min: 2, captures: { novelSlug: 1 } },
+    fields: {
+      title: [{ text: [".info h3", ".book h3", ".truyen-title", "h1"] }, { slug: "novelSlug" }],
+      novelHomeUrl: [{ path: "/b/{novelSlug}" }],
+      lastReadChapterLabel: [{ text: [".chr-title", ".chapter-title", "h1", "h2"] }, { og: "title" }],
+      coverImageUrl: [{ og: "image" }, { src: ".book img, .info img" }]
     }
   });
 })();
