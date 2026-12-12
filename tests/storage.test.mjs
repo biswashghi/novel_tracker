@@ -37,6 +37,7 @@ const {
   normalizeTags,
   normalizeUrl,
   markAccountSynced,
+  mergeSyncResult,
   prepareSyncForAccount,
   saveChapterFromPage,
   restoreNovel,
@@ -1366,4 +1367,26 @@ test("a reading position is kept for the novel's current chapter only, and only 
 
   await upsertNovel({ title: "Positions", sourceSite: "royalroad.com", novelHomeUrl: home, lastReadChapterUrl: `${home}/chapter/3/three`, lastReadChapterLabel: "Chapter 3" });
   assert.equal(await getReadingPosition({ url: `${home}/chapter/3/three` }), null, "a new chapter starts at the top");
+});
+
+test("a read recorded while sync is on the network survives sync's save", async () => {
+  globalThis.localStorage.clear();
+  const home = "https://www.royalroad.com/fiction/77/during-sync";
+  const novel = await upsertNovel({ title: "During Sync", sourceSite: "royalroad.com", novelHomeUrl: home, lastReadChapterUrl: `${home}/chapter/1/one`, lastReadChapterLabel: "Chapter 1" });
+  const base = await getSyncState();
+
+  // The push merged this new novel into the server's own id for it.
+  const canonicalId = "server-novel";
+  const result = structuredClone(base);
+  result.novels = { [canonicalId]: { ...result.novels[novel.id], id: canonicalId } };
+  result.pendingMutations = [];
+
+  await upsertNovel({ title: "During Sync", sourceSite: "royalroad.com", novelHomeUrl: home, lastReadChapterUrl: `${home}/chapter/2/two`, lastReadChapterLabel: "Chapter 2" });
+  const merged = await mergeSyncResult(base, result, [{ localNovelId: novel.id, canonicalNovelId: canonicalId }]);
+  await saveSyncState(merged);
+
+  const novels = await getNovels();
+  assert.deepEqual(novels.map((item) => [item.id, item.lastReadChapterLabel]), [[canonicalId, "Chapter 2"]]);
+  assert.ok(merged.pendingMutations.length > 0, "the read is still queued to push");
+  assert.ok(merged.pendingMutations.every((item) => item.novelId === canonicalId));
 });
