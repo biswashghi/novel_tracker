@@ -1107,7 +1107,9 @@ const THEME_KEY = "novel-tracker:theme";
 const THEME_CHOICES = ["system", "light", "dark"];
 const THEME_LABELS = { system: "match system", light: "light", dark: "dark" };
 const themeToggle = document.querySelector("#theme-toggle");
-const newChapterMenu = document.querySelector("#new-chapter-menu");
+const settingsMenu = document.querySelector("#settings-menu");
+const READING_SETTINGS_KEY = "novel-tracker:reading-settings";
+const countWhenMostlyReadInput = document.querySelector("#count-when-mostly-read");
 const checkNewChaptersInput = document.querySelector("#check-new-chapters");
 const notifyNewChaptersInput = document.querySelector("#notify-new-chapters");
 let newChapterSettings = {};
@@ -1117,7 +1119,6 @@ const canNotify = Boolean(getExtensionApi()?.runtime?.getManifest?.()?.optional_
 document.querySelector("#notify-new-chapters-row").hidden = !canNotify;
 
 function renderNewChapterToggle() {
-  newChapterMenu.classList.toggle("is-off", !newChapterChecks);
   checkNewChaptersInput.checked = newChapterChecks;
   notifyNewChaptersInput.checked = newChapterChecks && Boolean(newChapterSettings.notify);
   notifyNewChaptersInput.disabled = !newChapterChecks;
@@ -1145,8 +1146,16 @@ notifyNewChaptersInput.addEventListener("change", async () => {
   await saveNewChapterSettings({ notify });
 });
 
+countWhenMostlyReadInput.addEventListener("change", async () => {
+  await getStorageLocal()?.set({ [READING_SETTINGS_KEY]: { countWhenMostlyRead: countWhenMostlyReadInput.checked } });
+});
+
+getStorageLocal()?.get(READING_SETTINGS_KEY).then((stored) => {
+  countWhenMostlyReadInput.checked = Boolean(stored?.[READING_SETTINGS_KEY]?.countWhenMostlyRead);
+}).catch(() => {});
+
 document.addEventListener("click", (event) => {
-  if (newChapterMenu.open && !newChapterMenu.contains(event.target)) newChapterMenu.open = false;
+  if (settingsMenu.open && !settingsMenu.contains(event.target)) settingsMenu.open = false;
 });
 let themeFadeTimer = null;
 
