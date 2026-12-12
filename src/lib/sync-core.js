@@ -30,6 +30,7 @@ const FIELD_NAMES = [
   "tags",
   "notes",
   "rating",
+  "readingPosition",
   "aliasOf"
 ];
 

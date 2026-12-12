@@ -100,6 +100,8 @@ if (target === "firefox") {
 }
 if (target === "safari") {
   manifest.permissions = manifest.permissions.filter((permission) => permission !== "identity");
+  // Safari has no notifications API.
+  delete manifest.optional_permissions;
   if (!manifest.permissions.includes("nativeMessaging")) manifest.permissions.push("nativeMessaging");
   manifest.background = { service_worker: "background.js" };
   manifest.browser_specific_settings = {

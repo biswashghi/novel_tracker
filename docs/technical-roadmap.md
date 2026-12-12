@@ -147,6 +147,32 @@ Changes from the sketch:
 
 #### B1. New-chapter detection (backlog item 1, needs A2)
 
+**First cut: done** for Royal Road (per-fiction RSS), AO3 (`/works/<id>/navigate`)
+and Wattpad (`/api/v3/stories/<id>?fields=parts(...)`): all three serve every
+chapter's id, so "N new" is exact when the bookmark is in the list, falling
+back to A2's ordinals and then to dates (Royal Road's feed holds ten posts).
+None needs a DOM, so no offscreen document yet, and no new permission: every
+supported site already has a host permission. A pass every 30 minutes checks
+at most 12 novels, 4 per site, each at most every 6 hours, with
+`If-None-Match`/`If-Modified-Since`, a doubling backoff on 403/429/5xx, and no
+cookies. The library page asks for a pass when it opens (Safari on iOS). An
+on/off toggle sits in the top bar; off also deletes what was fetched. The toolbar
+badge counts novels with new chapters, and notifications are opt-in through
+`optional_permissions` (asked for when switched on, so updating the extension
+prompts no one; Safari has no notifications API and its build drops the
+permission). Still to do: the other sites (HTML, so an offscreen document on
+Chrome) and B3's remote kill switch.
+
+Wuxiaworld followed: its novel page embeds the newest chapter as JSON (slug,
+number, publish time), so it is counted by chapter number. Checked the rest
+(2026-12): NovelBin, ScribbleHub and Creative Novels answer a cookieless
+request with a bot challenge (503/403/522), Chikari renders its chapter list
+client-side, and Light Novel Translations' feed carries only comments. Those
+need either the reader's own cookies (`credentials: "include"`, a privacy
+trade-off worth its own decision) or a rendered page, so they wait.
+
+The original sketch:
+
 - Each parser gets an optional `latest(homeUrl) → { ordinal, url, label,
   publishedAt }` that prefers a feed or JSON endpoint over HTML. Royal Road
   publishes a per-fiction RSS feed. Check what the other sites offer before
@@ -162,7 +188,25 @@ Changes from the sketch:
 - **Data:** `latestKnown` is per-device cache, not synced; only "last read"
   syncs. That avoids clock fights between devices that poll at different times.
 
-#### B2. Mid-chapter position (needs A1)
+#### B2. Mid-chapter position (needs A1): done
+
+A `readingPosition` field on the novel, `{ url, paragraph, hash, fraction }`,
+synced as an ordinary LWW field (A1 keeps it on older replicas). Changes from
+the sketch:
+
+- **A novel field, not a key on the head event.** Events are immutable and
+  dedupe by id, so updating one in place would need a new mutation type; a
+  field already merges by LWW, and the position only counts while its `url`
+  is the novel's current chapter.
+- **Saved when the page is hidden or left**, and on single-page chapter
+  changes, not on a timer: one synced change per sitting. Moves under 1% are
+  dropped.
+- **Restored only from the top of the page** with no `#anchor`, so a reader
+  who already scrolled or followed a link keeps their place; a small note
+  offers "Start of chapter". The paragraph is found by its text hash first,
+  so inserted ads or notes don't shift it, then by index, then by fraction.
+
+The original sketch:
 
 - The content script records where the reader is on `pagehide` and
   `visibilitychange`: a paragraph index plus a short hash of that paragraph's
@@ -196,6 +240,21 @@ Changes from the sketch:
   add dozens of sites per rule set.
 
 #### B4. Smarter auto-progress (needs B2)
+
+**Mode: done.** "Count a chapter once I've read most of it" (Settings menu,
+off by default) holds auto-progress until the reader has scrolled through 85%
+of the chapter, or, on a page too short to scroll, spent 15 seconds on it in
+view. It needs the scroll signal, not B2's stored position, so it does not
+wait on B2. Manual saves are unaffected.
+
+**Reading time: done.** The content script counts seconds a page is in view
+with activity in the last minute and reports them on hide, on leave, and each
+minute; the background keeps them per local day (400 days) and per novel (with
+the last 50 chapters timed, for a pace), on this device only. The stats bar
+shows reading time this week, and the "N new" pill adds "about 1 h 20 min" once
+a novel has a pace from three chapters.
+
+The original sketch:
 
 - Today a chapter counts as read when it loads. Add an optional "count a
   chapter once I've read most of it" mode built on B2's position signal and

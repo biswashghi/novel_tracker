@@ -821,6 +821,53 @@ export async function updateNovel(id, patch) {
   notifyPendingSync();
 }
 
+/** The novel a chapter URL belongs to: its current chapter or one in its history. */
+export async function findNovelByChapterUrl(url) {
+  const target = normalizeUrl(url);
+  if (!target) return null;
+  return (await getNovels()).find((novel) =>
+    normalizeUrl(novel.lastReadChapterUrl) === target ||
+    (novel.chapterHistory || []).some((entry) => normalizeUrl(entry.url) === target)) || null;
+}
+
+// Where in the current chapter the reader stopped: the top visible paragraph's
+// index and text hash (which survive ads shifting the layout), and the scroll
+// fraction as a last resort. Only the novel's current chapter has one.
+function readingPositionFrom(input, url) {
+  const fraction = Number(input?.fraction);
+  const paragraph = Number(input?.paragraph);
+  return {
+    url,
+    paragraph: Number.isInteger(paragraph) && paragraph >= 0 && paragraph < 100_000 ? paragraph : -1,
+    hash: /^[0-9a-f]{1,16}$/.test(String(input?.hash || "")) ? String(input.hash) : "",
+    fraction: Number.isFinite(fraction) ? Math.round(Math.min(1, Math.max(0, fraction)) * 1000) / 1000 : 0
+  };
+}
+
+function novelReadingAt(state, url) {
+  return url ? materializeNovels(state).find((novel) => normalizeUrl(novel.lastReadChapterUrl) === url) : null;
+}
+
+export async function saveReadingPosition(input) {
+  let state = await getSyncState();
+  const url = normalizeUrl(input?.url);
+  const novel = novelReadingAt(state, url);
+  if (!novel) return { updated: false, reason: "not-current-chapter" };
+  const position = readingPositionFrom(input, url);
+  const current = novel.readingPosition;
+  // A sub-1% move isn't worth a synced mutation.
+  if (current?.url === url && Math.abs(Number(current.fraction) - position.fraction) < 0.01) return { updated: false, reason: "unchanged" };
+  state = enqueue(state, { novelId: novel.id, generation: rawNovel(state, novel.id).generation, type: "novel.patch", payload: { readingPosition: position } });
+  await saveSyncState(state);
+  return { updated: true };
+}
+
+export async function getReadingPosition(input) {
+  const url = normalizeUrl(input?.url);
+  const position = novelReadingAt(await getSyncState(), url)?.readingPosition;
+  return position?.url === url ? position : null;
+}
+
 /** Shows `id` as part of `aliasOf`'s card, or on its own again when `aliasOf` is empty. */
 export async function linkNovel(id, aliasOf) {
   let state = await getSyncState();
