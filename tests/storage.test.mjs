@@ -1270,3 +1270,40 @@ test("an old record read through another part of the site can still pick up its 
   assert.equal(novels.length, 1);
   assert.equal(saved.lastReadChapterLabel, "Chapter 6");
 });
+
+test("re-linking an account carries fields and event keys from newer clients", async () => {
+  globalThis.localStorage.clear();
+  await upsertNovel({
+    title: "Local Novel",
+    sourceSite: "example.test",
+    lastReadChapterUrl: "https://example.test/chapter-1",
+    lastReadChapterLabel: "Chapter 1"
+  });
+  const state = await getSyncState();
+  const novel = Object.values(state.novels)[0];
+  novel.fields.readingMode = { value: "scroll", clock: { wallMs: 1, logical: 0, actorId: "newer" }, serverSequence: 3, mutationId: "m" };
+  Object.values(novel.chapterHistory)[0].ordinal = { chapter: 1 };
+  state.pendingMutations = [];
+  state.syncAccountSubject = "old-account";
+  await saveSyncState(state);
+
+  const switched = await prepareSyncForAccount("new-account");
+  const create = switched.pendingMutations.find((item) => item.type === "novel.create");
+  assert.equal(create.payload.readingMode, "scroll");
+  assert.deepEqual(create.payload.event.ordinal, { chapter: 1 });
+});
+
+test("importing a backup does not turn unknown JSON keys into synced fields", async () => {
+  globalThis.localStorage.clear();
+  await importNovelsJson(JSON.stringify([{
+    title: "Imported",
+    sourceSite: "example.test",
+    lastReadChapterUrl: "https://example.test/imported/1",
+    lastReadChapterLabel: "Chapter 1",
+    sneaky: "value"
+  }]));
+  const state = await getSyncState();
+  const fields = Object.values(state.novels)[0].fields;
+  assert.equal("sneaky" in fields, false);
+  assert.ok(state.pendingMutations.every((item) => !("sneaky" in item.payload)));
+});

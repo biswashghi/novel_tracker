@@ -5,7 +5,10 @@ import pg from "pg";
 import {
   applyMutation,
   createSyncState,
+  fieldCountAfter,
   findCanonicalNovelId,
+  isKnownMutationType,
+  MAX_FIELDS_PER_NOVEL,
   purgeExpiredTombstones,
   TOMBSTONE_RETENTION_MS
 } from "../src/lib/sync-core.js";
@@ -63,7 +66,6 @@ const RATE_WINDOW_MS = 60 * 1000;
 const RATE_REQUESTS_PER_WINDOW = 120;
 const PURGE_BATCH_SIZE = 100;
 const requestWindows = new Map();
-const MUTATION_TYPES = new Set(["novel.create", "novel.patch", "checkpoint.record", "novel.delete", "novel.restore"]);
 const CLIENT_PLATFORMS = new Set(["chrome", "firefox", "safari", "safari-ios-app", "integration", "unknown"]);
 
 const migrationState = await runMigrations(database);
@@ -208,7 +210,7 @@ app.post(API_CONTRACTS.v1.endpoints.pushMutations.path, async (request, reply) =
         !original?.mutationId || String(original.mutationId).length > 200 ||
         !original?.deviceId || String(original.deviceId).length > 200 ||
         !original?.novelId || String(original.novelId).length > 200 ||
-        !MUTATION_TYPES.has(original?.type) || !original?.clock ||
+        !isKnownMutationType(original?.type) || !original?.clock ||
         !Number.isInteger(Number(original.generation)) || Number(original.generation) < 1 ||
         typeof original.payload !== "object" || original.payload === null
       ) {
@@ -227,6 +229,11 @@ app.post(API_CONTRACTS.v1.endpoints.pushMutations.path, async (request, reply) =
       );
       if (existing.rowCount) {
         acknowledgedMutationIds.push(original.mutationId);
+        continue;
+      }
+      // Enforced here, not in sync-core: the server's order is the one every replica sees.
+      if (fieldCountAfter(state.novels?.[canonicalId], original) > MAX_FIELDS_PER_NOVEL) {
+        reject("too-many-fields");
         continue;
       }
       await client.query(

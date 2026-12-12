@@ -8,6 +8,7 @@ import {
   matchesNovelIdentity,
   materializeNovel,
   materializeNovels,
+  pickKnownFields,
   purgeExpiredTombstones,
   stableHash,
   TOMBSTONE_RETENTION_MS,
@@ -83,7 +84,7 @@ export async function getSyncState() {
       generation: 1,
       clock: event.readAt,
       type: "novel.create",
-      payload: { ...legacy, id: undefined, event }
+      payload: { ...pickKnownFields(legacy), event }
     };
     state = applyMutation(state, mutation);
     state.pendingMutations.push(mutation);
@@ -609,8 +610,7 @@ async function saveNovels(novels) {
     }];
     // No `event` in the create: its checkpoint would take the create's (fresh)
     // clock. The server still matches the novel by its URLs and title.
-    const { chapterHistory: _history, event: _event, ...fields } = novel;
-    record(novelId, "novel.create", localClock(), fields);
+    record(novelId, "novel.create", localClock(), pickKnownFields(novel));
     for (const [index, read] of reads.entries()) {
       const event = toEvent(read, novelId, index, state.deviceId);
       if (!event.url) continue;

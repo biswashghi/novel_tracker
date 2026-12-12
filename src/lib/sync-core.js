@@ -23,6 +23,41 @@ const FIELD_NAMES = [
   "rating"
 ];
 
+const KNOWN_FIELDS = new Set(FIELD_NAMES);
+
+// Fields and event keys this version doesn't know are kept and merged, so a
+// newer client's data survives a round trip, but never materialized. Reserved
+// names would pollute objects or collide with novel structure.
+const EXTENSION_NAME_PATTERN = /^[a-z][A-Za-z0-9]{0,39}$/;
+const RESERVED_NAMES = new Set([
+  "constructor", "prototype", "toString", "toLocaleString", "valueOf", "hasOwnProperty",
+  "isPrototypeOf", "propertyIsEnumerable",
+  "id", "event", "chapterHistory", "lifecycle", "generation", "headCheckpointId", "deletedAt", "deletedAtMs"
+]);
+const COMPUTED_EVENT_KEYS = new Set(["id", "url", "label", "source", "readAt"]);
+export const MAX_FIELDS_PER_NOVEL = 64;
+const MUTATION_TYPES = new Set(["novel.create", "novel.patch", "checkpoint.record", "novel.delete", "novel.restore"]);
+
+export function isKnownMutationType(type) {
+  return MUTATION_TYPES.has(type);
+}
+
+function isExtensionName(name) {
+  return EXTENSION_NAME_PATTERN.test(name) && !RESERVED_NAMES.has(name);
+}
+
+function isFieldName(name) {
+  return KNOWN_FIELDS.has(name) || isExtensionName(name);
+}
+
+// For mutations authored from untyped input (backup import, legacy migration):
+// arbitrary keys in a JSON file must not become synced fields.
+export function pickKnownFields(record = {}) {
+  return Object.fromEntries(
+    FIELD_NAMES.filter((name) => Object.prototype.hasOwnProperty.call(record, name)).map((name) => [name, record[name]])
+  );
+}
+
 function randomId() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
@@ -79,10 +114,19 @@ export function createSyncState({ deviceId = randomId(), now = Date.now() } = {}
   };
 }
 
-function normalizedFieldPayload(payload = {}) {
-  return Object.fromEntries(
-    FIELD_NAMES.filter((name) => Object.prototype.hasOwnProperty.call(payload, name)).map((name) => [name, payload[name]])
-  );
+// Every payload key of a create, patch or restore except `event` is a field.
+// Future data that is not a field needs a new mutation type, not a new key.
+function fieldEntries(payload) {
+  if (!payload || typeof payload !== "object") return [];
+  return Object.entries(payload).filter(([name]) => isFieldName(name));
+}
+
+export function fieldCountAfter(novel, mutation) {
+  const names = new Set(Object.keys(novel?.fields || {}));
+  if (["novel.create", "novel.patch", "novel.restore"].includes(mutation?.type)) {
+    for (const [name] of fieldEntries(mutation.payload)) names.add(name);
+  }
+  return names.size;
 }
 
 function ensureNovel(state, mutation) {
@@ -110,8 +154,9 @@ function wins(incoming, current, mutation) {
 }
 
 function applyFields(novel, payload, mutation) {
-  for (const [name, value] of Object.entries(normalizedFieldPayload(payload))) {
-    if (wins(mutation.clock, novel.fields[name], mutation)) {
+  for (const [name, value] of fieldEntries(payload)) {
+    const current = Object.prototype.hasOwnProperty.call(novel.fields, name) ? novel.fields[name] : undefined;
+    if (wins(mutation.clock, current, mutation)) {
       novel.fields[name] = {
         value,
         clock: clone(mutation.clock),
@@ -154,8 +199,12 @@ function chooseHead(novel, candidate) {
 
 function applyCheckpoint(novel, payload, mutation) {
   const event = payload?.event;
-  if (!event?.id || !event.url || novel.chapterHistory[event.id]) return;
+  if (!event?.id || !event.url || Object.prototype.hasOwnProperty.call(novel.chapterHistory, event.id)) return;
+  const extensions = Object.fromEntries(
+    Object.entries(event).filter(([key]) => !COMPUTED_EVENT_KEYS.has(key) && isExtensionName(key))
+  );
   novel.chapterHistory[event.id] = {
+    ...clone(extensions),
     id: event.id,
     url: event.url,
     label: event.label || "",
@@ -184,6 +233,11 @@ function applyMutationTo(state, mutation, { now = Date.now() } = {}) {
   state.appliedMutations ||= {};
   if (!mutation?.mutationId || state.appliedMutations[mutation.mutationId]) return state;
   state.clock = observeClock(state.clock, mutation.clock, state.deviceId, now);
+  // From a newer client: ensureNovel below would leave a blank card.
+  if (!MUTATION_TYPES.has(mutation.type)) {
+    state.appliedMutations[mutation.mutationId] = true;
+    return state;
+  }
   // Restoring a novel this state never had (or already purged) has nothing to
   // bring back. Creating it here left an active novel with no fields: a blank
   // card on every device.
@@ -269,7 +323,9 @@ export function purgeExpiredTombstones(inputState, now = Date.now()) {
 
 export function materializeNovel(novel) {
   if (!novel || novel.lifecycle === "deleted") return null;
-  const fields = Object.fromEntries(Object.entries(novel.fields).map(([name, register]) => [name, register.value]));
+  const fields = Object.fromEntries(
+    Object.entries(novel.fields).filter(([name]) => KNOWN_FIELDS.has(name)).map(([name, register]) => [name, register.value])
+  );
   const history = Object.values(novel.chapterHistory)
     .sort((left, right) => compareClocks(left.readAt, right.readAt) || String(left.id).localeCompare(String(right.id)))
     .map((event) => ({
