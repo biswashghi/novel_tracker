@@ -1,28 +1,17 @@
 (function () {
-  NovelTrackerParserCore.registerSiteParser({
+  NovelTrackerParserCore.registerRuleSet({
     id: "lightnovelstranslations",
     hostnames: ["lightnovelstranslations.com"],
-    parse({ core, root, hostname, segments, url, ogImage, ogTitle }) {
-      if (segments[0] !== "novel" || segments.length < 3) {
-        return null;
-      }
-
-      const novelSlug = segments[1];
-      const chapterSlug = segments[segments.length - 1];
-      const chapterLabel = core.usefulText(
-        core.firstText(root, [".chapter-title", ".entry-title", "article h1"]) ||
-          core.stripSiteSuffix(root.title || ogTitle, "Light Novels Translations"),
-        hostname
-      );
-
-      return {
-        title:
-          core.usefulText(core.firstText(root, [".novel-title", ".book-title", ".post-title"]), hostname) ||
-          core.titleCaseFromSlug(novelSlug),
-        novelHomeUrl: core.normalizePathUrl(url.toString(), `/novel/${novelSlug}/`),
-        lastReadChapterLabel: chapterLabel || core.titleCaseFromSlug(chapterSlug),
-        coverImageUrl: core.pickCoverImage(root, ogImage, ".book-cover img, .novel-cover img, img[alt*='cover' i]")
-      };
+    path: { start: ["novel"], min: 3, captures: { novelSlug: 1, chapterSlug: -1 } },
+    fields: {
+      title: [{ text: [".novel-title", ".book-title", ".post-title"], useful: true }, { slug: "novelSlug" }],
+      novelHomeUrl: [{ path: "/novel/{novelSlug}/" }],
+      lastReadChapterLabel: [
+        { text: [".chapter-title", ".entry-title", "article h1"], useful: true },
+        { stripSiteSuffix: "Light Novels Translations", useful: true },
+        { slug: "chapterSlug" }
+      ],
+      coverImageUrl: [{ og: "image" }, { src: ".book-cover img, .novel-cover img, img[alt*='cover' i]" }]
     }
   });
 })();

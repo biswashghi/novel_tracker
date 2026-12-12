@@ -1,27 +1,13 @@
 (function () {
-  NovelTrackerParserCore.registerSiteParser({
+  NovelTrackerParserCore.registerRuleSet({
     id: "royalroad",
     hostnames: ["royalroad.com"],
-    parse({ core, root, segments, url, ogImage }) {
-      const fictionIndex = segments.indexOf("fiction");
-      if (fictionIndex < 0 || segments.length < fictionIndex + 3) {
-        return null;
-      }
-
-      const fictionId = segments[fictionIndex + 1];
-      const fictionSlug = segments[fictionIndex + 2];
-      const chapterSlug = segments[segments.length - 1];
-
-      return {
-        title:
-          core.firstText(root, [".fic-title h1", ".font-white"]) ||
-          core.titleCaseFromSlug(fictionSlug),
-        novelHomeUrl: core.normalizePathUrl(url.toString(), `/fiction/${fictionId}/${fictionSlug}`),
-        lastReadChapterLabel:
-          core.firstText(root, [".chapter-title", ".fic-header h1", "h1"]) ||
-          core.titleCaseFromSlug(chapterSlug),
-        coverImageUrl: core.pickCoverImage(root, ogImage, ".fiction-cover img, .thumbnail img")
-      };
+    path: { anchor: "fiction", min: 3, captures: { fictionId: 1, fictionSlug: 2, chapterSlug: -1 } },
+    fields: {
+      title: [{ text: [".fic-title h1", ".font-white"] }, { slug: "fictionSlug" }],
+      novelHomeUrl: [{ path: "/fiction/{fictionId}/{fictionSlug}" }],
+      lastReadChapterLabel: [{ text: [".chapter-title", ".fic-header h1", "h1"] }, { slug: "chapterSlug" }],
+      coverImageUrl: [{ og: "image" }, { src: ".fiction-cover img, .thumbnail img" }]
     }
   });
 })();
