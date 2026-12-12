@@ -269,6 +269,13 @@
                     </svg>
                 </button>
 
+                <button type="button" id="new-chapter-toggle" class="icon-action new-chapter-toggle" aria-pressed="true"
+                    aria-label="Check for new chapters: on" title="Check for new chapters: on">
+                    <svg aria-hidden="true">
+                        <use href="#i-spark"></use>
+                    </svg>
+                </button>
+
                 <!-- Three bare arrow icons read as "download" and "upload" on a
                      phone, with no hover titles to tell them apart. One named
                      menu with a sentence per choice instead. -->
@@ -479,6 +486,7 @@
 
                 <select id="sort">
                     <option value="updated">Recent</option>
+                    <option value="new">New chapters</option>
                     <option value="stale">Least recent</option>
                     <option value="added">Newly added</option>
                     <option value="chapters">Most chapters read</option>
