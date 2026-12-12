@@ -208,7 +208,14 @@ The original sketch:
 off by default) holds auto-progress until the reader has scrolled through 85%
 of the chapter, or, on a page too short to scroll, spent 15 seconds on it in
 view. It needs the scroll signal, not B2's stored position, so it does not
-wait on B2. Manual saves are unaffected. Reading-time stats are next.
+wait on B2. Manual saves are unaffected.
+
+**Reading time: done.** The content script counts seconds a page is in view
+with activity in the last minute and reports them on hide, on leave, and each
+minute; the background keeps them per local day (400 days) and per novel (with
+the last 50 chapters timed, for a pace), on this device only. The stats bar
+shows reading time this week, and the "N new" pill adds "about 1 h 20 min" once
+a novel has a pace from three chapters.
 
 The original sketch:
 

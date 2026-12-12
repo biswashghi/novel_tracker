@@ -15,6 +15,7 @@ import { SORT_MODES, sortNovels } from "./lib/library-sort.js";
 
 import { getExtensionApi, getStorageLocal } from "./lib/extension-api.js";
 import { NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
+import { estimateMinutes, formatMinutes, READING_TIME_KEY, readingSecondsThisWeek } from "./lib/reading-time.js";
 import { requireFirefoxSyncDataConsent } from "./lib/firefox-data-consent.js";
 
 import { AUTH_PROVIDERS } from "./lib/config.js";
@@ -32,6 +33,8 @@ const sortSelect = document.querySelector("#sort");
 
 const statStreak = document.querySelector("#stat-streak");
 const statWeek = document.querySelector("#stat-week");
+const statWeekLabel = document.querySelector("#stat-week-label");
+let readingTime = {};
 const statMonth = document.querySelector("#stat-month");
 const statCompleted = document.querySelector("#stat-completed");
 const statTotal = document.querySelector("#stat-total");
@@ -272,6 +275,8 @@ function renderStats(items) {
   const stats = computeReadingStats(items);
   statStreak.textContent = String(stats.streakDays);
   statWeek.textContent = String(stats.chaptersThisWeek);
+  const minutes = Math.round(readingSecondsThisWeek(readingTime) / 60);
+  statWeekLabel.textContent = minutes ? `Chapters this week · ${formatMinutes(minutes)} reading` : "Chapters this week";
   statMonth.textContent = String(stats.chaptersThisMonth);
   statCompleted.textContent = String(stats.completedCount);
   statTotal.textContent = String(stats.totalNovels);
@@ -529,7 +534,7 @@ function createCard(novel) {
   chapterPill.append(icon("bookmark"), element("span", "chapter-pill-text", novel.lastReadChapterLabel || "Saved page"));
   const chaptersRead = historyEntries.length;
   progress.append(chapterPill);
-  if (novel.newChapters) progress.append(createNewChaptersPill(novel.newChapters));
+  if (novel.newChapters) progress.append(createNewChaptersPill(novel.newChapters, novel.id));
   if (chaptersRead > 1) progress.append(element("span", "progress-count", `${chaptersRead} chapters read`));
   content.append(progress);
 
@@ -772,18 +777,21 @@ function render() {
   animateEntrance = false;
 }
 
-function createNewChaptersPill({ count, latest }) {
+function createNewChaptersPill({ count, latest }, novelId) {
   const pill = element("a", "new-chapters-pill");
   pill.href = latest.url;
   pill.target = "_blank";
   pill.rel = "noopener noreferrer";
   pill.title = `Latest: ${latest.label || latest.url}`;
-  pill.append(icon("spark"), document.createTextNode(count == null ? "New chapter" : `${count} new`));
+  const minutes = estimateMinutes(readingTime, novelId, count);
+  const text = count == null ? "New chapter" : `${count} new${minutes ? ` · about ${formatMinutes(minutes)}` : ""}`;
+  pill.append(icon("spark"), document.createTextNode(text));
   return pill;
 }
 
 async function readNewChapters() {
-  const stored = (await getStorageLocal()?.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY])) || {};
+  const stored = (await getStorageLocal()?.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, READING_TIME_KEY])) || {};
+  readingTime = stored[READING_TIME_KEY] || {};
   newChapterSettings = stored[NEW_CHAPTER_SETTINGS_KEY] || {};
   newChapterChecks = newChapterSettings.enabled !== false;
   renderNewChapterToggle();
@@ -1241,7 +1249,7 @@ function catchUpAfterEditing() {
 getExtensionApi()?.storage?.onChanged?.addListener((changes, areaName) => {
   if (areaName !== "local") return;
   const keys = Object.keys(changes);
-  if (keys.some((key) => LIBRARY_KEYS.has(key) || key === NEW_CHAPTERS_KEY || key === NEW_CHAPTER_SETTINGS_KEY)) scheduleRefresh();
+  if (keys.some((key) => LIBRARY_KEYS.has(key) || key === NEW_CHAPTERS_KEY || key === NEW_CHAPTER_SETTINGS_KEY || key === READING_TIME_KEY)) scheduleRefresh();
   if (keys.some((key) => ACCOUNT_KEYS.has(key))) refreshAccount();
 });
 

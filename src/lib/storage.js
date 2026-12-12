@@ -720,6 +720,15 @@ export async function updateNovel(id, patch) {
   notifyPendingSync();
 }
 
+/** The novel a chapter URL belongs to: its current chapter or one in its history. */
+export async function findNovelByChapterUrl(url) {
+  const target = normalizeUrl(url);
+  if (!target) return null;
+  return (await getNovels()).find((novel) =>
+    normalizeUrl(novel.lastReadChapterUrl) === target ||
+    (novel.chapterHistory || []).some((entry) => normalizeUrl(entry.url) === target)) || null;
+}
+
 export async function deleteNovel(id) {
   let state = await getSyncState();
   const raw = rawNovel(state, id);

@@ -1,6 +1,7 @@
 import {
   autoUpdateNovelProgress,
   deleteNovel,
+  findNovelByChapterUrl,
   getNovels,
   hasLocalLibraryData,
   importNovelsJson,
@@ -20,6 +21,7 @@ import {
 } from "./lib/auth.js";
 import { createQueuedTask, createSerialQueue, deleteAccount, getSyncStatus, syncNow } from "./lib/sync-service.js";
 import { reportLastTracked } from "./lib/last-tracked.js";
+import { addReadingTime, READING_TIME_KEY } from "./lib/reading-time.js";
 import { chaptersToAnnounce, checkNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
 
 const extensionApi = getExtensionApi();
@@ -73,6 +75,20 @@ function reportTracking(type, result) {
   if (tracked) reportLastTracked(...tracked);
 }
 
+// Its own queue: reading-time reports arrive from every open chapter tab.
+const readingTimeWrites = createSerialQueue();
+
+function recordReadingTime(payload) {
+  return readingTimeWrites(async () => {
+    const novel = await findNovelByChapterUrl(payload?.url);
+    if (!novel) return { recorded: false };
+    const storage = extensionApi.storage.local;
+    const current = (await storage.get(READING_TIME_KEY))[READING_TIME_KEY];
+    await storage.set({ [READING_TIME_KEY]: addReadingTime(current, { novelId: novel.id, url: String(payload.url), seconds: payload.seconds }) });
+    return { recorded: true };
+  });
+}
+
 async function accountSnapshot() {
   return { account: await getAccountStatus(), sync: await getSyncStatus() };
 }
@@ -113,6 +129,8 @@ async function handleMessage(message) {
     case "novel-tracker:sync-now":
       await syncNow();
       return accountSnapshot();
+    case "novel-tracker:reading-time":
+      return recordReadingTime(message.payload);
     case "novel-tracker:check-new-chapters":
       checkForNewChapters().catch((error) => console.warn("Novel Tracker could not check for new chapters", error));
       return { accepted: true };
