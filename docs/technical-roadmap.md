@@ -266,6 +266,19 @@ The original sketch:
 
 #### B5. Multi-source novels and better import
 
+**Linking: done.** `aliasOf` is a synced LWW field. A linked novel shows on
+its root's card under "Also on", with its own chapter and an Unlink; chains
+resolve to the root, and a loop or a link to a novel no longer in the library
+counts as no link, so deleting or unlinking just brings the card back. The
+edit form's "Same novel as" sets it, and storage refuses a link that would
+loop. Each source keeps its own history, auto-progress and new-chapter checks;
+merging histories by ordinal and offering links automatically are left until
+readers ask. **Import adapters: not built.** Neither Goodreads nor
+NovelUpdates exports chapter URLs, and an entry without one can't be tracked
+or opened, so they would add titles and little else.
+
+The original sketch:
+
 - **Work aliasing:** link two library entries (the same novel on NovelBin and
   on Webnovel) as sources of one work. Model it as an LWW
   `aliasOf: canonicalNovelId` field, with the UI showing one card and the

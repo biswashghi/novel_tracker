@@ -18,6 +18,7 @@ import {
   tickClock
 } from "./sync-core.js";
 import { getStorageLocal } from "./extension-api.js";
+import { canLink } from "./linked-novels.js";
 
 // Earlier layouts, read once to migrate: the pre-sync novel array, then the
 // whole sync state in one key (rewritten on every change, however small).
@@ -865,6 +866,20 @@ export async function getReadingPosition(input) {
   const url = normalizeUrl(input?.url);
   const position = novelReadingAt(await getSyncState(), url)?.readingPosition;
   return position?.url === url ? position : null;
+}
+
+/** Shows `id` as part of `aliasOf`'s card, or on its own again when `aliasOf` is empty. */
+export async function linkNovel(id, aliasOf) {
+  let state = await getSyncState();
+  const raw = rawNovel(state, id);
+  const novels = materializeNovels(state);
+  if (!raw || !novels.some((novel) => novel.id === id)) return { updated: false, reason: "not-found" };
+  const target = String(aliasOf || "");
+  if (target && !canLink(id, target, novels)) return { updated: false, reason: "would-loop" };
+  state = enqueue(state, { novelId: id, generation: raw.generation, type: "novel.patch", payload: { aliasOf: target } });
+  await saveSyncState(state);
+  notifyPendingSync();
+  return { updated: true };
 }
 
 export async function deleteNovel(id) {
