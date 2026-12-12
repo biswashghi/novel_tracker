@@ -231,9 +231,7 @@ app.post(API_CONTRACTS.v1.endpoints.pushMutations.path, async (request, reply) =
         acknowledgedMutationIds.push(original.mutationId);
         continue;
       }
-      // Unknown field names are kept (see sync-core), so the count is what
-      // stops one novel collecting fields without bound. Checked here, not in
-      // sync-core, because the server's order is the one every replica sees.
+      // Enforced here, not in sync-core: the server's order is the one every replica sees.
       if (fieldCountAfter(state.novels?.[canonicalId], original) > MAX_FIELDS_PER_NOVEL) {
         reject("too-many-fields");
         continue;

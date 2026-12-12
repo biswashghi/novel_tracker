@@ -610,9 +610,6 @@ async function saveNovels(novels) {
     }];
     // No `event` in the create: its checkpoint would take the create's (fresh)
     // clock. The server still matches the novel by its URLs and title.
-    // Known fields only: a backup is untyped input, and preserving fields
-    // this version does not know is for data a newer client synced, not for
-    // arbitrary keys in a JSON file.
     record(novelId, "novel.create", localClock(), pickKnownFields(novel));
     for (const [index, read] of reads.entries()) {
       const event = toEvent(read, novelId, index, state.deviceId);

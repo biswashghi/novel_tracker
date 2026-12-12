@@ -25,27 +25,16 @@ const FIELD_NAMES = [
 
 const KNOWN_FIELDS = new Set(FIELD_NAMES);
 
-// Forward compatibility: a field or chapter-event key this version does not
-// know is kept, clocked and merged like any other, so a newer client's data
-// survives a round trip through this version (and through the server, which
-// runs this module). It is never materialized, so it cannot reach the UI,
-// exports or the library checksum until a version that knows it ships.
-//
-// Names are restricted to plain identifiers: no "__proto__" (the pattern), no
-// inherited Object members, and nothing that collides with payload or
-// materialized-novel structure.
+// Fields and event keys this version doesn't know are kept and merged, so a
+// newer client's data survives a round trip, but never materialized. Reserved
+// names would pollute objects or collide with novel structure.
 const EXTENSION_NAME_PATTERN = /^[a-z][A-Za-z0-9]{0,39}$/;
 const RESERVED_NAMES = new Set([
   "constructor", "prototype", "toString", "toLocaleString", "valueOf", "hasOwnProperty",
   "isPrototypeOf", "propertyIsEnumerable",
   "id", "event", "chapterHistory", "lifecycle", "generation", "headCheckpointId", "deletedAt", "deletedAtMs"
 ]);
-// The event keys this version reads or computes itself; incoming values for
-// them are never copied over the computed ones.
-const EVENT_KEYS = new Set(["id", "url", "label", "source", "readAt"]);
-// The server rejects a mutation that would give one novel more distinct field
-// names than this; known fields count too. Enforced at the server because it
-// orders every mutation, so every replica sees the same accepted set.
+const COMPUTED_EVENT_KEYS = new Set(["id", "url", "label", "source", "readAt"]);
 export const MAX_FIELDS_PER_NOVEL = 64;
 const MUTATION_TYPES = new Set(["novel.create", "novel.patch", "checkpoint.record", "novel.delete", "novel.restore"]);
 
@@ -61,12 +50,8 @@ function isFieldName(name) {
   return KNOWN_FIELDS.has(name) || isExtensionName(name);
 }
 
-/**
- * Only the fields this version knows, for code that authors new mutations
- * from untyped input (backup import, the legacy-array migration). Those must
- * not turn arbitrary keys of a JSON file into synced fields; preservation is
- * for data a newer client already wrote.
- */
+// For mutations authored from untyped input (backup import, legacy migration):
+// arbitrary keys in a JSON file must not become synced fields.
 export function pickKnownFields(record = {}) {
   return Object.fromEntries(
     FIELD_NAMES.filter((name) => Object.prototype.hasOwnProperty.call(record, name)).map((name) => [name, record[name]])
@@ -136,11 +121,6 @@ function fieldEntries(payload) {
   return Object.entries(payload).filter(([name]) => isFieldName(name));
 }
 
-/**
- * How many distinct field names `novel` would hold after `mutation`, for the
- * server's MAX_FIELDS_PER_NOVEL check. Only create, patch and restore add
- * fields.
- */
 export function fieldCountAfter(novel, mutation) {
   const names = new Set(Object.keys(novel?.fields || {}));
   if (["novel.create", "novel.patch", "novel.restore"].includes(mutation?.type)) {
@@ -220,10 +200,8 @@ function chooseHead(novel, candidate) {
 function applyCheckpoint(novel, payload, mutation) {
   const event = payload?.event;
   if (!event?.id || !event.url || Object.prototype.hasOwnProperty.call(novel.chapterHistory, event.id)) return;
-  // Keys a newer client added to the event ride along; the ones this version
-  // computes (readAt above all) are always its own.
   const extensions = Object.fromEntries(
-    Object.entries(event).filter(([key]) => !EVENT_KEYS.has(key) && isExtensionName(key))
+    Object.entries(event).filter(([key]) => !COMPUTED_EVENT_KEYS.has(key) && isExtensionName(key))
   );
   novel.chapterHistory[event.id] = {
     ...clone(extensions),
@@ -255,10 +233,7 @@ function applyMutationTo(state, mutation, { now = Date.now() } = {}) {
   state.appliedMutations ||= {};
   if (!mutation?.mutationId || state.appliedMutations[mutation.mutationId]) return state;
   state.clock = observeClock(state.clock, mutation.clock, state.deviceId, now);
-  // A type from a newer client: it still advances the clock and is recorded
-  // as applied, but must not create a novel (ensureNovel below would leave a
-  // blank card) or touch one. The server only accepts types it knows, so the
-  // mutation log, not this state, is where such a mutation lives on.
+  // From a newer client: ensureNovel below would leave a blank card.
   if (!MUTATION_TYPES.has(mutation.type)) {
     state.appliedMutations[mutation.mutationId] = true;
     return state;
@@ -348,7 +323,6 @@ export function purgeExpiredTombstones(inputState, now = Date.now()) {
 
 export function materializeNovel(novel) {
   if (!novel || novel.lifecycle === "deleted") return null;
-  // Known fields only: preserved extension fields stay in the state.
   const fields = Object.fromEntries(
     Object.entries(novel.fields).filter(([name]) => KNOWN_FIELDS.has(name)).map(([name, register]) => [name, register.value])
   );
