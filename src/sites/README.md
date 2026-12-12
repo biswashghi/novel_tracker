@@ -76,6 +76,10 @@ can add `newChapters` to `site.js` (see `royalroad/site.js`):
 - `chapterKey(url)`: the id that names a chapter in both the reader's chapter
   URL and the feed, so "N new" can be counted exactly;
 - `parse(body, feedUrl)`: `[{ key, url, label, publishedAt }]`, oldest first.
+- `newKeys` (optional): which of those are new. The default, `afterBookmark`,
+  suits a list in reading order. A list in publish order, where a batch can
+  come out of order, uses `unreadSinceFirstRead` (see `royalroad/site.js`).
+  Both are in `helpers.js`.
 
 Shared helpers are in `helpers.js`. Name the site in the new-chapters
 paragraph of `docs/privacy-policy.md`; the site test checks that too.

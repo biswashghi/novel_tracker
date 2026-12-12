@@ -1,4 +1,4 @@
-import { byDate, decodeEntities, idFrom, pathMatch } from "../helpers.js";
+import { byDate, decodeEntities, idFrom, pathMatch, unreadSinceFirstRead } from "../helpers.js";
 
 export function parseFeed(xml) {
   const chapters = [];
@@ -24,6 +24,8 @@ export default {
       return id && `https://www.royalroad.com/fiction/syndication/${id}`;
     },
     chapterKey: (url) => pathMatch(url, /\/chapter\/(\d+)/)?.[1] || "",
-    parse: parseFeed
+    parse: parseFeed,
+    // The feed is in publish order, which isn't always reading order.
+    newKeys: unreadSinceFirstRead
   }
 };

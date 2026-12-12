@@ -1,5 +1,6 @@
 import { parseChapterOrdinal } from "./chapter-ordinal.js";
 import { SITES } from "../sites/index.js";
+import { afterBookmark } from "../sites/helpers.js";
 
 // Checks the sites a reader follows for chapters newer than their bookmark.
 // Results stay on this device: polling times differ per device, and syncing
@@ -17,6 +18,7 @@ const BACKOFF_BASE_MS = 15 * MINUTE_MS;
 const BACKOFF_MAX_MS = 24 * HOUR_MS;
 const REQUEST_SPACING_MS = 1000;
 const MAX_KEYS = 5000;
+const RECENT_CHAPTERS = 20;
 
 // A site's new-chapters source, from its site.js (src/sites/<id>/site.js).
 function sourceFor(novel) {
@@ -45,18 +47,29 @@ export function newChapters(novel, entry) {
   const latest = entry?.latest;
   const source = sourceFor(novel);
   if (!latest || !source) return null;
-  const readKey = source.chapterKey(novel.lastReadChapterUrl);
-  const position = readKey ? (entry.keys || []).lastIndexOf(readKey) : -1;
-  if (position >= 0) {
-    const count = entry.keys.length - 1 - position;
-    return count > 0 ? { count, latest } : null;
+  const readKeys = new Set(
+    [novel.lastReadChapterUrl, ...(novel.chapterHistory || []).map((event) => event.url)]
+      .map((url) => source.chapterKey(url))
+      .filter(Boolean)
+  );
+  const fresh = (source.newKeys || afterBookmark)({
+    keys: entry.keys || [],
+    bookmarkKey: source.chapterKey(novel.lastReadChapterUrl),
+    readKeys
+  });
+  if (fresh) {
+    if (!fresh.length) return null;
+    const unread = new Set(fresh);
+    // Link the newest chapter still unread, which needn't be the newest.
+    const next = (entry.recent || []).filter((chapter) => unread.has(chapter.key)).at(-1) || latest;
+    return { count: fresh.length, latest: next };
   }
-  // Royal Road's feed holds the last ten posts; a reader further back is
-  // compared by chapter number, then by date.
-  const read = novel.lastReadOrdinal;
+  // The list doesn't reach the reader's place (Royal Road's feed holds the
+  // last ten posts): compare by chapter number, then by date.
+  const bookmark = novel.lastReadOrdinal;
   const newest = parseChapterOrdinal(latest.label, latest.url);
-  if (read && newest && (read.volume ?? null) === (newest.volume ?? null)) {
-    const count = newest.chapter - read.chapter;
+  if (bookmark && newest && (bookmark.volume ?? null) === (newest.volume ?? null)) {
+    const count = newest.chapter - bookmark.chapter;
     return count > 0 ? { count, latest } : null;
   }
   return Date.parse(latest.publishedAt) > Date.parse(novel.updatedAt) ? { count: null, latest } : null;
@@ -117,6 +130,8 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
         etag: response.headers?.get?.("etag") || "",
         lastModified: response.headers?.get?.("last-modified") || "",
         keys: chapters.map((chapter) => chapter.key).slice(-MAX_KEYS),
+        // Enough to link the newest chapter still unread, not just the newest.
+        recent: chapters.slice(-RECENT_CHAPTERS).map(({ key, url, label, publishedAt }) => ({ key, url, label, publishedAt })),
         latest: latest ? { url: latest.url, label: latest.label, publishedAt: latest.publishedAt } : null
       };
     } else if (response && response.status >= 400 && response.status < 500 && ![403, 408, 429].includes(response.status)) {
