@@ -27,11 +27,12 @@ const extensionApi = getExtensionApi();
  *
  * The popup and options pages are thin clients that message in rather than
  * writing storage themselves: each mutation is a read-modify-write of the
- * whole sync blob, so two contexts writing concurrently (a background
+ * sync state, so two contexts writing concurrently (a background
  * auto-progress landing while the user clicks Save) would let the later write
  * clobber the earlier one's pendingMutations and silently drop sync
- * operations. The queue extends that guarantee to the background's own
- * concurrent handlers.
+ * operations. storage.js also skips novels unchanged since its own last read,
+ * which is only sound with one writer. The queue extends that guarantee to the
+ * background's own concurrent handlers.
  */
 
 // A Map, not an object literal: an object would answer to inherited keys like
