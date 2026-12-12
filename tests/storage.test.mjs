@@ -669,27 +669,36 @@ test("importing a backup keeps the device linked to its synced account", async (
   assert.equal(afterImport.cursor, "42");
 });
 
-test("localStorage fallback persists every key, not just the first", async () => {
+test("a library in the old single key moves to one key per novel", async () => {
   globalThis.localStorage.clear();
+  await upsertNovel({ title: "One", sourceSite: "example.test", lastReadChapterUrl: "https://example.test/one/1", lastReadChapterLabel: "Chapter 1" });
+  await upsertNovel({ title: "Two", sourceSite: "example.test", lastReadChapterUrl: "https://example.test/two/1", lastReadChapterLabel: "Chapter 1" });
+  const state = await getSyncState();
+  globalThis.localStorage.clear();
+  globalThis.localStorage.setItem("novel-tracker:sync-state", JSON.stringify(state));
 
-  await upsertNovel({
-    title: "Fallback Novel",
-    sourceSite: "royalroad.com",
-    novelHomeUrl: "https://www.royalroad.com/fiction/9/fallback",
-    lastReadChapterUrl: "https://www.royalroad.com/fiction/9/fallback/chapter/1/one",
-    lastReadChapterLabel: "Chapter 1"
-  });
+  assert.deepEqual((await getNovels()).map((novel) => novel.title).sort(), ["One", "Two"]);
+  assert.equal(globalThis.localStorage.getItem("novel-tracker:sync-state"), null);
+  for (const id of Object.keys(state.novels)) assert.ok(globalThis.localStorage.getItem(`novel-tracker:novel:${id}`));
+  assert.deepEqual((await getSyncState()).pendingMutations, state.pendingMutations);
+});
 
-  const syncRaw = globalThis.localStorage.getItem("novel-tracker:sync-state");
-  const novelsRaw = globalThis.localStorage.getItem("novel-tracker:novels");
-  assert.ok(syncRaw, "sync-state key should be persisted by the fallback");
-  assert.ok(novelsRaw, "novels key should be persisted by the fallback");
-
-  const parsedSync = JSON.parse(syncRaw);
-  assert.equal(parsedSync.version, 1);
-  const parsedNovels = JSON.parse(novelsRaw);
-  assert.equal(parsedNovels.length, 1);
-  assert.equal(parsedNovels[0].title, "Fallback Novel");
+test("a save rewrites only the novels that changed", async () => {
+  globalThis.localStorage.clear();
+  await upsertNovel({ title: "Untouched", sourceSite: "example.test", lastReadChapterUrl: "https://example.test/untouched/1", lastReadChapterLabel: "Chapter 1" });
+  const read = await upsertNovel({ title: "Read", sourceSite: "example.test", lastReadChapterUrl: "https://example.test/read/1", lastReadChapterLabel: "Chapter 1" });
+  const written = [];
+  const setItem = globalThis.localStorage.setItem;
+  globalThis.localStorage.setItem = (key, value) => {
+    written.push(key);
+    setItem.call(globalThis.localStorage, key, value);
+  };
+  try {
+    await updateNovel(read.id, { notes: "halfway" });
+  } finally {
+    globalThis.localStorage.setItem = setItem;
+  }
+  assert.deepEqual(written.sort(), ["novel-tracker:library", `novel-tracker:novel:${read.id}`]);
 });
 
 const { createSerialQueue } = await import("../src/lib/sync-service.js");
