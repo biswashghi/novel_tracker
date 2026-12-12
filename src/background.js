@@ -3,10 +3,12 @@ import {
   deleteNovel,
   findNovelByChapterUrl,
   getNovels,
+  getReadingPosition,
   hasLocalLibraryData,
   importNovelsJson,
   restoreNovel,
   saveChapterFromPage,
+  saveReadingPosition,
   updateNovel,
   upsertNovel
 } from "./lib/storage.js";
@@ -47,7 +49,8 @@ const LIBRARY_WRITES = new Map([
   ["novel-tracker:library-update", (payload) => updateNovel(payload?.id, payload?.patch)],
   ["novel-tracker:library-delete", (payload) => deleteNovel(payload?.id)],
   ["novel-tracker:library-restore", (payload) => restoreNovel(payload?.id)],
-  ["novel-tracker:library-import", (payload) => importNovelsJson(payload?.text)]
+  ["novel-tracker:library-import", (payload) => importNovelsJson(payload?.text)],
+  ["novel-tracker:reading-position-save", (payload) => saveReadingPosition(payload)]
 ]);
 
 async function runLibraryWrite(write, payload) {
@@ -134,6 +137,8 @@ async function handleMessage(message) {
     case "novel-tracker:check-new-chapters":
       checkForNewChapters().catch((error) => console.warn("Novel Tracker could not check for new chapters", error));
       return { accepted: true };
+    case "novel-tracker:reading-position":
+      return (await getReadingPosition(message.payload)) || { position: null };
     case "novel-tracker:sync-pending":
       syncNow().catch((error) => console.warn("Novel Tracker background sync deferred", error));
       return { accepted: true };
