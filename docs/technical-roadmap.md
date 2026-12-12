@@ -204,6 +204,14 @@ The original sketch:
 
 #### B4. Smarter auto-progress (needs B2)
 
+**Mode: done.** "Count a chapter once I've read most of it" (Settings menu,
+off by default) holds auto-progress until the reader has scrolled through 85%
+of the chapter, or, on a page too short to scroll, spent 15 seconds on it in
+view. It needs the scroll signal, not B2's stored position, so it does not
+wait on B2. Manual saves are unaffected. Reading-time stats are next.
+
+The original sketch:
+
 - Today a chapter counts as read when it loads. Add an optional "count a
   chapter once I've read most of it" mode built on B2's position signal and
   active reading time (visible, plus scroll or keyboard activity within the

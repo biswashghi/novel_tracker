@@ -34,7 +34,7 @@ test('the library shows new chapters, and turning checks off forgets them', asyn
   await page.locator('#sort').selectOption('new');
   await expect(page.locator('.card h2').first()).toHaveText('All the Young Dudes');
 
-  await page.locator('#new-chapter-menu summary').click();
+  await page.locator('#settings-menu summary').click();
   await page.locator('#check-new-chapters').uncheck();
   await expect(page.locator('#notify-new-chapters')).toBeDisabled();
   await expect(pill).toHaveCount(0);
