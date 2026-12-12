@@ -115,17 +115,19 @@ Three PRs: the floor, server truncation, and per-novel client storage.
   (`invalid-history-floor`), so a bad client can't empty a novel's history.
   A re-link sends the floor after the novel's reads for the same reason.
 
-**2. Server truncation (next).** The canonical `sync_states` blob is already a
-snapshot at `sequence`, so no `sync_snapshots` table is needed:
+**2. Server truncation: done.** The canonical `sync_states` blob is already a
+snapshot at `sequence`, so there is no `sync_snapshots` table:
 
-- Nightly, delete `sync_mutations` rows older than the 30-day safety window
-  and record the oldest retained sequence. Receipts older than the window go
-  too; replay without them is still safe (see `MAX_APPLIED_MUTATIONS`).
-- A pull whose cursor is below the oldest retained sequence gets mutations
-  synthesized from the blob: one patch per field register at its own clock,
-  one checkpoint per kept event at its `readAt`, and a delete for tombstones.
-  Every client already applies those, so **v1 stays as it is and no v2 is
-  needed**. A cold pull then costs O(library), not O(account age).
+- Nightly, `sync_mutations` rows and receipts older than 30 days are deleted
+  and `log_floor_sequence` records the cut. Replay without receipts is still
+  safe (see `MAX_APPLIED_MUTATIONS`).
+- A pull below the cut gets the blob rewritten as ordinary mutations, in pages
+  of whole novels (`server/snapshot-pull.js`). Every client already applies
+  those, so **v1 stays as it is and no v2 is needed**, and a cold pull costs
+  O(library), not O(account age).
+- Clients sort a pulled page by clock, so ordering is carried by clocks alone:
+  generation catch-up uses origin clocks, and a tombstone's delete uses its
+  own `deletedAt`, exactly as the log would have replayed.
 
 **3. Client storage split (after 2).** `novel:<id>` keys plus a small index
 key, so a write touches one novel instead of the whole library. A one-off
@@ -291,7 +293,7 @@ C1 (after A3: wants snapshots)    C2 (independent)
 2. ~~**A2**~~ done. **B3** can start any time, since A2 left the parsers
    alone.
 3. **B1**, the most-requested reader feature, now possible.
-4. **A3**: the floor is done; truncation and the storage split are next.
+4. **A3**: the floor and truncation are done; the storage split is next.
 5. **B2 → B4**, then **B5**.
 6. **C1, C2, C3** by demand.
 
