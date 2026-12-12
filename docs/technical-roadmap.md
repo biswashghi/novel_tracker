@@ -1,4 +1,4 @@
-# Technical roadmap (post-1.1.1)
+# Technical roadmap (post-1.2.0)
 
 Written 2026-12-12 from a review of `main` at `d6f5075`. `plan.md` covers the
 remediation round and the quick wins, and nearly all of it has shipped: single
@@ -66,7 +66,7 @@ Two changes from the original sketch:
   understood the type would have to rebuild the blob from the log. New types
   ship server first instead.
 
-The roll-out claim was checked: clients up to 1.1.1 patch with known fields
+The roll-out claim was checked: clients up to 1.2.0 patch with known fields
 only and never erase unknown registers, so nothing waits on old clients
 updating.
 
