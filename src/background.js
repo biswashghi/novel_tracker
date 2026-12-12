@@ -17,7 +17,7 @@ import {
   signIn,
   signOut
 } from "./lib/auth.js";
-import { createSerialQueue, deleteAccount, getSyncStatus, syncNow } from "./lib/sync-service.js";
+import { deleteAccount, getSyncStatus, libraryWrites, syncNow } from "./lib/sync-service.js";
 import { reportLastTracked } from "./lib/last-tracked.js";
 
 const extensionApi = getExtensionApi();
@@ -34,7 +34,6 @@ const extensionApi = getExtensionApi();
  * which is only sound with one writer. The queue extends that guarantee to the
  * background's own concurrent handlers.
  */
-const libraryWrites = createSerialQueue();
 
 // A Map, not an object literal: an object would answer to inherited keys like
 // "constructor" for message types that were never registered.
