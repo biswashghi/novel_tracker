@@ -29,7 +29,9 @@ const FIELD_NAMES = [
   "lastReadChapterLabel",
   "tags",
   "notes",
-  "rating"
+  "rating",
+  "readingPosition",
+  "aliasOf"
 ];
 
 const KNOWN_FIELDS = new Set(FIELD_NAMES);
