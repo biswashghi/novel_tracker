@@ -3,8 +3,8 @@ function time(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function chaptersRead(novel) {
-  return Array.isArray(novel.chapterHistory) ? novel.chapterHistory.length : 0;
+export function chaptersRead(novel) {
+  return (Number(novel.earlierChapterCount) || 0) + (Array.isArray(novel.chapterHistory) ? novel.chapterHistory.length : 0);
 }
 
 const byRecent = (a, b) => time(b.updatedAt) - time(a.updatedAt);

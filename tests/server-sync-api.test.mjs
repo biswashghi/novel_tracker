@@ -325,4 +325,23 @@ if (!up) {
     assert.deepEqual(result.body.acknowledgedMutationIds, []);
     assert.equal(result.body.rejectedMutations[0].reason, "too-many-fields");
   });
+  test("a history floor evicts reads below it, and one at the newest read is rejected", async () => {
+    const now = Date.now();
+    const create = validMutation({ clock: { wallMs: now - 2000, logical: 0, actorId: DEVICE_ID } });
+    create.payload.title = `History floor ${create.novelId}`;
+    const second = validMutation({
+      novelId: create.novelId,
+      type: "checkpoint.record",
+      clock: { wallMs: now - 1000, logical: 0, actorId: DEVICE_ID },
+      payload: { event: { id: `${create.novelId}-event-2`, url: `https://example.test/${create.novelId}/chapter-2`, label: "Chapter 2" } }
+    });
+    const floor = (at) => validMutation({ novelId: create.novelId, type: "novel.patch", payload: { historyFloor: { at, count: 1 } } });
+    const result = await authedApi("/v1/sync/mutations", {
+      method: "POST",
+      body: JSON.stringify({ mutations: [create, second, floor(create.clock), floor(second.clock)] })
+    });
+    assert.deepEqual(result.body.rejectedMutations.map((item) => [item.index, item.reason]), [[3, "invalid-history-floor"]]);
+    const canonicalId = result.body.novelIdMappings[0].canonicalNovelId;
+    assert.deepEqual(Object.keys(result.body.state.novels[canonicalId].chapterHistory), [second.payload.event.id]);
+  });
 }

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import pg from "pg";
 import {
+  acceptsHistoryFloor,
   applyMutation,
   createSyncState,
   fieldCountAfter,
@@ -13,6 +14,7 @@ import {
   TOMBSTONE_RETENTION_MS
 } from "../src/lib/sync-core.js";
 import { clampMutationClock } from "../src/lib/sync-policy.js";
+import { parseSnapshotCursor, snapshotPage } from "./snapshot-pull.js";
 import {
   API_CLIENT_PLATFORM_HEADER,
   API_CLIENT_VERSION_HEADER,
@@ -65,6 +67,10 @@ const SYNC_PAGE_SIZE = 1000;
 const RATE_WINDOW_MS = 60 * 1000;
 const RATE_REQUESTS_PER_WINDOW = 120;
 const PURGE_BATCH_SIZE = 100;
+// Log rows and receipts older than this are deleted nightly. A client offline
+// longer re-pulls from the state blob, and a re-sent mutation without its
+// receipt replays idempotently.
+const SYNC_LOG_RETENTION_MS = TOMBSTONE_RETENTION_MS;
 const requestWindows = new Map();
 const CLIENT_PLATFORMS = new Set(["chrome", "firefox", "safari", "safari-ios-app", "integration", "unknown"]);
 
@@ -236,6 +242,10 @@ app.post(API_CONTRACTS.v1.endpoints.pushMutations.path, async (request, reply) =
         reject("too-many-fields");
         continue;
       }
+      if (!acceptsHistoryFloor(state.novels?.[canonicalId], original.payload)) {
+        reject("invalid-history-floor");
+        continue;
+      }
       await client.query(
         "INSERT INTO sync_mutation_receipts (subject, mutation_id) VALUES ($1, $2)",
         [request.userSubject, original.mutationId]
@@ -296,19 +306,35 @@ app.post(API_CONTRACTS.v1.endpoints.pushMutations.path, async (request, reply) =
 });
 
 app.get(API_CONTRACTS.v1.endpoints.pullSync.path, async (request) => {
-  const cursor = Math.max(0, Number.parseInt(request.query?.cursor || "0", 10) || 0);
-  const changes = await database.query(
-    "SELECT sequence, mutation FROM sync_mutations WHERE subject = $1 AND sequence > $2 ORDER BY sequence ASC LIMIT $3",
-    [request.userSubject, cursor, SYNC_PAGE_SIZE]
-  );
-  const latest = await database.query("SELECT sequence FROM sync_states WHERE subject = $1", [request.userSubject]);
-  const latestSequence = Number(latest.rows[0]?.sequence || 0);
-  const pageCursor = changes.rows.length ? Number(changes.rows.at(-1).sequence) : latestSequence;
-  return {
-    mutations: changes.rows.map((row) => row.mutation),
-    cursor: String(pageCursor),
-    hasMore: pageCursor < latestSequence
-  };
+  const snapshot = parseSnapshotCursor(request.query?.cursor);
+  if (!snapshot) {
+    const cursor = Math.max(0, Number.parseInt(request.query?.cursor || "0", 10) || 0);
+    const changes = await database.query(
+      "SELECT sequence, mutation FROM sync_mutations WHERE subject = $1 AND sequence > $2 ORDER BY sequence ASC LIMIT $3",
+      [request.userSubject, cursor, SYNC_PAGE_SIZE]
+    );
+    // Read after the rows, so a truncation that removed any of them shows here.
+    const latest = await database.query(
+      "SELECT sequence, log_floor_sequence FROM sync_states WHERE subject = $1",
+      [request.userSubject]
+    );
+    const latestSequence = Number(latest.rows[0]?.sequence || 0);
+    if (cursor >= Number(latest.rows[0]?.log_floor_sequence || 0)) {
+      const pageCursor = changes.rows.length ? Number(changes.rows.at(-1).sequence) : latestSequence;
+      return {
+        mutations: changes.rows.map((row) => row.mutation),
+        cursor: String(pageCursor),
+        hasMore: pageCursor < latestSequence
+      };
+    }
+  }
+  const current = await database.query("SELECT state, sequence FROM sync_states WHERE subject = $1", [request.userSubject]);
+  if (!current.rowCount) return { mutations: [], cursor: "0", hasMore: false };
+  return snapshotPage(current.rows[0].state, {
+    sequence: snapshot ? snapshot.sequence : Number(current.rows[0].sequence),
+    afterNovelId: snapshot?.afterNovelId || "",
+    pageSize: SYNC_PAGE_SIZE
+  });
 });
 
 async function deleteSyncData(subject) {
@@ -387,6 +413,27 @@ app.get("/ready", async (_request, reply) => {
   }
 });
 
+// The floor moves in the same transaction as the delete; the pull relies on that.
+async function truncateSyncLog(client, subject) {
+  const retentionSeconds = SYNC_LOG_RETENTION_MS / 1000;
+  const cut = await client.query(
+    "SELECT max(sequence) AS sequence FROM sync_mutations WHERE subject = $1 AND created_at < now() - make_interval(secs => $2)",
+    [subject, retentionSeconds]
+  );
+  const cutSequence = cut.rows[0]?.sequence;
+  if (cutSequence != null) {
+    await client.query("DELETE FROM sync_mutations WHERE subject = $1 AND sequence <= $2", [subject, cutSequence]);
+    await client.query(
+      "UPDATE sync_states SET log_floor_sequence = GREATEST(log_floor_sequence, $2) WHERE subject = $1",
+      [subject, cutSequence]
+    );
+  }
+  await client.query(
+    "DELETE FROM sync_mutation_receipts WHERE subject = $1 AND created_at < now() - make_interval(secs => $2)",
+    [subject, retentionSeconds]
+  );
+}
+
 async function purgeExpiredServerTombstones() {
   // Keyset-paginated by subject: an updated_at cursor would livelock on
   // subjects with nothing to purge (they never move forward). Each chunk
@@ -420,19 +467,21 @@ async function purgeExpiredServerTombstones() {
           const expiredIds = Object.values(row.state.novels || {})
             .filter((novel) => novel.lifecycle === "deleted" && Date.now() - Number(novel.deletedAtMs || Date.now()) >= TOMBSTONE_RETENTION_MS)
             .map((novel) => novel.id);
-          if (!expiredIds.length) continue;
-          const state = purgeExpiredTombstones(row.state);
-          await client.query(
-            `INSERT INTO purged_novel_ids (subject, canonical_novel_id)
-             SELECT $1, unnest($2::text[])
-             ON CONFLICT DO NOTHING`,
-            [row.subject, expiredIds]
-          );
-          await client.query("UPDATE sync_states SET state = $2, updated_at = now() WHERE subject = $1", [row.subject, state]);
-          await client.query(
-            "DELETE FROM sync_mutations WHERE subject = $1 AND mutation->>'novelId' = ANY($2::text[])",
-            [row.subject, expiredIds]
-          );
+          if (expiredIds.length) {
+            const state = purgeExpiredTombstones(row.state);
+            await client.query(
+              `INSERT INTO purged_novel_ids (subject, canonical_novel_id)
+               SELECT $1, unnest($2::text[])
+               ON CONFLICT DO NOTHING`,
+              [row.subject, expiredIds]
+            );
+            await client.query("UPDATE sync_states SET state = $2, updated_at = now() WHERE subject = $1", [row.subject, state]);
+            await client.query(
+              "DELETE FROM sync_mutations WHERE subject = $1 AND mutation->>'novelId' = ANY($2::text[])",
+              [row.subject, expiredIds]
+            );
+          }
+          await truncateSyncLog(client, row.subject);
         }
         lastSubject = subjects.at(-1);
         await client.query("COMMIT");

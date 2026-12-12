@@ -1,14 +1,21 @@
 import { parseChapterOrdinal } from "./chapter-ordinal.js";
 
 export const SYNC_STATE_VERSION = 1;
-export const TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const TOMBSTONE_RETENTION_MS = 30 * DAY_MS;
 // Replay-dedup memory for applyMutation. Bounded because replay stays
-// structurally idempotent without it (checkpoint events dedupe by event id,
-// patches lose LWW to newer clocks, delete/restore are generation-guarded).
-// Do NOT add chapter-history capping on top of this until a replicated
-// per-novel history floor exists — the history map is what keeps replays
-// idempotent today. See docs/sync-api.md.
+// structurally idempotent without it (checkpoint events dedupe by event id or
+// fall under the history floor, patches lose LWW to newer clocks,
+// delete/restore are generation-guarded). See docs/sync-api.md.
 export const MAX_APPLIED_MUTATIONS = 5000;
+
+// A novel keeps its newest HISTORY_KEEP_COUNT reads and anything read within
+// HISTORY_KEEP_MS (the heatmap and streaks never lose a day); older reads
+// collapse into the floor's count. Raised in batches so it isn't a patch per read.
+export const HISTORY_FLOOR_FIELD = "historyFloor";
+export const HISTORY_KEEP_COUNT = 500;
+export const HISTORY_KEEP_MS = 400 * DAY_MS;
+export const HISTORY_EVICT_BATCH = 100;
 
 const FIELD_NAMES = [
   "title",
@@ -155,8 +162,51 @@ function wins(incoming, current, mutation) {
   return String(mutation.mutationId) > String(current?.mutationId || "");
 }
 
+function isClock(value) {
+  return Boolean(value) && Number.isFinite(value.wallMs) && value.wallMs >= 0 &&
+    Number.isInteger(value.logical) && value.logical >= 0 && typeof value.actorId === "string";
+}
+
+function isHistoryFloor(value) {
+  return Boolean(value) && typeof value === "object" && isClock(value.at) && Number.isInteger(value.count) && value.count >= 0;
+}
+
+function historyFloor(novel) {
+  const value = novel?.fields?.[HISTORY_FLOOR_FIELD]?.value;
+  return isHistoryFloor(value) ? value : null;
+}
+
+function isAtOrBelowFloor(clock, floor) {
+  return Boolean(floor) && compareClocks(clock, floor.at) <= 0;
+}
+
+// A max-register, not LWW: once a replica has evicted reads, a lower floor
+// arriving later can't bring them back, so every replica must keep the highest.
+function raiseHistoryFloor(novel, value, mutation) {
+  const current = historyFloor(novel);
+  if (!isHistoryFloor(value)) return;
+  if (current && (compareClocks(value.at, current.at) || value.count - current.count) <= 0) return;
+  novel.fields[HISTORY_FLOOR_FIELD] = {
+    value: clone(value),
+    clock: clone(mutation.clock),
+    serverSequence: mutation.serverSequence || 0,
+    mutationId: mutation.mutationId
+  };
+  let headEvicted = false;
+  for (const [id, event] of Object.entries(novel.chapterHistory)) {
+    if (!isAtOrBelowFloor(event.readAt, value)) continue;
+    delete novel.chapterHistory[id];
+    headEvicted ||= id === novel.headCheckpointId;
+  }
+  if (headEvicted) chooseHead(novel);
+}
+
 function applyFields(novel, payload, mutation) {
   for (const [name, value] of fieldEntries(payload)) {
+    if (name === HISTORY_FLOOR_FIELD) {
+      raiseHistoryFloor(novel, value, mutation);
+      continue;
+    }
     const current = Object.prototype.hasOwnProperty.call(novel.fields, name) ? novel.fields[name] : undefined;
     if (wins(mutation.clock, current, mutation)) {
       novel.fields[name] = {
@@ -202,6 +252,8 @@ function chooseHead(novel, candidate) {
 function applyCheckpoint(novel, payload, mutation) {
   const event = payload?.event;
   if (!event?.id || !event.url || Object.prototype.hasOwnProperty.call(novel.chapterHistory, event.id)) return;
+  // Without this, replaying an evicted read would bring it back.
+  if (isAtOrBelowFloor(mutation.clock, historyFloor(novel))) return;
   const extensions = Object.fromEntries(
     Object.entries(event).filter(([key]) => !COMPUTED_EVENT_KEYS.has(key) && isExtensionName(key))
   );
@@ -338,6 +390,7 @@ export function materializeNovel(novel) {
       source: event.source
     }));
   const head = novel.chapterHistory[novel.headCheckpointId];
+  const floor = historyFloor(novel);
   const lastReadChapterUrl = head?.url || fields.lastReadChapterUrl || "";
   const lastReadChapterLabel = head?.label || fields.lastReadChapterLabel || "";
   return {
@@ -351,9 +404,30 @@ export function materializeNovel(novel) {
     // Head only: parsing every history entry slowed materializing by ~45%.
     lastReadOrdinal: parseChapterOrdinal(lastReadChapterLabel, lastReadChapterUrl),
     chapterHistory: history,
+    // Only when present, so libraries without a floor keep their checksum.
+    ...(floor?.count ? { earlierChapterCount: floor.count } : {}),
     createdAt: fields.createdAt || new Date(0).toISOString(),
     updatedAt: head ? new Date(head.readAt.wallMs).toISOString() : (fields.updatedAt || new Date(0).toISOString())
   };
+}
+
+/** The floor that would collapse a novel's old reads, or null while too few qualify. */
+export function nextHistoryFloor(novel, now = Date.now()) {
+  const evictable = Object.values(novel?.chapterHistory || {})
+    .sort((left, right) => compareClocks(right.readAt, left.readAt))
+    .slice(HISTORY_KEEP_COUNT)
+    .filter((event) => now - event.readAt.wallMs > HISTORY_KEEP_MS);
+  if (evictable.length < HISTORY_EVICT_BATCH) return null;
+  return { at: clone(evictable[0].readAt), count: (historyFloor(novel)?.count || 0) + evictable.length };
+}
+
+/** False for a floor at or above the newest read, which would empty the history. */
+export function acceptsHistoryFloor(novel, payload) {
+  if (!Object.prototype.hasOwnProperty.call(payload || {}, HISTORY_FLOOR_FIELD)) return true;
+  const value = payload[HISTORY_FLOOR_FIELD];
+  if (!isHistoryFloor(value)) return false;
+  const head = novel?.chapterHistory?.[novel.headCheckpointId];
+  return !head || compareClocks(value.at, head.readAt) < 0;
 }
 
 export function materializeNovels(state) {
