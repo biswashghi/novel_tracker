@@ -1,0 +1,53 @@
+// Every supported site, in parser load order. A site is a folder:
+//   site.js    its id, name and hosts, plus anything the background does for it
+//              (a new-chapters source); a plain module, imported here
+//   parser.js  reads a chapter page; a classic script that runs in the page
+// The manifest's site entries, the parser load list and the new-chapters
+// sources are all derived from this list. See src/sites/README.md.
+
+import royalroad from "./royalroad/site.js";
+import patreon from "./patreon/site.js";
+import wuxiaworld from "./wuxiaworld/site.js";
+import novelbin from "./novelbin/site.js";
+import scribblehub from "./scribblehub/site.js";
+import creativenovels from "./creativenovels/site.js";
+import lightnovelstranslations from "./lightnovelstranslations/site.js";
+import shintranslations from "./shintranslations/site.js";
+import chikari from "./chikari/site.js";
+import archiveofourown from "./archiveofourown/site.js";
+import wattpad from "./wattpad/site.js";
+import webnovel from "./webnovel/site.js";
+import novelfire from "./novelfire/site.js";
+import readnovelfull from "./readnovelfull/site.js";
+
+export const SITES = Object.freeze([
+  royalroad, patreon, wuxiaworld, novelbin, scribblehub, creativenovels, lightnovelstranslations, shintranslations, chikari, archiveofourown, wattpad, webnovel, novelfire, readnovelfull
+]);
+
+/** The manifest match pattern for each site: its hosts, and their subdomains unless a site opts out. */
+export function siteMatchPatterns(sites = SITES) {
+  return sites.flatMap((site) => site.hosts.map((host) => (site.subdomains === false ? `https://${host}/*` : `https://*.${host}/*`)));
+}
+
+/** Scripts that make up the page parser, in load order: the shared core, one parser per site, then the extractor. */
+export function siteParserFiles(sites = SITES) {
+  return ["lib/parser-core.js", ...sites.map((site) => `sites/${site.id}/parser.js`), "lib/page-metadata.js"];
+}
+
+/**
+ * The manifest with every site's entries filled in: host permissions, then
+ * content-script matches and scripts. src/manifest.json holds only what isn't
+ * per site; scripts/build.mjs applies this to the built copy.
+ */
+export function withSiteEntries(manifest, sites = SITES) {
+  const patterns = siteMatchPatterns(sites);
+  const [contentScript, ...otherScripts] = manifest.content_scripts;
+  return {
+    ...manifest,
+    host_permissions: [...patterns, ...(manifest.host_permissions || [])],
+    content_scripts: [
+      { ...contentScript, matches: patterns, js: [...siteParserFiles(sites), ...contentScript.js] },
+      ...otherScripts
+    ]
+  };
+}
