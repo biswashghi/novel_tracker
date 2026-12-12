@@ -717,7 +717,8 @@ async function ensureDevice(device) {
     device.name,
     "override",
     "--time",
-    "2026-11-18T09:41:00-0500",
+    // simctl requires fractional seconds to recognize an ISO date.
+    new Date(2026, 10, 18, 9, 41).toISOString(),
     "--dataNetwork",
     "wifi",
     "--wifiMode",
