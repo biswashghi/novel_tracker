@@ -70,20 +70,30 @@ The roll-out claim was checked: clients up to 1.2.0 patch with known fields
 only and never erase unknown registers, so nothing waits on old clients
 updating.
 
-#### A2. Chapter ordinals (fixes C4)
+#### A2. Chapter ordinals (fixes C4): done
 
-- Add an optional `ordinal: { volume?, chapter, part? }` to each parser's
-  output and to `ChapterEvent`. Parsers get it from the URL first (Royal Road
-  and NovelBin slugs, AO3 `/chapters/<id>` plus the chapter `<select>` index),
-  then from the label, using a shared `parseChapterOrdinal()` in
-  `parser-core.js`. It must handle "Ch. 12.5", "Vol 3 Chapter 4", "Side Story",
-  and Chinese, Japanese and Korean numerals.
-- Add a materialized `novel.progress = { ordinal, maxOrdinal? }`, derived and
-  never stored as a field.
-- **Unlocks:** progress bars, "N behind" (once B1 lands), natural sorting, and
-  a "you skipped 3 chapters" hint when an auto-progress jump is larger than one.
-- **Tests:** a fixture table of about 200 real labels taken from the nightly
-  layout run, with the expected ordinals.
+Shipped on `chapter-ordinals`. `parseChapterOrdinal(label, url)` in
+`src/lib/chapter-ordinal.js` returns `{ volume?, chapter, part? }` or null, and
+each materialized novel carries `lastReadOrdinal`.
+
+- **Derived, not stored.** Nothing new is synced, existing history gets
+  ordinals retroactively, and a better rule improves every past read without a
+  migration. A parser that knows more than its label (AO3's chapter `<select>`)
+  can later store one on the event, which A1 already preserves.
+- **The label wins over the URL.** A URL number counts only after a "chapter"
+  word, because bare path numbers are site ids (Royal Road, AO3, Chikari).
+- **Parsers unchanged.** Every supported site's label or URL already has the
+  number. Patreon titles like "DoF 1.6" stay null rather than being guessed.
+- **Only the head is parsed.** Parsing every history entry made materializing
+  about 45% slower (50k chapters: 30 ms to 44 ms). History callers call the
+  parser themselves.
+- **Excluded from `libraryChecksum`**, pinned by a test, so upgrading doesn't
+  make remembered accounts re-upload.
+- Arabic digits only in 第N章-style labels. Chinese numerals wait until a
+  supported site needs them.
+
+**Next consumers** (each a small PR): natural sort by ordinal, a "skipped N
+chapters" hint on auto-progress jumps, and "N behind" once B1 lands.
 
 #### A3. History floors and log compaction (fixes C1 and C2)
 
@@ -255,9 +265,8 @@ C1 (after A3: wants snapshots)    C2 (independent)
 ```
 
 1. ~~**A1**~~ done.
-2. **A2** with **B3** in parallel: B3 touches only `parser-core` and the
-   parsers, A2 touches the parsers' output shape, so coordinate the parser
-   files.
+2. ~~**A2**~~ done. **B3** can start any time, since A2 left the parsers
+   alone.
 3. **B1**, the most-requested reader feature, now possible.
 4. **A3** before libraries get large enough to hit C1. Check real blob sizes
    first (see "Measure first").
