@@ -131,6 +131,16 @@ jq '{version, digest: .digests.chrome}' release-manifest.json > chrome-complete.
 gh release upload "v$(jq -r .version release-manifest.json)" chrome-complete.json --repo biswashghi/novel_tracker
 ```
 
+**App Store header and search results** (iOS/iPadOS 27 and later) have no
+App Store Connect API, so they are uploaded by hand like the Chrome listing.
+The candidate's `listing/` folder and gallery hold the reviewed
+`app-store-header-3840x1646.png` (21:9) and
+`app-store-search-results-3840x2560.png` (3:2), generated from the brand with
+the art inside Apple's safe areas. Upload them in App Store Connect, Product
+Page Information, Header and Search Results. A live version can take approved
+assets without a new submission. They are in no store's fingerprint, so
+changing them never triggers an automated listing upload.
+
 App Review is the one step no automation skips. A rejection is answered in
 App Store Connect; until it is, that platform can't take the next version,
 and its publish step fails on the next release (the other stores are

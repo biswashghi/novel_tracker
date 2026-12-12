@@ -53,7 +53,7 @@ test('release manifest binds all store packages to one version and commit', asyn
   assert.equal(contents.commit, commit);
   const reviewed = JSON.parse(await readFile(path.join(root, 'store-assets/listing-sha256.json')));
   const actual = Object.fromEntries(contents.entries.filter(entry => entry.format).map(entry => [entry.path, entry.sha256]));
-  assert.equal(Object.keys(actual).length, 50);
+  assert.equal(Object.keys(actual).length, 52);
   assert.deepEqual(actual, reviewed);
   assert.ok(Number.isInteger(contents.appleBuildNumber));
   assert.match(contents.schemaMigration.version, /^\d{4}_/);

@@ -23,8 +23,14 @@ Steps:
 
 ### Automated archive + upload (CI)
 
-`.github/workflows/release.yml`'s `publish-safari` job (macos-latest, after the
-protected `publish-readiness` gate) runs `scripts/publish-safari.mjs`, which
+**Xcode version.** From April 2027 the App Store accepts only uploads built with
+the iOS/iPadOS 27 SDK or later. The Safari jobs in `pr.yml` and `release.yml`
+run on the `xcode-27` runner with `DEVELOPER_DIR` pointing at Xcode 27.2. When
+Apple raises the minimum, move both to the newer Xcode. The iOS app already uses the scene-based life cycle
+(`SceneDelegate`) and targets iOS 15, which the 27 SDK requires.
+
+`.github/workflows/release.yml`'s `publish-safari` job (the `xcode-27` runner,
+after the protected `publish-readiness` gate) runs `scripts/publish-safari.mjs`, which
 shells out to Fastlane (`safari-app/fastlane/Fastfile`) using the
 `APP_STORE_CONNECT_*` secrets — one lane per platform. The job imports the
 Apple Distribution identity from `APPSTORE_CERTIFICATES_FILE_BASE64` and

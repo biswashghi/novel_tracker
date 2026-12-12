@@ -23,6 +23,13 @@ const tiles = [
   "small-promo-tile-440x280.png",
   "marquee-promo-tile-1400x560.png",
 ];
+// App Store product page Header and Search Results (iOS/iPadOS 27 and later).
+// App Store Connect has no API for these, so they are uploaded by hand; they
+// belong to no store's fingerprint and never trigger an automated upload.
+const creative = [
+  { path: "app-store-header-3840x1646.png", width: 3840, height: 1646 },
+  { path: "app-store-search-results-3840x2560.png", width: 3840, height: 2560 },
+];
 const phones = "library settings history search activity edit dark app";
 const desktop = "library popup history search continue edit dark popup-dark";
 const sets = {
@@ -50,6 +57,7 @@ const expected = [
     format: "png",
     group: "chrome",
   })),
+  ...creative.map((asset) => ({ ...asset, format: "png", group: "app-store-creative" })),
   { path: "gallery.html" },
   { path: "Chrome.txt" },
   { path: dashboard },
@@ -130,12 +138,12 @@ export async function inspectListing(dir) {
 }
 
 const approved = path.join(root, "store-assets");
-const reviewed = [...files.map((f) => f.path), ...tiles];
+const reviewed = [...files.map((f) => f.path), ...tiles, ...creative.map((c) => c.path)];
 const lock = path.join(approved, "listing-sha256.json");
 function stored(name) {
   return path.join(
     approved,
-    name.includes("/") && !name.startsWith("browser/") ? "app-store" : "web",
+    (name.includes("/") && !name.startsWith("browser/")) || name.startsWith("app-store-") ? "app-store" : "web",
     name,
   );
 }
@@ -202,7 +210,7 @@ async function build(fresh) {
         .toFile(dest);
     } else await copyFile(path.join(source, file.path), dest);
   }
-  for (const name of tiles)
+  for (const name of [...tiles, ...creative.map((c) => c.path)])
     await copyFile(
       fresh ? path.join(brand, name) : stored(name),
       path.join(dir, name),
@@ -256,6 +264,9 @@ async function build(fresh) {
         (await brandPreviewSection()) +
         "<h2>Chrome artwork</h2><section>" +
         tiles.map((n) => figure(n, n)).join("") +
+        "</section>",
+      "<h2>App Store header and search results</h2><p>Upload by hand: App Store Connect, Product Page Information, Header and Search Results.</p><section>" +
+        creative.map((c) => figure(c.path, c.path)).join("") +
         "</section>",
       ...Object.entries(groups).map(
         ([group, folders]) =>
