@@ -287,4 +287,42 @@ if (!up) {
     );
     assert.equal(replay.body.cursor, first.body.cursor, "cursor does not move for duplicates");
   });
+
+  test("fields from newer clients are kept in the canonical state and the pull log", async () => {
+    const mutation = validMutation();
+    mutation.payload.title = `Forward-compatible ${mutation.novelId}`;
+    mutation.payload.readingMode = "scroll";
+    mutation.payload.event.ordinal = { chapter: 1 };
+    const result = await authedApi("/v1/sync/mutations", {
+      method: "POST",
+      body: JSON.stringify({ mutations: [mutation] })
+    });
+    assert.deepEqual(result.body.acknowledgedMutationIds, [mutation.mutationId]);
+    const canonicalId = result.body.novelIdMappings[0]?.canonicalNovelId || mutation.novelId;
+    const novel = result.body.state.novels[canonicalId];
+    assert.equal(novel.fields.readingMode.value, "scroll");
+    assert.deepEqual(novel.chapterHistory[mutation.payload.event.id].ordinal, { chapter: 1 });
+
+    const pull = await authedApi("/v1/sync");
+    const logged = pull.body.mutations.find((item) => item.mutationId === mutation.mutationId);
+    assert.equal(logged.payload.readingMode, "scroll");
+  });
+
+  test("a mutation that would give a novel too many fields is rejected", async () => {
+    const create = validMutation();
+    create.payload.title = `Field cap ${create.novelId}`;
+    await authedApi("/v1/sync/mutations", { method: "POST", body: JSON.stringify({ mutations: [create] }) });
+    const wide = validMutation({
+      novelId: create.novelId,
+      type: "novel.patch",
+      payload: Object.fromEntries(Array.from({ length: 70 }, (_, index) => [`extra${index}`, index]))
+    });
+    const result = await authedApi("/v1/sync/mutations", {
+      method: "POST",
+      body: JSON.stringify({ mutations: [wide] })
+    });
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.acknowledgedMutationIds, []);
+    assert.equal(result.body.rejectedMutations[0].reason, "too-many-fields");
+  });
 }
