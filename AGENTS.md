@@ -75,6 +75,14 @@ Omitting all of these (the normal release path) falls back to
 `package.json`'s real version exactly as before — nothing about a normal
 `npm run build`/`package:safari` changed.
 
+## Supported sites
+
+Everything per website lives in `src/sites/<id>/` (`site.js` and `parser.js`)
+and is registered in `src/sites/index.js`; the manifest's site entries and the
+parser load list are derived from that registry at build time, so don't add
+site lists anywhere else. [src/sites/README.md](src/sites/README.md) is the
+checklist for adding a site, and `tests/sites.test.mjs` enforces it.
+
 ## API compatibility
 
 Public API paths are major-versioned. Treat every route registered in

@@ -1201,8 +1201,26 @@ a.top-action {
   height: 12px;
 }
 
-.new-chapter-toggle[aria-pressed="false"] svg {
-  opacity: 0.4;
+.setting-heading {
+  margin: 6px 12px 2px;
+
+  color: var(--muted);
+
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.setting-item {
+  cursor: pointer;
+}
+
+.setting-item input {
+  flex: none;
+  margin: 2px 0 0;
+
+  accent-color: var(--copper);
 }
 
 .progress-count {
@@ -1210,6 +1228,45 @@ a.top-action {
 
   font-size: 0.74rem;
   font-variant-numeric: tabular-nums;
+}
+
+.also-on {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+
+  color: var(--muted);
+
+  font-size: 0.78rem;
+}
+
+.also-on-label {
+  font-weight: 650;
+}
+
+.also-on-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.also-on-item a {
+  color: var(--ink-soft);
+}
+
+.also-on-unlink {
+  padding: 0;
+
+  border: 0;
+
+  background: none;
+  color: var(--muted);
+
+  font: inherit;
+  text-decoration: underline;
+
+  cursor: pointer;
 }
 
 .tag-chips {

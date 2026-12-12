@@ -124,6 +124,13 @@
             <path d="m18 15 .8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8L18 15Z" fill="currentColor" />
         </symbol>
 
+        <symbol id="i-sliders" viewBox="0 0 24 24">
+            <path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" stroke-width="1.6"
+                stroke-linecap="round" />
+            <circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.6" />
+        </symbol>
+
         <symbol id="i-external" viewBox="0 0 24 24">
             <path d="M14 5h5v5m0-5-8 8M17 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5" fill="none"
                 stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
@@ -269,12 +276,41 @@
                     </svg>
                 </button>
 
-                <button type="button" id="new-chapter-toggle" class="icon-action new-chapter-toggle" aria-pressed="true"
-                    aria-label="Check for new chapters: on" title="Check for new chapters: on">
-                    <svg aria-hidden="true">
-                        <use href="#i-spark"></use>
-                    </svg>
-                </button>
+                <details id="settings-menu" class="data-menu settings-menu">
+                    <summary class="icon-action data-menu-toggle" aria-label="Settings" title="Settings">
+                        <svg aria-hidden="true">
+                            <use href="#i-sliders"></use>
+                        </svg>
+                    </summary>
+
+                    <div class="data-menu-panel">
+                        <p class="setting-heading">New chapters</p>
+                        <label class="data-menu-item setting-item">
+                            <input type="checkbox" id="check-new-chapters" checked>
+                            <span>
+                                <strong>Check for new chapters</strong>
+                                <small id="new-chapter-sites">The sites that list their chapters, every few hours</small>
+                            </span>
+                        </label>
+
+                        <label class="data-menu-item setting-item" id="notify-new-chapters-row">
+                            <input type="checkbox" id="notify-new-chapters">
+                            <span>
+                                <strong>Notify me</strong>
+                                <small>When a novel you follow gets a chapter</small>
+                            </span>
+                        </label>
+
+                        <p class="setting-heading">Auto-progress</p>
+                        <label class="data-menu-item setting-item">
+                            <input type="checkbox" id="count-when-mostly-read">
+                            <span>
+                                <strong>Count a chapter once I've read most of it</strong>
+                                <small>Instead of as soon as it opens</small>
+                            </span>
+                        </label>
+                    </div>
+                </details>
 
                 <!-- Three bare arrow icons read as "download" and "upload" on a
                      phone, with no hover titles to tell them apart. One named
@@ -371,7 +407,7 @@
                 </span>
                 <div class="stat-copy">
                     <strong id="stat-week">0</strong>
-                    <span>Chapters this week</span>
+                    <span id="stat-week-label">Chapters this week</span>
                 </div>
             </div>
 

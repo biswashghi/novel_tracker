@@ -30,8 +30,10 @@ const {
   exportNovelsJson,
   getDeletedNovels,
   getNovels,
+  getReadingPosition,
   getSyncState,
   importNovelsJson,
+  linkNovel,
   normalizeRating,
   normalizeTags,
   normalizeUrl,
@@ -40,6 +42,7 @@ const {
   prepareSyncForAccount,
   saveChapterFromPage,
   restoreNovel,
+  saveReadingPosition,
   saveSyncState,
   updateNovel,
   upsertNovel
@@ -1352,6 +1355,21 @@ test("a read past the keep limit collapses the oldest reads and keeps the chapte
   assert.equal(chaptersRead((await getNovels())[0]), 600);
 });
 
+test("a reading position is kept for the novel's current chapter only, and only when it moved", async () => {
+  globalThis.localStorage.clear();
+  const home = "https://www.royalroad.com/fiction/88/positions";
+  const chapter = `${home}/chapter/2/two`;
+  await upsertNovel({ title: "Positions", sourceSite: "royalroad.com", novelHomeUrl: home, lastReadChapterUrl: chapter, lastReadChapterLabel: "Chapter 2" });
+
+  assert.equal((await saveReadingPosition({ url: `${home}/chapter/1/one`, paragraph: 3, hash: "abc", fraction: 0.4 })).updated, false);
+  assert.equal((await saveReadingPosition({ url: chapter, paragraph: 12, hash: "1f2e3d", fraction: 0.4567 })).updated, true);
+  assert.equal((await saveReadingPosition({ url: chapter, paragraph: 12, hash: "1f2e3d", fraction: 0.46 })).updated, false, "under 1% is not a move");
+  assert.deepEqual(await getReadingPosition({ url: `${chapter}#comments` }), { url: chapter, paragraph: 12, hash: "1f2e3d", fraction: 0.457 });
+
+  await upsertNovel({ title: "Positions", sourceSite: "royalroad.com", novelHomeUrl: home, lastReadChapterUrl: `${home}/chapter/3/three`, lastReadChapterLabel: "Chapter 3" });
+  assert.equal(await getReadingPosition({ url: `${home}/chapter/3/three` }), null, "a new chapter starts at the top");
+});
+
 test("a read recorded while sync is on the network survives sync's save", async () => {
   globalThis.localStorage.clear();
   const home = "https://www.royalroad.com/fiction/77/during-sync";
@@ -1372,4 +1390,17 @@ test("a read recorded while sync is on the network survives sync's save", async 
   assert.deepEqual(novels.map((item) => [item.id, item.lastReadChapterLabel]), [[canonicalId, "Chapter 2"]]);
   assert.ok(merged.pendingMutations.length > 0, "the read is still queued to push");
   assert.ok(merged.pendingMutations.every((item) => item.novelId === canonicalId));
+});
+
+test("linking shows a novel under another and unlinking brings it back, never in a loop", async () => {
+  globalThis.localStorage.clear();
+  const novelbin = await upsertNovel({ title: "Shadow Slave", sourceSite: "novelbin.com", novelHomeUrl: "https://novelbin.com/b/shadow-slave", lastReadChapterUrl: "https://novelbin.com/b/shadow-slave/chapter-120", lastReadChapterLabel: "Chapter 120" });
+  const webnovel = await upsertNovel({ title: "Shadow Slave", sourceSite: "webnovel.com", novelHomeUrl: "https://www.webnovel.com/book/22196546206090805", lastReadChapterUrl: "https://www.webnovel.com/book/22196546206090805/60000000000000001", lastReadChapterLabel: "Chapter 118" });
+
+  assert.equal((await linkNovel(webnovel.id, novelbin.id)).updated, true);
+  assert.equal((await linkNovel(novelbin.id, webnovel.id)).updated, false, "would loop");
+  assert.equal((await getNovels()).find((novel) => novel.id === webnovel.id).aliasOf, novelbin.id);
+
+  await linkNovel(webnovel.id, "");
+  assert.equal((await getNovels()).find((novel) => novel.id === webnovel.id).aliasOf, "");
 });

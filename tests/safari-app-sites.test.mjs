@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { withSiteEntries } from "../src/sites/index.js";
 
 // The iOS app lists the sites the extension follows automatically. Keep that
 // list in step with the content scripts, so the app never promises a site
 // the extension doesn't track (or leaves one out).
-const manifest = JSON.parse(await readFile(new URL("../src/manifest.json", import.meta.url), "utf8"));
+const manifest = withSiteEntries(JSON.parse(await readFile(new URL("../src/manifest.json", import.meta.url), "utf8")));
 const swift = await readFile(new URL("../safari-native/SafariAppViewController.swift", import.meta.url), "utf8");
 
 const manifestDomains = manifest.content_scripts

@@ -1,7 +1,7 @@
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
@@ -46,7 +46,8 @@ await new Promise((resolve, reject) => {
 
 await rm(distDir, { recursive: true, force: true });
 await mkdir(distDir, { recursive: true });
-await cp(srcDir, distDir, { recursive: true });
+// Notes for contributors (src/sites/README.md) don't ship.
+await cp(srcDir, distDir, { recursive: true, filter: (source) => !source.endsWith(".md") });
 
 // --env=local points the extension at the standardized local Compose stack
 // (docs/testing-locally.md) instead of production. This overwrites the
@@ -66,7 +67,9 @@ export const AUTH_PROVIDERS = Object.freeze([
 }
 
 const manifestPath = path.join(distDir, "manifest.json");
-const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+// Per-site host permissions and content scripts come from the site registry.
+const { withSiteEntries } = await import(pathToFileURL(path.join(srcDir, "sites", "index.js")).href);
+const manifest = withSiteEntries(JSON.parse(await readFile(manifestPath, "utf8")));
 manifest.version = versionOverride || pkg.version;
 if (versionName && target === "chrome") {
   manifest.version_name = versionName;
@@ -100,6 +103,8 @@ if (target === "firefox") {
 }
 if (target === "safari") {
   manifest.permissions = manifest.permissions.filter((permission) => permission !== "identity");
+  // Safari has no notifications API.
+  delete manifest.optional_permissions;
   if (!manifest.permissions.includes("nativeMessaging")) manifest.permissions.push("nativeMessaging");
   manifest.background = { service_worker: "background.js" };
   manifest.browser_specific_settings = {

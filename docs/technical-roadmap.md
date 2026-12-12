@@ -29,7 +29,7 @@ protocol, or the platform boundary.
 | C2 | `sync_mutations` is never compacted | `server/index.js` pull handler | A new device pulls from cursor 0 and replays every mutation the account has ever made. Cost grows with account age, not library size. |
 | C3 | Unknown fields are dropped | `FIELD_NAMES` / `normalizedFieldPayload` in `sync-core.js` | Any new synced field is erased by an older client or server on the round trip. This blocks almost every feature below. |
 | C4 | A chapter is an opaque URL plus a label | `ChapterEvent` | There is no chapter number, so no "N chapters behind", no progress percentage, no gap detection, and no way to compare positions across sites. |
-| C5 | Parsers are compiled code shipped in the bundle | `src/lib/site-parsers/*` | A site redesign means a release to four stores, one of them behind Apple review. The nightly layout check finds the breakage but cannot ship the fix. |
+| C5 | Parsers are compiled code shipped in the bundle | `src/sites/*/parser.js` | A site redesign means a release to four stores, one of them behind Apple review. The nightly layout check finds the breakage but cannot ship the fix. |
 | C6 | The server matches novels on plaintext URLs | `findCanonicalNovelId` → `matchesNovelIdentity` | Rules out end-to-end encryption until identity matching works on blinded keys. |
 | C7 | Sync is a 15-minute poll | `background.js` alarm | Fine for bookmarks, not good enough for "I just read a chapter on my phone". |
 
@@ -156,9 +156,20 @@ supported site already has a host permission. A pass every 30 minutes checks
 at most 12 novels, 4 per site, each at most every 6 hours, with
 `If-None-Match`/`If-Modified-Since`, a doubling backoff on 403/429/5xx, and no
 cookies. The library page asks for a pass when it opens (Safari on iOS). An
-on/off toggle sits in the top bar; off also deletes what was fetched. Still to
-do: the other sites (HTML, so an offscreen document on Chrome), the toolbar
-badge, opt-in notifications, and B3's remote kill switch.
+on/off toggle sits in the top bar; off also deletes what was fetched. The toolbar
+badge counts novels with new chapters, and notifications are opt-in through
+`optional_permissions` (asked for when switched on, so updating the extension
+prompts no one; Safari has no notifications API and its build drops the
+permission). Still to do: the other sites (HTML, so an offscreen document on
+Chrome) and B3's remote kill switch.
+
+Wuxiaworld followed: its novel page embeds the newest chapter as JSON (slug,
+number, publish time), so it is counted by chapter number. Checked the rest
+(2026-12): NovelBin, ScribbleHub and Creative Novels answer a cookieless
+request with a bot challenge (503/403/522), Chikari renders its chapter list
+client-side, and Light Novel Translations' feed carries only comments. Those
+need either the reader's own cookies (`credentials: "include"`, a privacy
+trade-off worth its own decision) or a rendered page, so they wait.
 
 The original sketch:
 
@@ -177,7 +188,25 @@ The original sketch:
 - **Data:** `latestKnown` is per-device cache, not synced; only "last read"
   syncs. That avoids clock fights between devices that poll at different times.
 
-#### B2. Mid-chapter position (needs A1)
+#### B2. Mid-chapter position (needs A1): done
+
+A `readingPosition` field on the novel, `{ url, paragraph, hash, fraction }`,
+synced as an ordinary LWW field (A1 keeps it on older replicas). Changes from
+the sketch:
+
+- **A novel field, not a key on the head event.** Events are immutable and
+  dedupe by id, so updating one in place would need a new mutation type; a
+  field already merges by LWW, and the position only counts while its `url`
+  is the novel's current chapter.
+- **Saved when the page is hidden or left**, and on single-page chapter
+  changes, not on a timer: one synced change per sitting. Moves under 1% are
+  dropped.
+- **Restored only from the top of the page** with no `#anchor`, so a reader
+  who already scrolled or followed a link keeps their place; a small note
+  offers "Start of chapter". The paragraph is found by its text hash first,
+  so inserted ads or notes don't shift it, then by index, then by fraction.
+
+The original sketch:
 
 - The content script records where the reader is on `pagehide` and
   `visibilitychange`: a paragraph index plus a short hash of that paragraph's
@@ -192,6 +221,32 @@ The original sketch:
 - Also gives "finished vs. opened" for free (position past 90%), which B4 uses.
 
 #### B3. Declarative, signed parser rules (fixes C5)
+
+**Engine and first sites: done.** `NovelTrackerParserCore.registerRuleSet`
+interprets a rule set: hostnames, a path rule (an `anchor` segment or a
+`start` prefix, a `min` length, named `captures` counted from the anchor or,
+when negative, from the end), and per field an ordered list of sources —
+`text` (selectors), `slug`, `path` (a template over captures), `og`, `src`,
+`link`, `titlePart` and `stripSiteSuffix` — the first non-empty wins, with
+`useful` dropping placeholder text. Rules are data: no regex or code comes
+from a rule, an unknown source kind or a bad selector reads nothing instead of
+throwing, and a template naming a missing capture gives nothing rather than
+the site root. Royal Road, NovelBin, Creative Novels and Light Novels
+Translations are rule sets now, with the same output on every parser test.
+
+**Remote delivery waits on two decisions:** who holds the Ed25519 signing key
+(a deployment secret, generated outside this repo), and the store-policy
+review (Chrome Web Store, AMO and App Store each allow data-only remote
+configuration under conditions that go in the listing notes). Once those are
+settled, the server serves signed JSON, the client verifies it against the
+compiled-in public key, and the bundled rule sets stay the offline floor.
+
+Found while checking: Light Novels Translations now puts the novel's title in
+the chapter heading ("Ambition of Oda Nobuna — Volume 5 Chapter 6 Part 3"),
+so its nightly layout check fails on `main` too. A rule-set fix once remote
+rules exist; a parser fix until then.
+
+The original sketch:
 
 - Turn the simple parsers (most of them: selectors plus URL-segment rules)
   into JSON rule sets interpreted by a fixed engine in `parser-core.js`. Keep
@@ -212,6 +267,21 @@ The original sketch:
 
 #### B4. Smarter auto-progress (needs B2)
 
+**Mode: done.** "Count a chapter once I've read most of it" (Settings menu,
+off by default) holds auto-progress until the reader has scrolled through 85%
+of the chapter, or, on a page too short to scroll, spent 15 seconds on it in
+view. It needs the scroll signal, not B2's stored position, so it does not
+wait on B2. Manual saves are unaffected.
+
+**Reading time: done.** The content script counts seconds a page is in view
+with activity in the last minute and reports them on hide, on leave, and each
+minute; the background keeps them per local day (400 days) and per novel (with
+the last 50 chapters timed, for a pace), on this device only. The stats bar
+shows reading time this week, and the "N new" pill adds "about 1 h 20 min" once
+a novel has a pace from three chapters.
+
+The original sketch:
+
 - Today a chapter counts as read when it loads. Add an optional "count a
   chapter once I've read most of it" mode built on B2's position signal and
   active reading time (visible, plus scroll or keyboard activity within the
@@ -221,6 +291,19 @@ The original sketch:
   combines B1's total, A2's ordinal and measured pace).
 
 #### B5. Multi-source novels and better import
+
+**Linking: done.** `aliasOf` is a synced LWW field. A linked novel shows on
+its root's card under "Also on", with its own chapter and an Unlink; chains
+resolve to the root, and a loop or a link to a novel no longer in the library
+counts as no link, so deleting or unlinking just brings the card back. The
+edit form's "Same novel as" sets it, and storage refuses a link that would
+loop. Each source keeps its own history, auto-progress and new-chapter checks;
+merging histories by ordinal and offering links automatically are left until
+readers ask. **Import adapters: not built.** Neither Goodreads nor
+NovelUpdates exports chapter URLs, and an entry without one can't be tracked
+or opened, so they would add titles and little else.
+
+The original sketch:
 
 - **Work aliasing:** link two library entries (the same novel on NovelBin and
   on Webnovel) as sources of one work. Model it as an LWW

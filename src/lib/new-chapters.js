@@ -1,4 +1,5 @@
 import { parseChapterOrdinal } from "./chapter-ordinal.js";
+import { SITES } from "../sites/index.js";
 
 // Checks the sites a reader follows for chapters newer than their bookmark.
 // Results stay on this device: polling times differ per device, and syncing
@@ -17,99 +18,7 @@ const BACKOFF_MAX_MS = 24 * HOUR_MS;
 const REQUEST_SPACING_MS = 1000;
 const MAX_KEYS = 5000;
 
-function pathMatch(url, pattern) {
-  try {
-    return new URL(url).pathname.match(pattern);
-  } catch {
-    return null;
-  }
-}
-
-function decodeEntities(text) {
-  return String(text || "")
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-    .replace(/&quot;/g, "\"")
-    .replace(/&apos;|&#39;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
-    .trim();
-}
-
-const byDate = (left, right) => Date.parse(left.publishedAt || 0) - Date.parse(right.publishedAt || 0);
-
-export function parseRoyalRoadFeed(xml) {
-  const chapters = [];
-  for (const [, item] of String(xml).matchAll(/<item>([\s\S]*?)<\/item>/g)) {
-    const field = (name) => decodeEntities(item.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))?.[1]);
-    const url = field("link");
-    const key = pathMatch(url, /\/chapter\/(\d+)/)?.[1];
-    if (!key) continue;
-    const published = Date.parse(field("pubDate"));
-    chapters.push({ key, url, label: field("title"), publishedAt: Number.isFinite(published) ? new Date(published).toISOString() : "" });
-  }
-  return chapters.sort(byDate);
-}
-
-export function parseAo3Index(html) {
-  const chapters = [];
-  const pattern = /<li><a href="(\/works\/\d+\/chapters\/(\d+))">([\s\S]*?)<\/a>\s*<span class="datetime">\((\d{4}-\d{2}-\d{2})\)<\/span>/g;
-  for (const [, path, key, label, date] of String(html).matchAll(pattern)) {
-    chapters.push({ key, url: `https://archiveofourown.org${path}`, label: decodeEntities(label), publishedAt: `${date}T00:00:00.000Z` });
-  }
-  return chapters;
-}
-
-export function parseWattpadParts(json) {
-  let story;
-  try {
-    story = JSON.parse(json);
-  } catch {
-    return [];
-  }
-  return (Array.isArray(story?.parts) ? story.parts : [])
-    .filter((part) => part?.id && part.url)
-    .map((part) => ({ key: String(part.id), url: part.url, label: String(part.title || ""), publishedAt: part.createDate || "" }));
-}
-
-const idFrom = (novel, pattern) =>
-  pathMatch(novel.novelHomeUrl, pattern)?.[1] || pathMatch(novel.lastReadChapterUrl, pattern)?.[1] || "";
-
-const SOURCES = [
-  {
-    name: "royalroad.com",
-    host: /(^|\.)royalroad\.com$/,
-    feedUrl: (novel) => {
-      const id = idFrom(novel, /^\/fiction\/(\d+)/);
-      return id && `https://www.royalroad.com/fiction/syndication/${id}`;
-    },
-    chapterKey: (url) => pathMatch(url, /\/chapter\/(\d+)/)?.[1] || "",
-    parse: parseRoyalRoadFeed
-  },
-  {
-    name: "archiveofourown.org",
-    host: /(^|\.)archiveofourown\.org$/,
-    feedUrl: (novel) => {
-      const id = idFrom(novel, /\/works\/(\d+)/);
-      return id && `https://archiveofourown.org/works/${id}/navigate`;
-    },
-    chapterKey: (url) => pathMatch(url, /\/chapters\/(\d+)/)?.[1] || "",
-    parse: parseAo3Index
-  },
-  {
-    name: "wattpad.com",
-    host: /(^|\.)wattpad\.com$/,
-    feedUrl: (novel) => {
-      const id = pathMatch(novel.novelHomeUrl, /^\/story\/(\d+)/)?.[1];
-      return id && `https://www.wattpad.com/api/v3/stories/${id}?fields=parts(id,title,url,createDate)`;
-    },
-    chapterKey: (url) => pathMatch(url, /^\/(\d+)-/)?.[1] || "",
-    parse: parseWattpadParts
-  }
-];
-
+// A site's new-chapters source, from its site.js (src/sites/<id>/site.js).
 function sourceFor(novel) {
   let hostname = "";
   try {
@@ -117,9 +26,12 @@ function sourceFor(novel) {
   } catch {
     return null;
   }
-  const source = SOURCES.find((candidate) => candidate.host.test(hostname));
-  return source?.feedUrl(novel) ? source : null;
+  const site = SITES.find((candidate) => candidate.newChapters && candidate.hosts.some((host) => hostname === host || hostname.endsWith(`.${host}`)));
+  return site?.newChapters.feedUrl(novel) ? { name: site.hosts[0], ...site.newChapters } : null;
 }
+
+/** Names of the sites checked for new chapters, for the settings caption. */
+export const NEW_CHAPTER_SITE_NAMES = Object.freeze(SITES.filter((site) => site.newChapters).map((site) => site.shortName || site.name));
 
 export function canCheckForNewChapters(novel) {
   return Boolean(sourceFor(novel));
@@ -197,7 +109,7 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
       next.novels[novel.id] = { ...previous, checkedAt: now };
     } else if (response?.ok) {
       next.hosts[source.name] = {};
-      const chapters = source.parse(await response.text());
+      const chapters = source.parse(await response.text(), url);
       const latest = chapters.at(-1);
       next.novels[novel.id] = {
         checkedAt: now,
@@ -216,4 +128,20 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
     }
   }
   return next;
+}
+
+/**
+ * Novels whose newest chapter changed in this pass and is past the bookmark.
+ * A novel's first check announces nothing, or turning checks on would flood.
+ */
+export function chaptersToAnnounce(novels, previous = {}, next = {}) {
+  return novels
+    .map((novel) => {
+      const before = previous.novels?.[novel.id];
+      const after = next.novels?.[novel.id];
+      if (!before?.latest || !after?.latest || before.latest.url === after.latest.url) return null;
+      const found = newChapters(novel, after);
+      return found ? { novel, ...found } : null;
+    })
+    .filter(Boolean);
 }

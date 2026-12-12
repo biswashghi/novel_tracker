@@ -64,17 +64,21 @@ High-level architecture, diagrams, and design rationale are in the docs: see [do
 
 ```text
 src/
-  manifest.json               Chrome/Firefox base manifest; build.mjs rewrites per target
+  manifest.json               Base manifest; build.mjs adds the per-site entries and rewrites per target
   popup.html / popup.js       Save the active chapter (a thin client of background.js)
   options.html / options.js   Library page: search, edit, stats, import/export, account
   background.js               Service worker: the only writer of library state
   content-script.js           Reports chapter progress from supported sites
+  sites/                      One folder per supported site; how to add one: src/sites/README.md
+    index.js                  The site registry everything per-site is derived from
+    <id>/site.js              Name, hosts, new-chapters source (background, build, tests)
+    <id>/parser.js            Reads a chapter page (runs in the page)
   lib/
     extension-api.js          chrome/browser namespace shim
-    parser-core.js            Shared parsing helpers for the site profiles
+    parser-core.js            Parsing helpers and the rule-set interpreter for site parsers
     page-metadata.js          Extracts title/chapter/home URL from a page
-    site-parsers/             One profile per supported site (royalroad, chikari, …)
     site-parser-files.js      Parser load order shared by the popup and manifest
+    new-chapters.js           Polls each site's new-chapters source
     storage.js                Library reads and mutations; one storage key per novel
     reading-stats.js          Streaks and chapter counts for the stats row
     sync-core.js              CRDT: HLC clocks, field-level LWW, tombstones

@@ -4,11 +4,18 @@ Novel Tracker works without an account. When used locally, reading data remains
 in the browser's extension storage and is not sent to Novel Tracker servers.
 
 To show new chapters, Novel Tracker requests the public chapter list of novels
-in the library that are on Royal Road, Archive of Our Own or Wattpad, directly
+in the library that are on Royal Road, Archive of Our Own, Wattpad or
+Wuxiaworld, directly
 from those sites, at most every six hours per novel and without cookies. What
 they return stays in that browser's extension storage; it is not sent to Novel
 Tracker servers or synchronized. Turning off **Check for new chapters** on the
 library page stops these requests and deletes what was fetched.
+
+Novel Tracker also counts how long a tracked chapter is open and in use (in
+view, with scrolling, typing or pointer movement in the last minute), to show
+reading time this week and how long new chapters might take. Those totals stay
+in that browser's extension storage; they are not sent to Novel Tracker
+servers or synchronized.
 
 On iPhone and iPad, the Safari extension also shares the most recently tracked
 chapter (novel title, chapter label, chapter URL and when it was read) with the
@@ -21,8 +28,10 @@ Tracker receives the account identifier, name, and email supplied through
 Keycloak. Readers who use Sign in with Apple may choose Apple's private email
 relay, in which case Novel Tracker only ever sees the relay address. Novel
 Tracker also stores the reader's saved novel titles, source sites, chapter URLs,
-chapter labels, cover URLs, reading status, chapter history, and synchronization
-timestamps. This information is used only to synchronize the reader's library
+chapter labels, cover URLs, reading status, chapter history, where in the
+current chapter the reader stopped (a paragraph number, a short fingerprint of
+that paragraph's opening words, and how far down the page), and
+synchronization timestamps. This information is used only to synchronize the reader's library
 across their devices. Novel Tracker does not sell the information, use it for
 advertising, or run behavioral analytics.
 

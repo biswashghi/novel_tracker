@@ -1,13 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  chaptersToAnnounce,
   CHECK_INTERVAL_MS,
   checkNewChapters,
-  newChapters,
-  parseAo3Index,
-  parseRoyalRoadFeed,
-  parseWattpadParts
+  newChapters
 } from "../src/lib/new-chapters.js";
+import { parseChapterIndex as parseAo3Index } from "../src/sites/archiveofourown/site.js";
+import { parseFeed as parseRoyalRoadFeed } from "../src/sites/royalroad/site.js";
+import { parseParts as parseWattpadParts } from "../src/sites/wattpad/site.js";
+import { parseNovelPage as parseWuxiaworldNovel } from "../src/sites/wuxiaworld/site.js";
 
 // Trimmed from live responses (2026-12).
 const ROYAL_ROAD_FEED = `<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>Mother of Learning</title>
@@ -26,7 +28,15 @@ const WATTPAD_PARTS = JSON.stringify({
   ]
 });
 
+const WUXIAWORLD_PAGE = `<script>self.__next_f.push([1,"..."])</script><script>{"novel":{"latestChapter":{"entityId":90517,"name":"Postscript {\\"finale\\"}","slug":"rge-chapter-2089","number":{"units":2089,"nanos":0},"publishedAt":{"seconds":1578619734,"nanos":931695000}},"chapterCount":{"value":2094}}}</script>`;
+
 test("each source's response reads as chapters, oldest first", () => {
+  assert.deepEqual(parseWuxiaworldNovel(WUXIAWORLD_PAGE, "renegade-immortal"), [{
+    key: "rge-chapter-2089",
+    url: "https://www.wuxiaworld.com/novel/renegade-immortal/rge-chapter-2089",
+    label: "Postscript {\"finale\"}",
+    publishedAt: "2020-01-10T01:28:54.000Z"
+  }]);
   assert.deepEqual(parseRoyalRoadFeed(ROYAL_ROAD_FEED).map(({ key, label }) => [key, label]), [
     ["1269000", "Chapter 108 - Ending"],
     ["1269041", "Chapter 109 - Rock & Roll"]
@@ -126,4 +136,15 @@ test("a site that refuses is backed off and then retried", async () => {
   const retried = await checkNewChapters({ novels: royalRoadNovels, cache: refused, now: now + 16 * 60_000, fetchImpl, wait: async () => {} });
   assert.equal(calls, 4);
   assert.deepEqual(retried.hosts["royalroad.com"], {});
+});
+
+test("only a newly published chapter past the bookmark is announced", () => {
+  const chapters = parseAo3Index(AO3_INDEX);
+  const before = { novels: { ao3: entryFrom(chapters.slice(0, 2)) } };
+  const after = { novels: { ao3: entryFrom(chapters) } };
+  assert.deepEqual(chaptersToAnnounce([ao3Novel], {}, after), [], "a first check announces nothing");
+  assert.equal(chaptersToAnnounce([ao3Novel], before, after)[0].count, 2);
+  assert.deepEqual(chaptersToAnnounce([ao3Novel], after, after), []);
+  const caughtUp = { ...ao3Novel, lastReadChapterUrl: chapters.at(-1).url };
+  assert.deepEqual(chaptersToAnnounce([caughtUp], before, after), []);
 });
