@@ -27,8 +27,13 @@ if (!new Set(["production", "local"]).has(env)) {
 
 const pkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 
+await rm(distDir, { recursive: true, force: true });
+await mkdir(distDir, { recursive: true });
+// Notes for contributors (src/sites/README.md) don't ship.
+await cp(srcDir, distDir, { recursive: true, filter: (source) => !source.endsWith(".md") });
+
 await new Promise((resolve, reject) => {
-  const child = spawn(process.execPath, [path.join(root, "scripts", "generate-icons.mjs")], {
+  const child = spawn(process.execPath, [path.join(root, "scripts", "generate-icons.mjs"), path.join(distDir, "icons")], {
     cwd: root,
     stdio: "inherit"
   });
@@ -43,11 +48,6 @@ await new Promise((resolve, reject) => {
   });
   child.on("error", reject);
 });
-
-await rm(distDir, { recursive: true, force: true });
-await mkdir(distDir, { recursive: true });
-// Notes for contributors (src/sites/README.md) don't ship.
-await cp(srcDir, distDir, { recursive: true, filter: (source) => !source.endsWith(".md") });
 
 // --env=local points the extension at the standardized local Compose stack
 // (docs/testing-locally.md) instead of production. This overwrites the

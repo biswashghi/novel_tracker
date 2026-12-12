@@ -1,0 +1,53 @@
+name: Store artwork and native screenshots
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: listing-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: xcode-27
+    timeout-minutes: 50
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: bash scripts/ci-hinge.sh
+      - name: Capture production UI and build gallery
+        run: |
+          export NOVEL_TRACKER_DUO_HINGE="$PWD/build/hinge/hinge"
+          npm run assets:all
+          git diff --exit-code
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: listing-assets
+          path: build/listing/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+      - name: Save failed simulator frame for diagnosis
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: simulator-diagnostics
+          path: build/failed-*.png
+          if-no-files-found: ignore
+          retention-days: 3

@@ -105,23 +105,9 @@ svg {
 }
 
 .popup-bookmark {
-  width: 32px;
-  height: 32px;
-
-  display: grid;
-  place-items: center;
-
-  border-radius: var(--radius-sm);
-
-  background: var(--fill);
-  color: var(--on-fill);
-
+  flex: none;
+  border-radius: 22%;
   box-shadow: var(--shadow-small);
-}
-
-.popup-bookmark svg {
-  width: 15px;
-  height: 17px;
 }
 
 .popup-heading {

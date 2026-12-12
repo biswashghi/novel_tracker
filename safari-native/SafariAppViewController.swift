@@ -16,14 +16,14 @@ typealias PlatformViewController = NSViewController
 #endif
 
 #if os(iOS)
-// Matches the light paper-and-copper palette in src/options.css.
+// Matches the light paper-and-copper palette in src/tokens.css.
 private enum AppTheme {
-    static let paper = UIColor(red: 242/255, green: 237/255, blue: 229/255, alpha: 1)
-    static let sheet = UIColor(red: 255/255, green: 253/255, blue: 249/255, alpha: 1)
-    static let ink = UIColor(red: 32/255, green: 39/255, blue: 45/255, alpha: 1)
-    static let muted = UIColor(red: 112/255, green: 119/255, blue: 124/255, alpha: 1)
-    static let copper = UIColor(red: 191/255, green: 105/255, blue: 59/255, alpha: 1)
-    static let copperDark = UIColor(red: 145/255, green: 70/255, blue: 34/255, alpha: 1)
+    static let paper = UIColor(red: 246/255, green: 243/255, blue: 238/255, alpha: 1)
+    static let sheet = UIColor(red: 255/255, green: 253/255, blue: 250/255, alpha: 1)
+    static let ink = UIColor(red: 21/255, green: 52/255, blue: 59/255, alpha: 1)
+    static let muted = UIColor(red: 88/255, green: 104/255, blue: 106/255, alpha: 1)
+    static let copper = UIColor(red: 173/255, green: 71/255, blue: 46/255, alpha: 1)
+    static let copperDark = UIColor(red: 140/255, green: 56/255, blue: 35/255, alpha: 1)
     static let line = UIColor(red: 221/255, green: 212/255, blue: 199/255, alpha: 1)
     static let success = UIColor(red: 100/255, green: 132/255, blue: 111/255, alpha: 1)
     static let danger = UIColor(red: 169/255, green: 80/255, blue: 72/255, alpha: 1)
@@ -258,13 +258,12 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         // MARK: - Hero
 
         iconContainer.translatesAutoresizingMaskIntoConstraints = false
-        iconContainer.backgroundColor = AppTheme.ink
+        iconContainer.backgroundColor = .clear
         iconContainer.layer.cornerRadius = 14
         iconContainer.layer.cornerCurve = .continuous
 
         iconImageView.translatesAutoresizingMaskIntoConstraints = false
-        iconImageView.image = UIImage(systemName: "bookmark.fill")
-        iconImageView.tintColor = AppTheme.copper
+        iconImageView.image = UIImage(named: "LargeIcon")
         iconImageView.contentMode = .scaleAspectFit
 
         iconContainer.addSubview(iconImageView)
@@ -275,8 +274,8 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
 
             iconImageView.centerXAnchor.constraint(equalTo: iconContainer.centerXAnchor),
             iconImageView.centerYAnchor.constraint(equalTo: iconContainer.centerYAnchor),
-            iconImageView.widthAnchor.constraint(equalToConstant: 38),
-            iconImageView.heightAnchor.constraint(equalToConstant: 38)
+            iconImageView.widthAnchor.constraint(equalTo: iconContainer.widthAnchor),
+            iconImageView.heightAnchor.constraint(equalTo: iconContainer.heightAnchor)
         ])
 
         let iconWrapper = UIView()

@@ -18,10 +18,14 @@ test("the AMO token is an HS256 JWT signed with the secret and short-lived", () 
 
 function fakeAmo(previews) {
   const calls = [];
+  const added = [];
   const fetchImpl = async (url, { method, headers, body }) => {
     calls.push({ method, path: new URL(url).pathname, auth: headers.Authorization, body });
-    if (method === "GET") return new Response(JSON.stringify({ default_locale: "en-US", previews }), { status: 200 });
-    if (method === "POST") return new Response(JSON.stringify({ id: 99 }), { status: 201 });
+    if (method === "GET") return new Response(JSON.stringify({ default_locale: "en-US", previews: added.length ? added : previews }), { status: 200 });
+    if (method === "POST") {
+      added.push({ id: 99 + added.length });
+      return new Response(JSON.stringify(added.at(-1)), { status: 201 });
+    }
     return new Response(null, { status: 204 });
   };
   return { calls, fetchImpl };
@@ -44,7 +48,8 @@ test("replacing screenshots uploads the new ones in order before removing the ol
       "POST /api/v5/addons/addon/novel-tracker%40bghimire.com/previews/",
       "POST /api/v5/addons/addon/novel-tracker%40bghimire.com/previews/",
       "DELETE /api/v5/addons/addon/novel-tracker%40bghimire.com/previews/1/",
-      "DELETE /api/v5/addons/addon/novel-tracker%40bghimire.com/previews/2/"
+      "DELETE /api/v5/addons/addon/novel-tracker%40bghimire.com/previews/2/",
+      "GET /api/v5/addons/addon/novel-tracker%40bghimire.com/"
     ]
   );
   assert.ok(calls.every((call) => call.auth.startsWith("JWT ")));
@@ -69,7 +74,7 @@ test("a throttled request waits as long as AMO asks, then goes through", async (
   const waits = [];
   let posts = 0;
   const fetchImpl = async (url, { method }) => {
-    if (method === "GET") return new Response(JSON.stringify({ previews: [] }), { status: 200 });
+    if (method === "GET") return new Response(JSON.stringify({ previews: posts >= 3 ? [{ id: 5 }] : [] }), { status: 200 });
     posts += 1;
     if (posts === 1) {
       return new Response(JSON.stringify({ detail: "Request was throttled. Expected available in 58 seconds." }), { status: 429 });
