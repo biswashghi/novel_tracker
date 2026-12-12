@@ -25,10 +25,8 @@ Steps:
 
 **Xcode version.** From April 2027 the App Store accepts only uploads built with
 the iOS/iPadOS 27 SDK or later. The Safari jobs in `pr.yml` and `release.yml`
-run on the `xcode-27` runner with `DEVELOPER_DIR` pointing at Xcode 27.2, and
-`scripts/require-apple-sdk.sh 27` fails a job before it builds if the selected
-SDK is older. When Apple raises the minimum, raise that argument and the
-`DEVELOPER_DIR` together. The iOS app already uses the scene-based life cycle
+run on the `xcode-27` runner with `DEVELOPER_DIR` pointing at Xcode 27.2. When
+Apple raises the minimum, move both to the newer Xcode. The iOS app already uses the scene-based life cycle
 (`SceneDelegate`) and targets iOS 15, which the 27 SDK requires.
 
 `.github/workflows/release.yml`'s `publish-safari` job (the `xcode-27` runner,
