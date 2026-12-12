@@ -6,6 +6,7 @@ import {
   getReadingPosition,
   hasLocalLibraryData,
   importNovelsJson,
+  linkNovel,
   restoreNovel,
   saveChapterFromPage,
   saveReadingPosition,
@@ -50,7 +51,8 @@ const LIBRARY_WRITES = new Map([
   ["novel-tracker:library-delete", (payload) => deleteNovel(payload?.id)],
   ["novel-tracker:library-restore", (payload) => restoreNovel(payload?.id)],
   ["novel-tracker:library-import", (payload) => importNovelsJson(payload?.text)],
-  ["novel-tracker:reading-position-save", (payload) => saveReadingPosition(payload)]
+  ["novel-tracker:reading-position-save", (payload) => saveReadingPosition(payload)],
+  ["novel-tracker:library-link", (payload) => linkNovel(payload?.id, payload?.aliasOf)]
 ]);
 
 async function runLibraryWrite(write, payload) {

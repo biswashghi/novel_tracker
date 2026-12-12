@@ -30,7 +30,8 @@ const FIELD_NAMES = [
   "tags",
   "notes",
   "rating",
-  "readingPosition"
+  "readingPosition",
+  "aliasOf"
 ];
 
 const KNOWN_FIELDS = new Set(FIELD_NAMES);
