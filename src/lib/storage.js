@@ -18,10 +18,25 @@ import {
 } from "./sync-core.js";
 import { getStorageLocal } from "./extension-api.js";
 
+// Earlier layouts, read once to migrate: the pre-sync novel array, then the
+// whole sync state in one key (rewritten on every change, however small).
 const STORAGE_KEY = "novel-tracker:novels";
 const SYNC_STORAGE_KEY = "novel-tracker:sync-state";
-// Every key a library read depends on, for pages that re-read on change.
-export const LIBRARY_STORAGE_KEYS = Object.freeze([STORAGE_KEY, SYNC_STORAGE_KEY]);
+// The sync state without its novels, plus `novelIds`; each novel has its own key.
+const LIBRARY_INDEX_KEY = "novel-tracker:library";
+const NOVEL_KEY_PREFIX = "novel-tracker:novel:";
+
+const novelKey = (id) => `${NOVEL_KEY_PREFIX}${id}`;
+
+/** True for the keys a library read depends on, for pages that re-read on change. */
+export function isLibraryStorageKey(key) {
+  return key === LIBRARY_INDEX_KEY || String(key).startsWith(NOVEL_KEY_PREFIX);
+}
+
+// Each novel as last read or written here, so a save writes only the novels
+// that changed. Sound because the background is the only writer and reads
+// before every write (see background.js).
+let storedNovelJson = new Map();
 const IMPORT_VERSION = 1;
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 
@@ -43,6 +58,9 @@ function getStorageArea() {
       for (const [key, val] of Object.entries(value)) {
         globalThis.localStorage?.setItem(key, JSON.stringify(val));
       }
+    },
+    async remove(key) {
+      for (const item of Array.isArray(key) ? key : [key]) globalThis.localStorage?.removeItem(item);
     }
   };
 }
@@ -62,11 +80,36 @@ function toEvent(entry, novelId, index, deviceId) {
   };
 }
 
+async function readLibrary(storage, { novelIds = [], ...index }) {
+  const stored = novelIds.length ? await storage.get(novelIds.map(novelKey)) : {};
+  const novels = {};
+  storedNovelJson = new Map();
+  for (const id of novelIds) {
+    const novel = stored[novelKey(id)];
+    // A reader can land between the writer's set and its removal of a novel.
+    if (!novel) continue;
+    novels[id] = novel;
+    storedNovelJson.set(id, JSON.stringify(novel));
+  }
+  return { ...index, novels };
+}
+
 export async function getSyncState() {
   const storage = getStorageArea();
+  const { [LIBRARY_INDEX_KEY]: index } = await storage.get([LIBRARY_INDEX_KEY]);
+  if (index?.version) {
+    return purgeExpiredTombstones(await readLibrary(storage, index));
+  }
+
+  storedNovelJson = new Map();
   const result = await storage.get([SYNC_STORAGE_KEY, STORAGE_KEY]);
+  const migrated = async (state) => {
+    await saveSyncState(state);
+    if (result[SYNC_STORAGE_KEY] || result[STORAGE_KEY]) await storage.remove?.([SYNC_STORAGE_KEY, STORAGE_KEY]);
+    return state;
+  };
   if (result[SYNC_STORAGE_KEY]?.version) {
-    return purgeExpiredTombstones(result[SYNC_STORAGE_KEY]);
+    return purgeExpiredTombstones(await migrated(result[SYNC_STORAGE_KEY]));
   }
 
   let state = createSyncState();
@@ -103,14 +146,22 @@ export async function getSyncState() {
       state.pendingMutations.push(historyMutation);
     }
   }
-  await saveSyncState(state);
-  return state;
+  return migrated(state);
 }
 
 export async function saveSyncState(state) {
   const storage = getStorageArea();
-  const activeNovels = materializeNovels(state);
-  await storage.set({ [SYNC_STORAGE_KEY]: state, [STORAGE_KEY]: activeNovels });
+  const { novels = {}, ...index } = state;
+  const written = new Map(Object.entries(novels).map(([id, novel]) => [id, JSON.stringify(novel)]));
+  const changes = { [LIBRARY_INDEX_KEY]: { ...index, novelIds: [...written.keys()] } };
+  for (const [id, json] of written) {
+    if (storedNovelJson.get(id) !== json) changes[novelKey(id)] = novels[id];
+  }
+  const removed = [...storedNovelJson.keys()].filter((id) => !written.has(id)).map(novelKey);
+  // Index and changed novels in one set, so the writer never reads a mix.
+  await storage.set(changes);
+  storedNovelJson = written;
+  if (removed.length) await storage.remove?.(removed);
 }
 
 /**

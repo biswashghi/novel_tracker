@@ -3,7 +3,7 @@
 import {
   exportNovelsJson,
   getLibraryView,
-  LIBRARY_STORAGE_KEYS,
+  isLibraryStorageKey,
   normalizeTags
 } from "./lib/storage.js";
 import { AUTH_STORAGE_KEY } from "./lib/auth.js";
@@ -1177,7 +1177,6 @@ applyThemeChoice(readThemeChoice());
 // another tab, where auto-progress and sync change storage underneath it.
 // Re-read whenever the library or account state changes, and when the tab
 // comes back into view (Safari may have suspended it in the meantime).
-const LIBRARY_KEYS = new Set(LIBRARY_STORAGE_KEYS);
 const ACCOUNT_KEYS = new Set([AUTH_STORAGE_KEY, SYNC_META_KEY]);
 const REFRESH_DELAY_MS = 250;
 let refreshTimer = null;
@@ -1208,7 +1207,7 @@ function catchUpAfterEditing() {
 getExtensionApi()?.storage?.onChanged?.addListener((changes, areaName) => {
   if (areaName !== "local") return;
   const keys = Object.keys(changes);
-  if (keys.some((key) => LIBRARY_KEYS.has(key) || key === NEW_CHAPTERS_KEY || key === NEW_CHAPTER_SETTINGS_KEY)) scheduleRefresh();
+  if (keys.some((key) => isLibraryStorageKey(key) || key === NEW_CHAPTERS_KEY || key === NEW_CHAPTER_SETTINGS_KEY)) scheduleRefresh();
   if (keys.some((key) => ACCOUNT_KEYS.has(key))) refreshAccount();
 });
 

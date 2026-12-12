@@ -129,10 +129,19 @@ snapshot at `sequence`, so there is no `sync_snapshots` table:
   generation catch-up uses origin clocks, and a tombstone's delete uses its
   own `deletedAt`, exactly as the log would have replayed.
 
-**3. Client storage split (after 2).** `novel:<id>` keys plus a small index
-key, so a write touches one novel instead of the whole library. A one-off
-migration inside the single-writer queue, keeping the old key until the next
-successful sync.
+**3. Client storage split: done.** `novel-tracker:library` holds the sync
+state without its novels, plus `novelIds`; each novel has a
+`novel-tracker:novel:<id>` key. A save writes the index and only the novels
+whose JSON changed since the background last read or wrote them, in one `set`.
+Changes from the sketch:
+
+- **The old key goes at once.** The new layout is written in one `set` and
+  read back from the same state, so there's nothing to keep the old blob for
+  until the next sync. Libraries from before sync still migrate through the
+  same path.
+- **The materialized `novel-tracker:novels` copy is no longer written.** It
+  doubled every write and nothing read it except the pre-sync migration. The
+  library page re-reads on any change to the index or a novel key.
 
 ### Phase B: headline reader features
 
@@ -293,7 +302,7 @@ C1 (after A3: wants snapshots)    C2 (independent)
 2. ~~**A2**~~ done. **B3** can start any time, since A2 left the parsers
    alone.
 3. **B1**, the most-requested reader feature, now possible.
-4. **A3**: the floor and truncation are done; the storage split is next.
+4. ~~**A3**~~ done: floor, truncation, and per-novel storage.
 5. **B2 → B4**, then **B5**.
 6. **C1, C2, C3** by demand.
 
