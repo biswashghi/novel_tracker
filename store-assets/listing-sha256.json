@@ -48,5 +48,7 @@
   "browser/07-dark.jpg": "c67f222525b5b817b28fede82afaa05da710c9d30041c6f0da5c8eac12010900",
   "browser/08-popup-dark.jpg": "116ab3d2d1c13932c304ba66ca85a9d5e4963e17cb0f1999d910978c851873ef",
   "small-promo-tile-440x280.png": "cfb67f68f62e17164f99dd78d37074e228c51fcff3f77f37677927b548094587",
-  "marquee-promo-tile-1400x560.png": "967f13e27ba4d01847e58d7044269ca3413d7fac7614191eac72114f97fb07d8"
+  "marquee-promo-tile-1400x560.png": "967f13e27ba4d01847e58d7044269ca3413d7fac7614191eac72114f97fb07d8",
+  "app-store-header-3840x1646.png": "48e398d70ca45ebdf0a28aa098c3bbd417e0fb3b5f73a6178d6f87e4b8efaee6",
+  "app-store-search-results-3840x2560.png": "8db2b96cf8c14d2a0180fe494423d34e9a6292b6eb2c2ffd53418f5aa39d5031"
 }

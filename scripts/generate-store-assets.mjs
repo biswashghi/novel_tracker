@@ -70,6 +70,34 @@ function promo(small) {
 }
 await render("small-promo-tile-440x280", 440, 280, promo(true));
 await render("marquee-promo-tile-1400x560", 1400, 560, promo(false));
+
+// App Store product page creative assets (iOS/iPadOS 27 and later), laid out
+// like the marquee promo tile. Waves run full bleed; the label, title, tagline
+// and mark stay inside Apple's art safe area, the part every crop keeps.
+function creative(w, h, safe) {
+  const k = h / 560;
+  const waves = Array.from(
+    { length: 22 },
+    (_, i) =>
+      `<path fill="none" stroke="#BC8145" stroke-width="${k}" opacity=".32" d="M-10 ${h - 22 * k + i * 5 * k} Q${w * 0.3} ${h - 100 * k + i * 9 * k} ${w * 0.6} ${h + 20 * k - i * 2 * k} T${w + 20} ${h - 112 * k - i * 8 * k}"/>`,
+  ).join("");
+  const markSize = safe.h * 0.9;
+  const markX = safe.x + safe.w - markSize;
+  const markY = safe.y + (safe.h - markSize) / 2;
+  const column = safe.w - markSize - safe.w * 0.05;
+  // Georgia's "bookmarked." is about 5.8 em wide; the tagline about 23.
+  const size = Math.min(safe.h * 0.25, column / 6.1);
+  const tagline = Math.min(size * 0.255, column / 23.5);
+  const line1 = safe.y + safe.h * 0.42;
+  const line2 = line1 + size * 1.05;
+  return `<rect width="${w}" height="${h}" fill="#FCF3DF"/>${waves}
+ <text x="${safe.x + size * 0.07}" y="${safe.y + safe.h * 0.13}" font-family="Helvetica, sans-serif" font-size="${size * 0.22}" font-weight="bold" letter-spacing="${size * 0.045}" fill="#16424B">NOVEL TRACKER</text>
+ ${title(safe.x, line1, size, "Every story,")}${title(safe.x, line2, size, "bookmarked.", true)}
+ <text x="${safe.x + size * 0.07}" y="${line2 + size * 0.72}" font-family="Helvetica, sans-serif" font-size="${tagline}" fill="#244B4C">Save your chapter. Sync your library. Keep reading.</text>
+ <g transform="translate(${markX} ${markY}) scale(${markSize / 100})">${mark()}</g>`;
+}
+await render("app-store-header-3840x1646", 3840, 1646, creative(3840, 1646, { x: 1097, y: 493, w: 1646, h: 661 }));
+await render("app-store-search-results-3840x2560", 3840, 2560, creative(3840, 2560, { x: 836, y: 765, w: 2168, h: 1030 }));
 await writeFile(dir + "manifest.json", JSON.stringify(outputs, null, 2) + "\n");
 
 // Inspect the current captures without ever writing into the checkout.
