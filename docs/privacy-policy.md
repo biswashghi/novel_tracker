@@ -4,7 +4,8 @@ Novel Tracker works without an account. When used locally, reading data remains
 in the browser's extension storage and is not sent to Novel Tracker servers.
 
 To show new chapters, Novel Tracker requests the public chapter list of novels
-in the library that are on Royal Road, Archive of Our Own or Wattpad, directly
+in the library that are on Royal Road, Archive of Our Own, Wattpad or
+Wuxiaworld, directly
 from those sites, at most every six hours per novel and without cookies. What
 they return stays in that browser's extension storage; it is not sent to Novel
 Tracker servers or synchronized. Turning off **Check for new chapters** on the

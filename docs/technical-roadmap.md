@@ -144,6 +144,14 @@ prompts no one; Safari has no notifications API and its build drops the
 permission). Still to do: the other sites (HTML, so an offscreen document on
 Chrome) and B3's remote kill switch.
 
+Wuxiaworld followed: its novel page embeds the newest chapter as JSON (slug,
+number, publish time), so it is counted by chapter number. Checked the rest
+(2026-12): NovelBin, ScribbleHub and Creative Novels answer a cookieless
+request with a bot challenge (503/403/522), Chikari renders its chapter list
+client-side, and Light Novel Translations' feed carries only comments. Those
+need either the reader's own cookies (`credentials: "include"`, a privacy
+trade-off worth its own decision) or a rendered page, so they wait.
+
 The original sketch:
 
 - Each parser gets an optional `latest(homeUrl) → { ordinal, url, label,
