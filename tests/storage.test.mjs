@@ -23,6 +23,7 @@ function createLocalStorage() {
 globalThis.localStorage = createLocalStorage();
 
 const storageModule = await import("../src/lib/storage.js");
+const { chaptersRead } = await import("../src/lib/library-sort.js");
 const {
   autoUpdateNovelProgress,
   deleteNovel,
@@ -668,27 +669,36 @@ test("importing a backup keeps the device linked to its synced account", async (
   assert.equal(afterImport.cursor, "42");
 });
 
-test("localStorage fallback persists every key, not just the first", async () => {
+test("a library in the old single key moves to one key per novel", async () => {
   globalThis.localStorage.clear();
+  await upsertNovel({ title: "One", sourceSite: "example.test", lastReadChapterUrl: "https://example.test/one/1", lastReadChapterLabel: "Chapter 1" });
+  await upsertNovel({ title: "Two", sourceSite: "example.test", lastReadChapterUrl: "https://example.test/two/1", lastReadChapterLabel: "Chapter 1" });
+  const state = await getSyncState();
+  globalThis.localStorage.clear();
+  globalThis.localStorage.setItem("novel-tracker:sync-state", JSON.stringify(state));
 
-  await upsertNovel({
-    title: "Fallback Novel",
-    sourceSite: "royalroad.com",
-    novelHomeUrl: "https://www.royalroad.com/fiction/9/fallback",
-    lastReadChapterUrl: "https://www.royalroad.com/fiction/9/fallback/chapter/1/one",
-    lastReadChapterLabel: "Chapter 1"
-  });
+  assert.deepEqual((await getNovels()).map((novel) => novel.title).sort(), ["One", "Two"]);
+  assert.equal(globalThis.localStorage.getItem("novel-tracker:sync-state"), null);
+  for (const id of Object.keys(state.novels)) assert.ok(globalThis.localStorage.getItem(`novel-tracker:novel:${id}`));
+  assert.deepEqual((await getSyncState()).pendingMutations, state.pendingMutations);
+});
 
-  const syncRaw = globalThis.localStorage.getItem("novel-tracker:sync-state");
-  const novelsRaw = globalThis.localStorage.getItem("novel-tracker:novels");
-  assert.ok(syncRaw, "sync-state key should be persisted by the fallback");
-  assert.ok(novelsRaw, "novels key should be persisted by the fallback");
-
-  const parsedSync = JSON.parse(syncRaw);
-  assert.equal(parsedSync.version, 1);
-  const parsedNovels = JSON.parse(novelsRaw);
-  assert.equal(parsedNovels.length, 1);
-  assert.equal(parsedNovels[0].title, "Fallback Novel");
+test("a save rewrites only the novels that changed", async () => {
+  globalThis.localStorage.clear();
+  await upsertNovel({ title: "Untouched", sourceSite: "example.test", lastReadChapterUrl: "https://example.test/untouched/1", lastReadChapterLabel: "Chapter 1" });
+  const read = await upsertNovel({ title: "Read", sourceSite: "example.test", lastReadChapterUrl: "https://example.test/read/1", lastReadChapterLabel: "Chapter 1" });
+  const written = [];
+  const setItem = globalThis.localStorage.setItem;
+  globalThis.localStorage.setItem = (key, value) => {
+    written.push(key);
+    setItem.call(globalThis.localStorage, key, value);
+  };
+  try {
+    await updateNovel(read.id, { notes: "halfway" });
+  } finally {
+    globalThis.localStorage.setItem = setItem;
+  }
+  assert.deepEqual(written.sort(), ["novel-tracker:library", `novel-tracker:novel:${read.id}`]);
 });
 
 const { createSerialQueue } = await import("../src/lib/sync-service.js");
@@ -1306,4 +1316,37 @@ test("importing a backup does not turn unknown JSON keys into synced fields", as
   const fields = Object.values(state.novels)[0].fields;
   assert.equal("sneaky" in fields, false);
   assert.ok(state.pendingMutations.every((item) => !("sneaky" in item.payload)));
+});
+
+test("a read past the keep limit collapses the oldest reads and keeps the chapter count", async () => {
+  globalThis.localStorage.clear();
+  const home = "https://example.test/long";
+  const chapters = Array.from({ length: 599 }, (_, index) => ({
+    url: `${home}/chapter-${index + 1}`,
+    label: `Chapter ${index + 1}`,
+    readAt: new Date(Date.UTC(2020, 0, 1) + index * 60_000).toISOString()
+  }));
+  await importNovelsJson(JSON.stringify({
+    version: 1,
+    novels: [{ title: "Long", sourceSite: "example.test", novelHomeUrl: home, lastReadChapterUrl: chapters.at(-1).url, chapterHistory: chapters }]
+  }));
+  assert.equal((await getNovels())[0].chapterHistory.length, 599, "too few to collapse yet");
+
+  const novel = await upsertNovel({ title: "Long", sourceSite: "example.test", novelHomeUrl: home, lastReadChapterUrl: `${home}/chapter-600`, lastReadChapterLabel: "Chapter 600" });
+  assert.equal(novel.chapterHistory.length, 500);
+  assert.equal(novel.chapterHistory[0].label, "Chapter 101");
+  assert.equal(chaptersRead(novel), 600);
+
+  const state = await getSyncState();
+  state.pendingMutations = [];
+  state.syncAccountSubject = "old-account";
+  await saveSyncState(state);
+  const relinked = await prepareSyncForAccount("new-account");
+  assert.ok(relinked.pendingMutations.at(-1).payload.historyFloor, "the floor goes after the reads, or the server rejects it");
+  assert.equal("historyFloor" in relinked.pendingMutations[0].payload, false);
+
+  const backup = await exportNovelsJson();
+  globalThis.localStorage.clear();
+  await importNovelsJson(backup);
+  assert.equal(chaptersRead((await getNovels())[0]), 600);
 });

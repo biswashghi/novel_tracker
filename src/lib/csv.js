@@ -1,3 +1,5 @@
+import { chaptersRead } from "./library-sort.js";
+
 const CSV_COLUMNS = [
   ["title", "Title"],
   ["sourceSite", "Source"],
@@ -38,7 +40,7 @@ export function novelsToCsv(novels) {
       ...novel,
       rating: novel.rating || "",
       tags: (novel.tags || []).join("; "),
-      chaptersRead: Array.isArray(novel.chapterHistory) ? novel.chapterHistory.length : ""
+      chaptersRead: chaptersRead(novel) || ""
     };
     rows.push(CSV_COLUMNS.map(([key]) => values[key]));
   }

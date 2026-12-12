@@ -4,10 +4,12 @@ import {
   comparableNovelHome,
   createSyncState,
   enqueueLocalMutation,
+  HISTORY_FLOOR_FIELD,
   libraryChecksum,
   matchesNovelIdentity,
   materializeNovel,
   materializeNovels,
+  nextHistoryFloor,
   pickKnownFields,
   purgeExpiredTombstones,
   stableHash,
@@ -16,10 +18,25 @@ import {
 } from "./sync-core.js";
 import { getStorageLocal } from "./extension-api.js";
 
+// Earlier layouts, read once to migrate: the pre-sync novel array, then the
+// whole sync state in one key (rewritten on every change, however small).
 const STORAGE_KEY = "novel-tracker:novels";
 const SYNC_STORAGE_KEY = "novel-tracker:sync-state";
-// Every key a library read depends on, for pages that re-read on change.
-export const LIBRARY_STORAGE_KEYS = Object.freeze([STORAGE_KEY, SYNC_STORAGE_KEY]);
+// The sync state without its novels, plus `novelIds`; each novel has its own key.
+const LIBRARY_INDEX_KEY = "novel-tracker:library";
+const NOVEL_KEY_PREFIX = "novel-tracker:novel:";
+
+const novelKey = (id) => `${NOVEL_KEY_PREFIX}${id}`;
+
+/** True for the keys a library read depends on, for pages that re-read on change. */
+export function isLibraryStorageKey(key) {
+  return key === LIBRARY_INDEX_KEY || String(key).startsWith(NOVEL_KEY_PREFIX);
+}
+
+// Each novel as last read or written here, so a save writes only the novels
+// that changed. Sound because the background is the only writer and reads
+// before every write (see background.js).
+let storedNovelJson = new Map();
 const IMPORT_VERSION = 1;
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 
@@ -41,6 +58,9 @@ function getStorageArea() {
       for (const [key, val] of Object.entries(value)) {
         globalThis.localStorage?.setItem(key, JSON.stringify(val));
       }
+    },
+    async remove(key) {
+      for (const item of Array.isArray(key) ? key : [key]) globalThis.localStorage?.removeItem(item);
     }
   };
 }
@@ -60,11 +80,36 @@ function toEvent(entry, novelId, index, deviceId) {
   };
 }
 
+async function readLibrary(storage, { novelIds = [], ...index }) {
+  const stored = novelIds.length ? await storage.get(novelIds.map(novelKey)) : {};
+  const novels = {};
+  storedNovelJson = new Map();
+  for (const id of novelIds) {
+    const novel = stored[novelKey(id)];
+    // A reader can land between the writer's set and its removal of a novel.
+    if (!novel) continue;
+    novels[id] = novel;
+    storedNovelJson.set(id, JSON.stringify(novel));
+  }
+  return { ...index, novels };
+}
+
 export async function getSyncState() {
   const storage = getStorageArea();
+  const { [LIBRARY_INDEX_KEY]: index } = await storage.get([LIBRARY_INDEX_KEY]);
+  if (index?.version) {
+    return purgeExpiredTombstones(await readLibrary(storage, index));
+  }
+
+  storedNovelJson = new Map();
   const result = await storage.get([SYNC_STORAGE_KEY, STORAGE_KEY]);
+  const migrated = async (state) => {
+    await saveSyncState(state);
+    if (result[SYNC_STORAGE_KEY] || result[STORAGE_KEY]) await storage.remove?.([SYNC_STORAGE_KEY, STORAGE_KEY]);
+    return state;
+  };
   if (result[SYNC_STORAGE_KEY]?.version) {
-    return purgeExpiredTombstones(result[SYNC_STORAGE_KEY]);
+    return purgeExpiredTombstones(await migrated(result[SYNC_STORAGE_KEY]));
   }
 
   let state = createSyncState();
@@ -101,14 +146,22 @@ export async function getSyncState() {
       state.pendingMutations.push(historyMutation);
     }
   }
-  await saveSyncState(state);
-  return state;
+  return migrated(state);
 }
 
 export async function saveSyncState(state) {
   const storage = getStorageArea();
-  const activeNovels = materializeNovels(state);
-  await storage.set({ [SYNC_STORAGE_KEY]: state, [STORAGE_KEY]: activeNovels });
+  const { novels = {}, ...index } = state;
+  const written = new Map(Object.entries(novels).map(([id, novel]) => [id, JSON.stringify(novel)]));
+  const changes = { [LIBRARY_INDEX_KEY]: { ...index, novelIds: [...written.keys()] } };
+  for (const [id, json] of written) {
+    if (storedNovelJson.get(id) !== json) changes[novelKey(id)] = novels[id];
+  }
+  const removed = [...storedNovelJson.keys()].filter((id) => !written.has(id)).map(novelKey);
+  // Index and changed novels in one set, so the writer never reads a mix.
+  await storage.set(changes);
+  storedNovelJson = written;
+  if (removed.length) await storage.remove?.(removed);
 }
 
 /**
@@ -134,7 +187,8 @@ export async function prepareSyncForAccount(subject) {
   }
   const linkId = (key) => `link:${subject}:${key}`;
   for (const novel of Object.values(state.novels || {})) {
-    const fields = Object.fromEntries(Object.entries(novel.fields || {}).map(([name, register]) => [name, register.value]));
+    const { [HISTORY_FLOOR_FIELD]: floorRegister, ...registers } = novel.fields || {};
+    const fields = Object.fromEntries(Object.entries(registers).map(([name, register]) => [name, register.value]));
     const history = Object.values(novel.chapterHistory || {}).sort((left, right) => left.readAt.wallMs - right.readAt.wallMs);
     state = enqueue(state, {
       novelId: novel.id,
@@ -150,6 +204,16 @@ export async function prepareSyncForAccount(subject) {
         type: "checkpoint.record",
         payload: { event },
         mutationId: linkId(`${novel.id}:cp:${stableHash(event.id)}`)
+      });
+    }
+    // After the reads, so the server's newest read is above it (see acceptsHistoryFloor).
+    if (floorRegister) {
+      state = enqueue(state, {
+        novelId: novel.id,
+        generation: novel.generation,
+        type: "novel.patch",
+        payload: { [HISTORY_FLOOR_FIELD]: floorRegister.value },
+        mutationId: linkId(`${novel.id}:floor:${stableHash(JSON.stringify(floorRegister.value))}`)
       });
     }
     if (novel.lifecycle === "deleted") {
@@ -223,6 +287,15 @@ function rawNovel(state, id) {
 
 function enqueue(state, draft, now) {
   return enqueueLocalMutation(state, draft, { now }).state;
+}
+
+function enqueueCheckpoint(state, novelId, event) {
+  const raw = rawNovel(state, novelId);
+  const next = enqueue(state, { novelId, generation: raw.generation, type: "checkpoint.record", payload: { event } });
+  const floor = nextHistoryFloor(rawNovel(next, novelId));
+  return floor
+    ? enqueue(next, { novelId, generation: raw.generation, type: "novel.patch", payload: { [HISTORY_FLOOR_FIELD]: floor } })
+    : next;
 }
 
 function normalizeText(value) {
@@ -616,6 +689,10 @@ async function saveNovels(novels) {
       if (!event.url) continue;
       record(novelId, "checkpoint.record", readClock(read.readAt), { event });
     }
+    // A floor at the epoch evicts nothing but keeps the backup's earlier count.
+    const earlier = Math.max(0, Math.floor(Number(novel.earlierChapterCount) || 0));
+    const floor = nextHistoryFloor(state.novels[novelId]) || (earlier ? { at: { wallMs: 0, logical: 0, actorId: "" }, count: 0 } : null);
+    if (floor) record(novelId, "novel.patch", localClock(), { [HISTORY_FLOOR_FIELD]: { ...floor, count: floor.count + earlier } });
   }
   await saveSyncState(state);
   notifyPendingSync();
@@ -652,7 +729,7 @@ export async function upsertNovel(input) {
     payload: existing ? fields : { ...fields, event }
   });
   if (existing && normalizeUrl(existing.lastReadChapterUrl) !== event.url) {
-    state = enqueue(state, { novelId, generation: raw.generation, type: "checkpoint.record", payload: { event } });
+    state = enqueueCheckpoint(state, novelId, event);
   }
   await saveSyncState(state);
   notifyPendingSync();
@@ -697,7 +774,7 @@ export async function autoUpdateNovelProgress(input) {
     readAt: now,
     source: "auto"
   }, existing.id, Date.now(), state.deviceId);
-  state = enqueue(state, { novelId: existing.id, generation: raw.generation, type: "checkpoint.record", payload: { event } });
+  state = enqueueCheckpoint(state, existing.id, event);
   await saveSyncState(state);
   notifyPendingSync();
   const updatedNovel = materializeNovels(state).find((novel) => novel.id === existing.id);
@@ -714,7 +791,7 @@ export async function updateNovel(id, patch) {
   state = enqueue(state, { novelId: id, generation: raw.generation, type: "novel.patch", payload: novelFields(patch, existing, now) });
   if (normalizeUrl(patch.lastReadChapterUrl) && normalizeUrl(patch.lastReadChapterUrl) !== normalizeUrl(existing.lastReadChapterUrl)) {
     const event = toEvent({ url: patch.lastReadChapterUrl, label: patch.lastReadChapterLabel, readAt: now }, id, Date.now(), state.deviceId);
-    state = enqueue(state, { novelId: id, generation: raw.generation, type: "checkpoint.record", payload: { event } });
+    state = enqueueCheckpoint(state, id, event);
   }
   await saveSyncState(state);
   notifyPendingSync();
@@ -843,6 +920,7 @@ export async function importNovelsJson(text) {
           notes: input.notes,
           rating: input.rating,
           chapterHistory: normalizeChapterHistory(item.chapterHistory),
+          earlierChapterCount: item.earlierChapterCount,
           createdAt: item.createdAt || new Date().toISOString(),
           updatedAt: item.updatedAt || new Date().toISOString()
         },
@@ -869,6 +947,7 @@ export async function importNovelsJson(text) {
         notes: item.notes != null ? input.notes : novel.notes,
         rating: item.rating != null ? input.rating : novel.rating,
         chapterHistory: mergeChapterHistories(novel.chapterHistory, item.chapterHistory),
+        earlierChapterCount: Math.max(Number(novel.earlierChapterCount) || 0, Number(item.earlierChapterCount) || 0),
         updatedAt: item.updatedAt || novel.updatedAt
       };
     });

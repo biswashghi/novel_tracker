@@ -75,7 +75,7 @@ src/
     page-metadata.js          Extracts title/chapter/home URL from a page
     site-parsers/             One profile per supported site (royalroad, chikari, …)
     site-parser-files.js      Parser load order shared by the popup and manifest
-    storage.js                Library reads and mutations over the sync blob
+    storage.js                Library reads and mutations; one storage key per novel
     reading-stats.js          Streaks and chapter counts for the stats row
     sync-core.js              CRDT: HLC clocks, field-level LWW, tombstones
     sync-client.js            Transport-neutral client for /v1/sync

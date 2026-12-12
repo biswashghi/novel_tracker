@@ -74,8 +74,8 @@ test('signing in against the local stack syncs a tracked novel to the API', asyn
   // storage: a fully synced state has no pending mutations left to push.
   await expect
     .poll(async () => {
-      const stored = await serviceWorker.evaluate(() => chrome.storage.local.get('novel-tracker:sync-state'));
-      return stored['novel-tracker:sync-state']?.pendingMutations?.length ?? -1;
+      const stored = await serviceWorker.evaluate(() => chrome.storage.local.get('novel-tracker:library'));
+      return stored['novel-tracker:library']?.pendingMutations?.length ?? -1;
     }, { timeout: 20_000 })
     .toBe(0);
 });
