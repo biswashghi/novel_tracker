@@ -148,10 +148,10 @@ export const SITE_LAYOUT_FIXTURES = [
     layout: ["h1", "a[href*='/series/']"],
     novels: [
       {
-        url: "https://shintranslations.com/chapter/tng-vol-22-chapter-4-part-2/",
-        title: "THE NEW GATE",
-        novelHomeUrl: "https://shintranslations.com/series/the-new-gate-tng-toc/",
-        lastReadChapterLabel: "TNG Vol. 22 Chapter 4 Part 2"
+        url: "https://shintranslations.com/the-exiled-reincarnated-noble-lives-freely-vol-4-chapter-5-part-3/",
+        title: "The Exiled Reincarnated Noble Lives Freely",
+        novelHomeUrl: "https://shintranslations.com/series/the-exiled-reincarnated-noble-lives-freely-ternlf/",
+        lastReadChapterLabel: "The Exiled Reincarnated Noble Lives Freely Vol. 4 Chapter 5 Part 3"
       },
       {
         url: "https://shintranslations.com/chapter/dar-vol-6-chapter-25-part-1/",

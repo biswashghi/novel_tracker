@@ -242,9 +242,8 @@ settled, the server serves signed JSON, the client verifies it against the
 compiled-in public key, and the bundled rule sets stay the offline floor.
 
 Found while checking: Light Novels Translations now puts the novel's title in
-the chapter heading ("Ambition of Oda Nobuna — Volume 5 Chapter 6 Part 3"),
-so its nightly layout check fails on `main` too. A rule-set fix once remote
-rules exist; a parser fix until then.
+front of the chapter heading ("Ambition of Oda Nobuna — Volume 5 Chapter 6 Part
+3"). Fixed as data: the rule format gained `dropTitlePrefix`.
 
 The original sketch:
 

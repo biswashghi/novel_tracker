@@ -622,3 +622,28 @@ test("extractPageMetadataFromRoot never treats a novel's own page or chapter lis
     assert.notEqual(extractPageMetadataFromRoot(root, url).isChapterPage, false, url);
   }
 });
+
+test("a root-level Shin Translations chapter finds its series page in the site menu", () => {
+  const root = createRoot({
+    title: "The Exiled Reincarnated Noble Lives Freely Vol. 4 Chapter 5 Part 3 – Shin Translations",
+    selectors: { h1: { textContent: "The Exiled Reincarnated Noble Lives Freely Vol. 4 Chapter 5 Part 3" } },
+    all: {
+      "a[href*='/series/']": [
+        { href: "https://shintranslations.com/series/the-exiled-reincarnated-noble-lives-freely-ternlf/", textContent: "The Exiled Reincarnated Noble Lives Freely (TERNLF)" },
+        { href: "https://shintranslations.com/series/the-exiled-reincarnated-noble-ternb/", textContent: "A shorter lookalike (TERNB)" }
+      ]
+    }
+  });
+  const metadata = extractPageMetadataFromRoot(root, "https://shintranslations.com/the-exiled-reincarnated-noble-lives-freely-vol-4-chapter-5-part-3/");
+  assert.equal(metadata.title, "The Exiled Reincarnated Noble Lives Freely");
+  assert.equal(metadata.novelHomeUrl, "https://shintranslations.com/series/the-exiled-reincarnated-noble-lives-freely-ternlf/");
+});
+
+test("a Light Novels Translations chapter heading drops the novel's title in front", () => {
+  const url = "https://lightnovelstranslations.com/novel/ambition-of-oda-nobuna/volume-5-chapter-6-part-3/";
+  const heading = createRoot({ selectors: { ".chapter-title": "Ambition of Oda Nobuna — Volume 5 Chapter 6 Part 3" } });
+  assert.equal(extractPageMetadataFromRoot(heading, url).lastReadChapterLabel, "Volume 5 Chapter 6 Part 3");
+  // Before the page's script renders the heading, only the title has it.
+  const titleOnly = createRoot({ title: "Ambition of Oda Nobuna — Volume 5 Chapter 6 Part 3 | LNT" });
+  assert.equal(extractPageMetadataFromRoot(titleOnly, url).lastReadChapterLabel, "Volume 5 Chapter 6 Part 3");
+});
