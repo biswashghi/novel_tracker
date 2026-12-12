@@ -1,5 +1,6 @@
 import {
   applyMutation,
+  applyMutationBatch,
   belongToDifferentNovels,
   comparableNovelHome,
   createSyncState,
@@ -228,6 +229,28 @@ export async function prepareSyncForAccount(subject) {
   }
   await saveSyncState(state);
   return state;
+}
+
+/**
+ * Sync's result, with whatever the library recorded while sync was on the
+ * network replayed on top. `base` is the state sync started from; a pending
+ * mutation it didn't have was recorded since. Mappings carry those onto the
+ * server's id for a novel the push just merged.
+ */
+export async function mergeSyncResult(base, result, novelIdMappings = []) {
+  const current = await getSyncState();
+  const known = new Set(base.pendingMutations.map((item) => item.mutationId));
+  const mappings = new Map(novelIdMappings.map((item) => [item.localNovelId, item.canonicalNovelId]));
+  const recorded = current.pendingMutations
+    .filter((item) => !known.has(item.mutationId))
+    .map((item) => {
+      const novelId = mappings.get(item.novelId) || item.novelId;
+      return { ...item, novelId, generation: result.novels?.[novelId]?.generation || item.generation };
+    });
+  if (!recorded.length) return result;
+  const next = applyMutationBatch(result, recorded);
+  next.pendingMutations = [...result.pendingMutations, ...recorded];
+  return next;
 }
 
 // Records what the linked account now holds, so a later switch back to it
@@ -795,6 +818,15 @@ export async function updateNovel(id, patch) {
   }
   await saveSyncState(state);
   notifyPendingSync();
+}
+
+/** The novel a chapter URL belongs to: its current chapter or one in its history. */
+export async function findNovelByChapterUrl(url) {
+  const target = normalizeUrl(url);
+  if (!target) return null;
+  return (await getNovels()).find((novel) =>
+    normalizeUrl(novel.lastReadChapterUrl) === target ||
+    (novel.chapterHistory || []).some((entry) => normalizeUrl(entry.url) === target)) || null;
 }
 
 // Where in the current chapter the reader stopped: the top visible paragraph's

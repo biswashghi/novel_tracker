@@ -3,6 +3,20 @@
 Novel Tracker works without an account. When used locally, reading data remains
 in the browser's extension storage and is not sent to Novel Tracker servers.
 
+To show new chapters, Novel Tracker requests the public chapter list of novels
+in the library that are on Royal Road, Archive of Our Own, Wattpad or
+Wuxiaworld, directly
+from those sites, at most every six hours per novel and without cookies. What
+they return stays in that browser's extension storage; it is not sent to Novel
+Tracker servers or synchronized. Turning off **Check for new chapters** on the
+library page stops these requests and deletes what was fetched.
+
+Novel Tracker also counts how long a tracked chapter is open and in use (in
+view, with scrolling, typing or pointer movement in the last minute), to show
+reading time this week and how long new chapters might take. Those totals stay
+in that browser's extension storage; they are not sent to Novel Tracker
+servers or synchronized.
+
 On iPhone and iPad, the Safari extension also shares the most recently tracked
 chapter (novel title, chapter label, chapter URL and when it was read) with the
 Novel Tracker app on the same device, through that device's keychain, so the app

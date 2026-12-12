@@ -13,7 +13,9 @@ import { computeReadingHeatmap, computeReadingStats } from "./lib/reading-stats.
 import { novelsToCsv } from "./lib/csv.js";
 import { chaptersRead as countChaptersRead, SORT_MODES, sortNovels } from "./lib/library-sort.js";
 
-import { getExtensionApi } from "./lib/extension-api.js";
+import { getExtensionApi, getStorageLocal } from "./lib/extension-api.js";
+import { NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
+import { estimateMinutes, formatMinutes, READING_TIME_KEY, readingSecondsThisWeek } from "./lib/reading-time.js";
 import { requireFirefoxSyncDataConsent } from "./lib/firefox-data-consent.js";
 
 import { AUTH_PROVIDERS } from "./lib/config.js";
@@ -31,6 +33,8 @@ const sortSelect = document.querySelector("#sort");
 
 const statStreak = document.querySelector("#stat-streak");
 const statWeek = document.querySelector("#stat-week");
+const statWeekLabel = document.querySelector("#stat-week-label");
+let readingTime = {};
 const statMonth = document.querySelector("#stat-month");
 const statCompleted = document.querySelector("#stat-completed");
 const statTotal = document.querySelector("#stat-total");
@@ -54,6 +58,7 @@ const syncNowButton = document.querySelector("#sync-now");
 const deleteAccountButton = document.querySelector("#delete-account");
 
 let novels = [];
+let newChapterChecks = true;
 let animateEntrance = true;
 
 /* =========================================================
@@ -270,6 +275,8 @@ function renderStats(items) {
   const stats = computeReadingStats(items);
   statStreak.textContent = String(stats.streakDays);
   statWeek.textContent = String(stats.chaptersThisWeek);
+  const minutes = Math.round(readingSecondsThisWeek(readingTime) / 60);
+  statWeekLabel.textContent = minutes ? `Chapters this week · ${formatMinutes(minutes)} reading` : "Chapters this week";
   statMonth.textContent = String(stats.chaptersThisMonth);
   statCompleted.textContent = String(stats.completedCount);
   statTotal.textContent = String(stats.totalNovels);
@@ -527,6 +534,7 @@ function createCard(novel) {
   chapterPill.append(icon("bookmark"), element("span", "chapter-pill-text", novel.lastReadChapterLabel || "Saved page"));
   const chaptersRead = countChaptersRead(novel);
   progress.append(chapterPill);
+  if (novel.newChapters) progress.append(createNewChaptersPill(novel.newChapters, novel.id));
   if (chaptersRead > 1) progress.append(element("span", "progress-count", `${chaptersRead} chapters read`));
   content.append(progress);
 
@@ -769,10 +777,31 @@ function render() {
   animateEntrance = false;
 }
 
+function createNewChaptersPill({ count, latest }, novelId) {
+  const pill = element("a", "new-chapters-pill");
+  pill.href = latest.url;
+  pill.target = "_blank";
+  pill.rel = "noopener noreferrer";
+  pill.title = `Latest: ${latest.label || latest.url}`;
+  const minutes = estimateMinutes(readingTime, novelId, count);
+  const text = count == null ? "New chapter" : `${count} new${minutes ? ` · about ${formatMinutes(minutes)}` : ""}`;
+  pill.append(icon("spark"), document.createTextNode(text));
+  return pill;
+}
+
+async function readNewChapters() {
+  const stored = (await getStorageLocal()?.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, READING_TIME_KEY])) || {};
+  readingTime = stored[READING_TIME_KEY] || {};
+  newChapterSettings = stored[NEW_CHAPTER_SETTINGS_KEY] || {};
+  newChapterChecks = newChapterSettings.enabled !== false;
+  renderNewChapterToggle();
+  return newChapterChecks ? stored[NEW_CHAPTERS_KEY]?.novels || {} : {};
+}
+
 async function refresh() {
-  const view = await getLibraryView();
+  const [view, checked] = await Promise.all([getLibraryView(), readNewChapters()]);
   const deleted = view.deleted;
-  novels = view.novels;
+  novels = view.novels.map((novel) => ({ ...novel, newChapters: newChapters(novel, checked[novel.id]) }));
   populateTagFilter(novels);
   renderStats(novels);
   renderActivity(novels);
@@ -1086,6 +1115,56 @@ const THEME_KEY = "novel-tracker:theme";
 const THEME_CHOICES = ["system", "light", "dark"];
 const THEME_LABELS = { system: "match system", light: "light", dark: "dark" };
 const themeToggle = document.querySelector("#theme-toggle");
+const settingsMenu = document.querySelector("#settings-menu");
+const READING_SETTINGS_KEY = "novel-tracker:reading-settings";
+const countWhenMostlyReadInput = document.querySelector("#count-when-mostly-read");
+const checkNewChaptersInput = document.querySelector("#check-new-chapters");
+const notifyNewChaptersInput = document.querySelector("#notify-new-chapters");
+let newChapterSettings = {};
+
+// Safari has no notifications API, so the build leaves the permission out.
+const canNotify = Boolean(getExtensionApi()?.runtime?.getManifest?.()?.optional_permissions?.includes("notifications"));
+document.querySelector("#notify-new-chapters-row").hidden = !canNotify;
+
+function renderNewChapterToggle() {
+  checkNewChaptersInput.checked = newChapterChecks;
+  notifyNewChaptersInput.checked = newChapterChecks && Boolean(newChapterSettings.notify);
+  notifyNewChaptersInput.disabled = !newChapterChecks;
+}
+
+async function saveNewChapterSettings(patch) {
+  newChapterSettings = { ...newChapterSettings, ...patch };
+  await getStorageLocal()?.set({ [NEW_CHAPTER_SETTINGS_KEY]: newChapterSettings });
+}
+
+checkNewChaptersInput.addEventListener("change", async () => {
+  newChapterChecks = checkNewChaptersInput.checked;
+  renderNewChapterToggle();
+  await saveNewChapterSettings({ enabled: newChapterChecks });
+  // Off means nothing fetched from the sites is kept either.
+  if (newChapterChecks) sendMessage("novel-tracker:check-new-chapters").catch(() => {});
+  else await getStorageLocal()?.remove(NEW_CHAPTERS_KEY);
+});
+
+notifyNewChaptersInput.addEventListener("change", async () => {
+  let notify = notifyNewChaptersInput.checked;
+  // Asked for here, in the click, because a permission request needs a user gesture.
+  if (notify) notify = await getExtensionApi().permissions.request({ permissions: ["notifications"] }).catch(() => false);
+  notifyNewChaptersInput.checked = notify;
+  await saveNewChapterSettings({ notify });
+});
+
+countWhenMostlyReadInput.addEventListener("change", async () => {
+  await getStorageLocal()?.set({ [READING_SETTINGS_KEY]: { countWhenMostlyRead: countWhenMostlyReadInput.checked } });
+});
+
+getStorageLocal()?.get(READING_SETTINGS_KEY).then((stored) => {
+  countWhenMostlyReadInput.checked = Boolean(stored?.[READING_SETTINGS_KEY]?.countWhenMostlyRead);
+}).catch(() => {});
+
+document.addEventListener("click", (event) => {
+  if (settingsMenu.open && !settingsMenu.contains(event.target)) settingsMenu.open = false;
+});
 let themeFadeTimer = null;
 
 function readThemeChoice() {
@@ -1169,7 +1248,7 @@ function catchUpAfterEditing() {
 getExtensionApi()?.storage?.onChanged?.addListener((changes, areaName) => {
   if (areaName !== "local") return;
   const keys = Object.keys(changes);
-  if (keys.some(isLibraryStorageKey)) scheduleRefresh();
+  if (keys.some((key) => isLibraryStorageKey(key) || key === NEW_CHAPTERS_KEY || key === NEW_CHAPTER_SETTINGS_KEY || key === READING_TIME_KEY)) scheduleRefresh();
   if (keys.some((key) => ACCOUNT_KEYS.has(key))) refreshAccount();
 });
 
@@ -1184,3 +1263,4 @@ document.addEventListener("visibilitychange", () => {
 ========================================================= */
 
 Promise.all([refresh(), refreshAccount()]);
+sendMessage("novel-tracker:check-new-chapters").catch(() => {});

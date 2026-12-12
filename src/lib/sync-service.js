@@ -1,7 +1,7 @@
 import { getAccessToken, getAccountStatus, signOut } from "./auth.js";
 import { platformFetch } from "./platform-http.js";
 import { getStorageLocal } from "./extension-api.js";
-import { disconnectSyncAccount, markAccountSynced, prepareSyncForAccount, saveSyncState } from "./storage.js";
+import { disconnectSyncAccount, markAccountSynced, mergeSyncResult, prepareSyncForAccount, saveSyncState } from "./storage.js";
 import { SyncClient } from "./sync-client.js";
 import { API_BASE_URL } from "./config.js";
 import { getApiClientIdentity } from "./api-client-identity.js";
@@ -47,6 +47,10 @@ export function createSerialQueue() {
   };
 }
 
+// The one queue every read-modify-write of the library goes through: the
+// background's message handlers and sync's own saves.
+export const libraryWrites = createSerialQueue();
+
 function storageArea() {
   const storage = getStorageLocal();
   if (!storage) throw new Error("Extension storage is unavailable");
@@ -76,20 +80,25 @@ async function synchronize() {
   }
   await writeMeta({ state: "syncing", lastError: "" });
   try {
-    let state = await prepareSyncForAccount(account.subject);
     const client = new SyncClient({
       baseUrl: API_BASE_URL,
       getAccessToken,
       clientIdentity: getApiClientIdentity(),
       fetchImpl: platformFetch
     });
-    state = (await client.pull(state)).state;
-    await saveSyncState(state);
-    const pushed = await client.push(state);
-    state = pushed.state;
-    await saveSyncState(state);
-    state = (await client.pull(state)).state;
-    await markAccountSynced(state);
+    // The network calls run outside the queue, so saving a chapter never waits
+    // on them; each save merges in what was recorded meanwhile.
+    const commit = (base, result, mappings, save = saveSyncState) => libraryWrites(async () => {
+      const merged = await mergeSyncResult(base, result, mappings);
+      return (await save(merged)) || merged;
+    });
+    let base = await libraryWrites(() => prepareSyncForAccount(account.subject));
+    let state = await commit(base, (await client.pull(base)).state);
+    base = state;
+    const pushed = await client.push(base);
+    state = await commit(base, pushed.state, pushed.novelIdMappings);
+    base = state;
+    await commit(base, (await client.pull(base)).state, [], markAccountSynced);
     const rejected = pushed.rejected || [];
     if (rejected.length) {
       const reasons = [...new Set(rejected.map((item) => item.reason))].join(", ");
@@ -126,6 +135,6 @@ export async function deleteAccount() {
   });
   if (!response.ok) throw new Error(`Account deletion failed (${response.status})`);
   await signOut();
-  await disconnectSyncAccount();
+  await libraryWrites(() => disconnectSyncAccount());
   return writeMeta({ state: "local-only", lastSyncedAt: "", lastError: "" });
 }

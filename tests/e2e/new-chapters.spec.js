@@ -1,0 +1,44 @@
+import { test, expect, extensionUrl } from './fixtures/extension.js';
+
+const WORK = 'https://archiveofourown.org/works/10057010';
+const chapter = (id) => `${WORK}/chapters/${id}`;
+
+test('the library shows new chapters, and turning checks off forgets them', async ({ context, extensionId, serviceWorker }) => {
+  const page = await context.newPage();
+  await page.goto(extensionUrl(extensionId, 'options.html'));
+
+  const novel = await page.evaluate(async (url) => chrome.runtime.sendMessage({
+    type: 'novel-tracker:library-upsert',
+    payload: { title: 'All the Young Dudes', sourceSite: 'archiveofourown.org', novelHomeUrl: url.home, lastReadChapterUrl: url.read, lastReadChapterLabel: 'Chapter 1' }
+  }), { home: WORK, read: chapter(22409387) });
+  await page.evaluate(async () => chrome.runtime.sendMessage({
+    type: 'novel-tracker:library-upsert',
+    payload: { title: 'Caught Up', sourceSite: 'example.com', lastReadChapterUrl: 'https://example.com/caught-up/1', lastReadChapterLabel: 'Chapter 1' }
+  }));
+
+  // Checked just now, so the background has nothing due and makes no request.
+  await page.evaluate(async ({ id, keys, latest }) => chrome.storage.local.set({
+    'novel-tracker:new-chapters': { novels: { [id]: { checkedAt: Date.now(), keys, latest } }, hosts: {} }
+  }), {
+    id: novel.id,
+    keys: ['22409387', '22422629', '22443824'],
+    latest: { url: chapter(22443824), label: '3. First Year: The Sorting', publishedAt: '2017-03-04T00:00:00.000Z' }
+  });
+
+  const pill = page.locator('.card', { hasText: 'All the Young Dudes' }).locator('.new-chapters-pill');
+  await expect(pill).toHaveText('2 new');
+  await expect(pill).toHaveAttribute('href', chapter(22443824));
+  const badge = () => serviceWorker.evaluate(() => chrome.action.getBadgeText({}));
+  await expect.poll(badge).toBe('1');
+
+  await page.locator('#sort').selectOption('new');
+  await expect(page.locator('.card h2').first()).toHaveText('All the Young Dudes');
+
+  await page.locator('#settings-menu summary').click();
+  await page.locator('#check-new-chapters').uncheck();
+  await expect(page.locator('#notify-new-chapters')).toBeDisabled();
+  await expect(pill).toHaveCount(0);
+  await expect.poll(badge).toBe('');
+  const stored = await page.evaluate(() => chrome.storage.local.get('novel-tracker:new-chapters'));
+  expect(stored['novel-tracker:new-chapters']).toBeUndefined();
+});
