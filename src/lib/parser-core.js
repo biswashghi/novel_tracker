@@ -150,6 +150,14 @@
     }
   }
 
+  // "Ambition of Oda Nobuna — Volume 5 Chapter 6" reads as just the chapter
+  // once the novel's title is known; a label that is only the title stays.
+  function withoutTitlePrefix(value, title) {
+    if (!value || !title || !value.toLowerCase().startsWith(title.toLowerCase())) return value;
+    const rest = value.slice(title.length).replace(/^\s*[—–\-:|]\s*/, "");
+    return rest && rest !== value.slice(title.length) ? rest : value;
+  }
+
   function readSource(source, page) {
     const kind = Object.keys(SOURCES).find((name) => Object.prototype.hasOwnProperty.call(source || {}, name));
     const value = kind ? SOURCES[kind](source, page) : "";
@@ -191,7 +199,7 @@
           const sources = Array.isArray(rules.fields[field]) ? rules.fields[field] : [];
           result[field] = "";
           for (const source of sources) {
-            const value = readSource(source, page);
+            const value = source?.dropTitlePrefix ? withoutTitlePrefix(readSource(source, page), result.title) : readSource(source, page);
             if (value) {
               result[field] = value;
               break;

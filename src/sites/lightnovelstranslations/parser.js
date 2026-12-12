@@ -7,8 +7,8 @@
       title: [{ text: [".novel-title", ".book-title", ".post-title"], useful: true }, { slug: "novelSlug" }],
       novelHomeUrl: [{ path: "/novel/{novelSlug}/" }],
       lastReadChapterLabel: [
-        { text: [".chapter-title", ".entry-title", "article h1"], useful: true },
-        { stripSiteSuffix: "Light Novels Translations", useful: true },
+        { text: [".chapter-title", ".entry-title", "article h1"], useful: true, dropTitlePrefix: true },
+        { stripSiteSuffix: "Light Novels Translations", useful: true, dropTitlePrefix: true },
         { slug: "chapterSlug" }
       ],
       coverImageUrl: [{ og: "image" }, { src: ".book-cover img, .novel-cover img, img[alt*='cover' i]" }]
