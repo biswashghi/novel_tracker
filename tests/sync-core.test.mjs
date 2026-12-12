@@ -9,6 +9,7 @@ import {
   materializeNovels,
   findCanonicalNovelId,
   materializeNovel,
+  nextHistoryFloor,
   purgeExpiredTombstones,
   TOMBSTONE_RETENTION_MS
 } from "../src/lib/sync-core.js";
@@ -357,4 +358,53 @@ test("fieldCountAfter counts existing and incoming names once, and only for fiel
   const novel = state.novels["novel-1"];
   assert.equal(fieldCountAfter(novel, mutation({ type: "novel.patch", payload: { title: "x", extraOne: 1, "Bad-Name": 1 } })), 3);
   assert.equal(fieldCountAfter(novel, mutation({ type: "checkpoint.record", payload: { event: {}, extraOne: 1 } })), 2);
+});
+
+function read(index, wallMs) {
+  return mutation({
+    mutationId: `read-${index}`,
+    type: "checkpoint.record",
+    clock: baseClock(wallMs),
+    payload: { event: { id: `event-${index}`, url: `https://example.test/${index}`, label: `Chapter ${index}` } }
+  });
+}
+
+function floorPatch(mutationId, at, count, clock) {
+  return mutation({ mutationId, type: "novel.patch", clock, payload: { historyFloor: { at, count } } });
+}
+
+function threeReads() {
+  return applyMutationBatch(createSyncState({ deviceId: deviceA, now: 0 }), [mutation(), read(1, 200), read(2, 300), read(3, 400)]);
+}
+
+test("a raised floor evicts older reads, and replaying one keeps it evicted", () => {
+  let state = applyMutation(threeReads(), floorPatch("floor", baseClock(300), 2, baseClock(500)));
+  state.appliedMutations = {};
+  state = applyMutation(state, read(1, 200));
+  const [novel] = materializeNovels(state);
+  assert.deepEqual(novel.chapterHistory.map((event) => event.label), ["Chapter 3"]);
+  assert.equal(novel.earlierChapterCount, 2);
+});
+
+test("floors converge on the highest whatever order they arrive in", () => {
+  // The lower floor has the later clock, so LWW would keep it and the two orders would disagree.
+  const high = floorPatch("high", baseClock(300), 2, baseClock(500, deviceA));
+  const low = floorPatch("low", baseClock(200), 1, baseClock(600, deviceB));
+  const one = applyMutation(applyMutation(threeReads(), high), low);
+  const other = applyMutation(applyMutation(threeReads(), low), high);
+  assert.deepEqual(materializeNovels(one), materializeNovels(other));
+  assert.equal(materializeNovels(one)[0].earlierChapterCount, 2);
+});
+
+test("the next floor keeps the newest reads and anything read within the keep window", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const now = Date.UTC(2026, 0, 1);
+  const novelReadDaysAgo = (ages) => ({
+    fields: {},
+    chapterHistory: Object.fromEntries(ages.map((age, index) => [`e${index}`, { id: `e${index}`, readAt: baseClock(now - age * day) }]))
+  });
+  const dailyForTwoYears = novelReadDaysAgo(Array.from({ length: 700 }, (_, index) => 700 - index));
+  assert.deepEqual(nextHistoryFloor(dailyForTwoYears, now), { at: baseClock(now - 501 * day), count: 200 });
+  const twiceDailyForOneYear = novelReadDaysAgo(Array.from({ length: 700 }, (_, index) => (700 - index) / 2));
+  assert.equal(nextHistoryFloor(twiceDailyForOneYear, now), null);
 });

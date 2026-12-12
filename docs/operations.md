@@ -130,9 +130,13 @@ mutation; the Fastify `bodyLimit` is derived from those two so a worst-case
 legal batch is never refused before per-item validation. Raising either
 constant raises the body limit automatically.
 
-**Tombstone purge.** The daily job walks subjects in keyset-paginated chunks of
-100, taking the same per-subject advisory lock the mutation path uses. It no
-longer holds one transaction across every user.
+**Tombstone purge and log truncation.** The daily job walks subjects in
+keyset-paginated chunks of 100, taking the same per-subject advisory lock the
+mutation path uses. It no longer holds one transaction across every user. In
+the same pass it deletes `sync_mutations` rows and receipts older than 30 days
+and raises `sync_states.log_floor_sequence` in that transaction; pulls with an
+older cursor are served from the state blob (see
+[sync-api.md](sync-api.md#get-v1synccursoropaque-cursor)).
 
 **Shutdown.** SIGTERM/SIGINT drain in-flight requests via `app.close()` and then
 close the pool, with a 10-second backstop that force-exits rather than waiting
