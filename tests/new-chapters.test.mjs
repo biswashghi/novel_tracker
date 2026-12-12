@@ -1,0 +1,129 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  CHECK_INTERVAL_MS,
+  checkNewChapters,
+  newChapters,
+  parseAo3Index,
+  parseRoyalRoadFeed,
+  parseWattpadParts
+} from "../src/lib/new-chapters.js";
+
+// Trimmed from live responses (2026-12).
+const ROYAL_ROAD_FEED = `<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>Mother of Learning</title>
+<item><title>Chapter 109 - Rock &amp; Roll</title><link>https://www.royalroad.com/fiction/chapter/1269041</link><pubDate>Thu, 02 Feb 2023 10:00:00 GMT</pubDate></item>
+<item><title>Chapter 108 - Ending</title><link>https://www.royalroad.com/fiction/chapter/1269000</link><pubDate>Wed, 01 Feb 2023 10:00:00 GMT</pubDate></item>
+</channel></rss>`;
+const AO3_INDEX = `<ol class="chapter index group" role="navigation">
+  <li><a href="/works/10057010/chapters/22409387">1. Summer, 1971: St Edmund&#39;s</a> <span class="datetime">(2017-03-02)</span></li>
+  <li><a href="/works/10057010/chapters/22422629">2. First Year: The Hogwarts Express</a> <span class="datetime">(2017-03-03)</span></li>
+  <li><a href="/works/10057010/chapters/22443824">3. First Year: The Sorting</a> <span class="datetime">(2017-03-04)</span></li>
+</ol>`;
+const WATTPAD_PARTS = JSON.stringify({
+  parts: [
+    { id: 705401241, title: "Chapter XCVIII - Full Circle", url: "https://www.wattpad.com/705401241-empire-of-ashes-chapter-xcviii-full-circle", createDate: "2019-03-11T00:21:54Z" },
+    { id: 706107538, title: "Epilogue", url: "https://www.wattpad.com/706107538-empire-of-ashes-epilogue", createDate: "2019-03-16T23:18:41Z" }
+  ]
+});
+
+test("each source's response reads as chapters, oldest first", () => {
+  assert.deepEqual(parseRoyalRoadFeed(ROYAL_ROAD_FEED).map(({ key, label }) => [key, label]), [
+    ["1269000", "Chapter 108 - Ending"],
+    ["1269041", "Chapter 109 - Rock & Roll"]
+  ]);
+  assert.deepEqual(parseAo3Index(AO3_INDEX).at(0), {
+    key: "22409387",
+    url: "https://archiveofourown.org/works/10057010/chapters/22409387",
+    label: "1. Summer, 1971: St Edmund's",
+    publishedAt: "2017-03-02T00:00:00.000Z"
+  });
+  assert.deepEqual(parseWattpadParts(WATTPAD_PARTS).map((part) => part.key), ["705401241", "706107538"]);
+  assert.deepEqual(parseWattpadParts("<html>rate limited</html>"), []);
+});
+
+const ao3Novel = {
+  id: "ao3",
+  status: "active",
+  novelHomeUrl: "https://archiveofourown.org/works/10057010",
+  lastReadChapterUrl: "https://archiveofourown.org/works/10057010/chapters/22409387",
+  updatedAt: "2017-03-02T12:00:00.000Z"
+};
+const entryFrom = (chapters) => ({ keys: chapters.map((chapter) => chapter.key), latest: chapters.at(-1) });
+
+test("new chapters are counted from the bookmark's place, then its number, then the date", () => {
+  assert.equal(newChapters(ao3Novel, entryFrom(parseAo3Index(AO3_INDEX))).count, 2);
+  assert.equal(newChapters({ ...ao3Novel, lastReadChapterUrl: "https://archiveofourown.org/works/10057010/chapters/22443824" }, entryFrom(parseAo3Index(AO3_INDEX))), null);
+
+  // Further back than Royal Road's ten-post feed.
+  const royalRoad = {
+    id: "rr",
+    status: "active",
+    novelHomeUrl: "https://www.royalroad.com/fiction/21220/mother-of-learning",
+    lastReadChapterUrl: "https://www.royalroad.com/fiction/21220/mother-of-learning/chapter/1000/chapter-100",
+    lastReadOrdinal: { chapter: 100 },
+    updatedAt: "2023-01-01T00:00:00.000Z"
+  };
+  const feed = entryFrom(parseRoyalRoadFeed(ROYAL_ROAD_FEED));
+  assert.equal(newChapters(royalRoad, feed).count, 9);
+  assert.deepEqual(newChapters({ ...royalRoad, lastReadOrdinal: null }, feed).count, null, "newer than the last read, count unknown");
+  assert.equal(newChapters({ ...royalRoad, lastReadOrdinal: null, updatedAt: "2023-03-01T00:00:00.000Z" }, feed), null);
+});
+
+function response(status, body = "", headers = {}) {
+  return { status, ok: status >= 200 && status < 300, text: async () => body, headers: { get: (name) => headers[name] ?? null } };
+}
+
+const royalRoadNovels = Array.from({ length: 6 }, (_, index) => ({
+  id: `rr-${index}`,
+  status: "active",
+  novelHomeUrl: `https://www.royalroad.com/fiction/${100 + index}/novel`,
+  lastReadChapterUrl: `https://www.royalroad.com/fiction/${100 + index}/novel/chapter/1/one`
+}));
+
+test("a pass checks a few novels per site and leaves each alone until its interval", async () => {
+  const requested = [];
+  const fetchImpl = async (url, options) => {
+    requested.push([url, options.headers]);
+    return url.includes("archiveofourown") ? response(200, AO3_INDEX) : response(200, ROYAL_ROAD_FEED, { etag: "\"v1\"" });
+  };
+  const novels = [...royalRoadNovels, ao3Novel, { ...ao3Novel, id: "done", status: "completed" }];
+  const now = Date.UTC(2026, 0, 1);
+  const first = await checkNewChapters({ novels, now, fetchImpl, wait: async () => {} });
+  assert.equal(requested.filter(([url]) => url.includes("royalroad")).length, 4);
+  assert.equal(requested.filter(([url]) => url.includes("archiveofourown")).length, 1, "completed novels are not checked");
+
+  requested.length = 0;
+  await checkNewChapters({ novels, cache: first, now: now + 60_000, fetchImpl, wait: async () => {} });
+  assert.deepEqual(requested.map(([url]) => url).sort(), [
+    "https://www.royalroad.com/fiction/syndication/104",
+    "https://www.royalroad.com/fiction/syndication/105"
+  ]);
+
+  requested.length = 0;
+  await checkNewChapters({ novels: royalRoadNovels.slice(0, 1), cache: first, now: now + CHECK_INTERVAL_MS, fetchImpl: async (url, options) => {
+    requested.push([url, options.headers]);
+    return response(304);
+  }, wait: async () => {} });
+  assert.equal(requested[0][1]["if-none-match"], "\"v1\"");
+});
+
+test("a site that refuses is backed off and then retried", async () => {
+  const now = Date.UTC(2026, 0, 1);
+  let calls = 0;
+  const refused = await checkNewChapters({ novels: royalRoadNovels, now, fetchImpl: async () => {
+    calls += 1;
+    return response(429);
+  }, wait: async () => {} });
+  assert.equal(calls, 1, "the first refusal stops the site for this pass");
+
+  calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return response(200, ROYAL_ROAD_FEED);
+  };
+  await checkNewChapters({ novels: royalRoadNovels, cache: refused, now: now + 60_000, fetchImpl, wait: async () => {} });
+  assert.equal(calls, 0);
+  const retried = await checkNewChapters({ novels: royalRoadNovels, cache: refused, now: now + 16 * 60_000, fetchImpl, wait: async () => {} });
+  assert.equal(calls, 4);
+  assert.deepEqual(retried.hosts["royalroad.com"], {});
+});

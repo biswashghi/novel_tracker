@@ -3,6 +3,13 @@
 Novel Tracker works without an account. When used locally, reading data remains
 in the browser's extension storage and is not sent to Novel Tracker servers.
 
+To show new chapters, Novel Tracker requests the public chapter list of novels
+in the library that are on Royal Road, Archive of Our Own or Wattpad, directly
+from those sites, at most every six hours per novel and without cookies. What
+they return stays in that browser's extension storage; it is not sent to Novel
+Tracker servers or synchronized. Turning off **Check for new chapters** on the
+library page stops these requests and deletes what was fetched.
+
 On iPhone and iPad, the Safari extension also shares the most recently tracked
 chapter (novel title, chapter label, chapter URL and when it was read) with the
 Novel Tracker app on the same device, through that device's keychain, so the app

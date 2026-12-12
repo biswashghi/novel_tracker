@@ -8,6 +8,8 @@ function chaptersRead(novel) {
 }
 
 const byRecent = (a, b) => time(b.updatedAt) - time(a.updatedAt);
+// An unknown count still means something new, so it ranks above none.
+const newCount = (novel) => (novel.newChapters ? novel.newChapters.count ?? 1 : 0);
 
 const COMPARATORS = {
   updated: byRecent,
@@ -17,7 +19,8 @@ const COMPARATORS = {
   chapters: (a, b) => chaptersRead(b) - chaptersRead(a) || byRecent(a, b),
   title: (a, b) => a.title.localeCompare(b.title),
   source: (a, b) => a.sourceSite.localeCompare(b.sourceSite) || a.title.localeCompare(b.title),
-  rating: (a, b) => (b.rating || 0) - (a.rating || 0) || byRecent(a, b)
+  rating: (a, b) => (b.rating || 0) - (a.rating || 0) || byRecent(a, b),
+  new: (a, b) => newCount(b) - newCount(a) || byRecent(a, b)
 };
 
 export const SORT_MODES = Object.freeze(Object.keys(COMPARATORS));

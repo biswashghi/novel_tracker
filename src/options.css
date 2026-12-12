@@ -1174,6 +1174,37 @@ a.top-action {
   white-space: nowrap;
 }
 
+.new-chapters-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+
+  padding: 4px 9px 4px 7px;
+
+  border-radius: var(--radius-sm);
+
+  background: var(--info-soft);
+  color: var(--info);
+
+  font-size: 0.76rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.new-chapters-pill:hover {
+  text-decoration: underline;
+}
+
+.new-chapters-pill svg {
+  width: 12px;
+  height: 12px;
+}
+
+.new-chapter-toggle[aria-pressed="false"] svg {
+  opacity: 0.4;
+}
+
 .progress-count {
   color: var(--muted);
 

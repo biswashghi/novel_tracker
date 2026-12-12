@@ -13,7 +13,8 @@ import { computeReadingHeatmap, computeReadingStats } from "./lib/reading-stats.
 import { novelsToCsv } from "./lib/csv.js";
 import { SORT_MODES, sortNovels } from "./lib/library-sort.js";
 
-import { getExtensionApi } from "./lib/extension-api.js";
+import { getExtensionApi, getStorageLocal } from "./lib/extension-api.js";
+import { NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
 import { requireFirefoxSyncDataConsent } from "./lib/firefox-data-consent.js";
 
 import { AUTH_PROVIDERS } from "./lib/config.js";
@@ -54,6 +55,7 @@ const syncNowButton = document.querySelector("#sync-now");
 const deleteAccountButton = document.querySelector("#delete-account");
 
 let novels = [];
+let newChapterChecks = true;
 let animateEntrance = true;
 
 /* =========================================================
@@ -527,6 +529,7 @@ function createCard(novel) {
   chapterPill.append(icon("bookmark"), element("span", "chapter-pill-text", novel.lastReadChapterLabel || "Saved page"));
   const chaptersRead = historyEntries.length;
   progress.append(chapterPill);
+  if (novel.newChapters) progress.append(createNewChaptersPill(novel.newChapters));
   if (chaptersRead > 1) progress.append(element("span", "progress-count", `${chaptersRead} chapters read`));
   content.append(progress);
 
@@ -769,10 +772,27 @@ function render() {
   animateEntrance = false;
 }
 
+function createNewChaptersPill({ count, latest }) {
+  const pill = element("a", "new-chapters-pill");
+  pill.href = latest.url;
+  pill.target = "_blank";
+  pill.rel = "noopener noreferrer";
+  pill.title = `Latest: ${latest.label || latest.url}`;
+  pill.append(icon("spark"), document.createTextNode(count == null ? "New chapter" : `${count} new`));
+  return pill;
+}
+
+async function readNewChapters() {
+  const stored = (await getStorageLocal()?.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY])) || {};
+  newChapterChecks = stored[NEW_CHAPTER_SETTINGS_KEY]?.enabled !== false;
+  renderNewChapterToggle();
+  return newChapterChecks ? stored[NEW_CHAPTERS_KEY]?.novels || {} : {};
+}
+
 async function refresh() {
-  const view = await getLibraryView();
+  const [view, checked] = await Promise.all([getLibraryView(), readNewChapters()]);
   const deleted = view.deleted;
-  novels = view.novels;
+  novels = view.novels.map((novel) => ({ ...novel, newChapters: newChapters(novel, checked[novel.id]) }));
   populateTagFilter(novels);
   renderStats(novels);
   renderActivity(novels);
@@ -1086,6 +1106,24 @@ const THEME_KEY = "novel-tracker:theme";
 const THEME_CHOICES = ["system", "light", "dark"];
 const THEME_LABELS = { system: "match system", light: "light", dark: "dark" };
 const themeToggle = document.querySelector("#theme-toggle");
+const newChapterToggle = document.querySelector("#new-chapter-toggle");
+
+function renderNewChapterToggle() {
+  const label = `Check for new chapters: ${newChapterChecks ? "on" : "off"}`;
+  newChapterToggle.setAttribute("aria-pressed", String(newChapterChecks));
+  newChapterToggle.setAttribute("aria-label", label);
+  newChapterToggle.title = label;
+}
+
+newChapterToggle.addEventListener("click", async () => {
+  newChapterChecks = !newChapterChecks;
+  renderNewChapterToggle();
+  const storage = getStorageLocal();
+  await storage?.set({ [NEW_CHAPTER_SETTINGS_KEY]: { enabled: newChapterChecks } });
+  // Off means nothing fetched from the sites is kept either.
+  if (newChapterChecks) sendMessage("novel-tracker:check-new-chapters").catch(() => {});
+  else await storage?.remove(NEW_CHAPTERS_KEY);
+});
 let themeFadeTimer = null;
 
 function readThemeChoice() {
@@ -1170,7 +1208,7 @@ function catchUpAfterEditing() {
 getExtensionApi()?.storage?.onChanged?.addListener((changes, areaName) => {
   if (areaName !== "local") return;
   const keys = Object.keys(changes);
-  if (keys.some((key) => LIBRARY_KEYS.has(key))) scheduleRefresh();
+  if (keys.some((key) => LIBRARY_KEYS.has(key) || key === NEW_CHAPTERS_KEY || key === NEW_CHAPTER_SETTINGS_KEY)) scheduleRefresh();
   if (keys.some((key) => ACCOUNT_KEYS.has(key))) refreshAccount();
 });
 
@@ -1185,3 +1223,4 @@ document.addEventListener("visibilitychange", () => {
 ========================================================= */
 
 Promise.all([refresh(), refreshAccount()]);
+sendMessage("novel-tracker:check-new-chapters").catch(() => {});

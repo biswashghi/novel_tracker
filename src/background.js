@@ -1,6 +1,7 @@
 import {
   autoUpdateNovelProgress,
   deleteNovel,
+  getNovels,
   hasLocalLibraryData,
   importNovelsJson,
   restoreNovel,
@@ -17,8 +18,9 @@ import {
   signIn,
   signOut
 } from "./lib/auth.js";
-import { createSerialQueue, deleteAccount, getSyncStatus, syncNow } from "./lib/sync-service.js";
+import { createQueuedTask, createSerialQueue, deleteAccount, getSyncStatus, syncNow } from "./lib/sync-service.js";
 import { reportLastTracked } from "./lib/last-tracked.js";
+import { checkNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY } from "./lib/new-chapters.js";
 
 const extensionApi = getExtensionApi();
 
@@ -109,6 +111,9 @@ async function handleMessage(message) {
     case "novel-tracker:sync-now":
       await syncNow();
       return accountSnapshot();
+    case "novel-tracker:check-new-chapters":
+      checkForNewChapters().catch((error) => console.warn("Novel Tracker could not check for new chapters", error));
+      return { accepted: true };
     case "novel-tracker:sync-pending":
       syncNow().catch((error) => console.warn("Novel Tracker background sync deferred", error));
       return { accepted: true };
@@ -128,13 +133,37 @@ extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   return true;
 });
 
+/* =========================================================
+   NEW CHAPTERS
+========================================================= */
+
+const NEW_CHAPTERS_ALARM = "novel-tracker:new-chapters";
+
+// One pass at a time; the library page also asks for one when it opens,
+// which is the only reliable trigger on Safari for iOS.
+const checkForNewChapters = createQueuedTask(async () => {
+  const storage = extensionApi.storage.local;
+  const stored = await storage.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY]);
+  if (stored[NEW_CHAPTER_SETTINGS_KEY]?.enabled === false) return;
+  const next = await checkNewChapters({
+    novels: await getNovels(),
+    cache: stored[NEW_CHAPTERS_KEY],
+    fetchImpl: globalThis.fetch.bind(globalThis)
+  });
+  // Turned off while the pass was running: drop what it fetched.
+  if ((await storage.get(NEW_CHAPTER_SETTINGS_KEY))[NEW_CHAPTER_SETTINGS_KEY]?.enabled === false) return;
+  await storage.set({ [NEW_CHAPTERS_KEY]: next });
+});
+
 extensionApi.runtime.onStartup?.addListener(() => syncNow().catch(() => {}));
 extensionApi.runtime.onInstalled?.addListener(() => {
   extensionApi.alarms?.create("novel-tracker:sync", { periodInMinutes: 15 });
+  extensionApi.alarms?.create(NEW_CHAPTERS_ALARM, { periodInMinutes: 30 });
   syncNow().catch(() => {});
 });
 extensionApi.alarms?.onAlarm.addListener((alarm) => {
   if (alarm.name === "novel-tracker:sync") syncNow().catch(() => {});
+  if (alarm.name === NEW_CHAPTERS_ALARM) checkForNewChapters().catch(() => {});
 });
 
 /* =========================================================

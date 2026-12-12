@@ -128,6 +128,21 @@ compaction on the server.
 
 #### B1. New-chapter detection (backlog item 1, needs A2)
 
+**First cut: done** for Royal Road (per-fiction RSS), AO3 (`/works/<id>/navigate`)
+and Wattpad (`/api/v3/stories/<id>?fields=parts(...)`): all three serve every
+chapter's id, so "N new" is exact when the bookmark is in the list, falling
+back to A2's ordinals and then to dates (Royal Road's feed holds ten posts).
+None needs a DOM, so no offscreen document yet, and no new permission: every
+supported site already has a host permission. A pass every 30 minutes checks
+at most 12 novels, 4 per site, each at most every 6 hours, with
+`If-None-Match`/`If-Modified-Since`, a doubling backoff on 403/429/5xx, and no
+cookies. The library page asks for a pass when it opens (Safari on iOS). An
+on/off toggle sits in the top bar; off also deletes what was fetched. Still to
+do: the other sites (HTML, so an offscreen document on Chrome), the toolbar
+badge, opt-in notifications, and B3's remote kill switch.
+
+The original sketch:
+
 - Each parser gets an optional `latest(homeUrl) → { ordinal, url, label,
   publishedAt }` that prefers a feed or JSON endpoint over HTML. Royal Road
   publishes a per-fiction RSS feed. Check what the other sites offer before
