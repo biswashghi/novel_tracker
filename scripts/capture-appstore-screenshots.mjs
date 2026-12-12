@@ -44,7 +44,8 @@ const rootDir = path.resolve(
   "..",
 );
 const distDir = path.join(rootDir, "dist");
-const outDir = path.join(rootDir, "store-assets", "app-store");
+const outDir = process.env.NOVEL_TRACKER_CAPTURE_DIR || path.join(rootDir, "store-assets", "app-store");
+const sampleTime = Date.UTC(2026, 10, 18, 16);
 const PORT = Number(process.env.NOVEL_TRACKER_CAPTURE_PORT || 8899);
 const ORIGIN = `http://localhost:${PORT}`;
 const BUNDLE_ID = "app.noveltracker.extension";
@@ -149,7 +150,7 @@ function readingDays(seed, { spanDays, density, recentDays = 0, perDay = 2 }) {
 }
 
 function demoLibrary() {
-  const now = Date.now();
+  const now = sampleTime;
   const at = (d) => new Date(now - d * day).toISOString();
   const novel = ({
     id,
@@ -380,6 +381,8 @@ function captureHarness(optionsHtml) {
         for (let tries = 0; tries < 50 && !document.querySelector("#library .card"); tries += 1) {
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
+        await document.fonts.ready;
+        await Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})));
         const card = (id) => document.querySelector(\`#library .card[data-id="\${id}"]\`);
         // The top bar and filter bar stick, so land the target just below both.
         const reveal = (element) => {
@@ -643,9 +646,15 @@ async function startServer(extra, state) {
       return response.end(state.current);
     }
     if (extra[name]) {
-      response.writeHead(200, {
-        "content-type": MIME[path.extname(name)] || MIME[".html"],
-      });
+      response.setHeader("content-type", MIME[path.extname(name)] || MIME[".html"]);
+      if (name.endsWith(".html")) {
+        response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:");
+        const clock = `<script>const RealDate = Date; window.Date = class extends RealDate {
+          constructor(...args) { super(...(args.length ? args : [${sampleTime}])); }
+          static now() { return ${sampleTime}; }
+        };</script>`;
+        return response.end(extra[name].replace(/<!doctype html>/i, match => match + clock));
+      }
       return response.end(extra[name]);
     }
     const file = path.join(distDir, name);
@@ -708,7 +717,7 @@ async function ensureDevice(device) {
     device.name,
     "override",
     "--time",
-    "9:41",
+    "2026-11-18T09:41:00-0500",
     "--dataNetwork",
     "wifi",
     "--wifiMode",
@@ -804,12 +813,6 @@ async function captureSimulator(device, shots, appPath, state) {
   let tabOpen = false;
 
   for (const shot of shots) {
-    if (shot.app && !appPath) {
-      console.warn(
-        `Skipping the app screenshot for ${device.name}: set NOVEL_TRACKER_APP_PATH to a simulator build of Novel Tracker.app.`,
-      );
-      continue;
-    }
     index += 1;
     const target = shotFile(device, index, shot);
     const raw = path.join(rootDir, "build", device.name + "-shot.png");
@@ -889,6 +892,9 @@ async function captureBrowser(device, shots, state) {
       const target = shotFile(device, index, shot);
       console.log(`Capturing ${device.key}: ${shot.name}...`);
       const context = await browser.newContext({
+        reducedMotion: "reduce",
+        locale: "en-US",
+        timezoneId: "UTC",
         viewport: device.viewport,
         deviceScaleFactor: device.side ? 3 : 2,
         isMobile: Boolean(device.side),
@@ -911,6 +917,7 @@ async function captureBrowser(device, shots, state) {
       // The follow script polls, so the network never idles; wait for covers
       // (lazy ones in a closed list never load, so they are skipped).
       for (const frame of page.frames()) {
+        await frame.evaluate(() => document.fonts.ready.then(() => true));
         await frame.waitForFunction(() =>
           [...document.images].every(
             (image) => image.complete || image.loading === "lazy",
@@ -964,7 +971,7 @@ async function captureBrowser(device, shots, state) {
             `${device.folder} ${shot.name} overflows by ${overflow}px`,
           );
       }
-      const png = await page.screenshot({ type: "png" });
+      const png = await page.screenshot({ type: "png", animations: "disabled", caret: "hide" });
       await context.close();
       const image = sharp(png);
       const meta = await image.metadata();
@@ -1001,11 +1008,11 @@ async function main() {
     throw new Error(`NOVEL_TRACKER_APP_PATH does not exist: ${appPath}`);
 
   if (
-    devicesToCapture.some((device) => device.side && !device.browser) &&
+    devicesToCapture.some((device) => !device.browser) &&
     !appPath
   ) {
     throw Error(
-      "Set NOVEL_TRACKER_APP_PATH to the simulator app for native Duo captures.",
+      "Set NOVEL_TRACKER_APP_PATH to the simulator app for native captures.",
     );
   }
   const novels = demoLibrary();

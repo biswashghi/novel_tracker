@@ -2,11 +2,11 @@
 // Invoked from the protected publish-safari job in
 // .github/workflows/release.yml. See safari-app/fastlane/Fastfile for the
 // platform-specific archive and upload lanes.
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SCREENSHOT_SETS, loadReleasePlan, packageVersion, shouldUploadScreenshots } from './release-plan.mjs';
+import { SCREENSHOT_SETS, loadReleasePlan, packageVersion } from './release-plan.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -80,12 +80,15 @@ console.log(plan.apple === 'testflight'
   ? `Safari ${plan.version}: TestFlight only (release.json).`
   : `Safari ${plan.version}: submitting for App Review, released on approval.`);
 
+const candidate = path.resolve(path.dirname(zipPath), '..');
+const release = JSON.parse(readFileSync(path.join(candidate, 'release-manifest.json'), 'utf8'));
+if (release.version !== plan.version) throw Error('Unexpected Apple listing version');
 let exitCode = 0;
 for (const platform of requestedPlatforms) {
   // TestFlight builds don't touch the listing, so screenshots only go with
   // an App Store submission.
-  const screenshots = plan.apple === 'app-store' && shouldUploadScreenshots(plan, platform)
-    ? SCREENSHOT_SETS[platform].map((directory) => path.join(root, directory)).join(':')
+  const screenshots = plan.apple === 'app-store' && release.replace[platform]
+    ? SCREENSHOT_SETS[platform].map((directory) => path.join(candidate, 'listing', path.basename(directory))).join(':')
     : '';
   console.log(screenshots
     ? `${platform}: replacing App Store screenshots from ${SCREENSHOT_SETS[platform].join(', ')}.`
@@ -104,7 +107,7 @@ for (const platform of requestedPlatforms) {
   });
 
   if (result.error) throw result.error;
-  if ((result.status ?? 0) !== 0) exitCode = result.status;
+  if (result.status !== 0) exitCode = result.status ?? 1;
 }
 
 process.exit(exitCode);

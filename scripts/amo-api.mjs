@@ -71,15 +71,25 @@ export function createAmoClient({ key, secret, addonId, fetchImpl = fetch, wait 
      * part way leaves the listing with screenshots rather than without.
      */
     async replacePreviews(images) {
+      if (!images.length || images.some(image => !image.data?.length)) throw Error("Missing preview data");
+      const uploaded = [];
       const existing = (await request("GET", "/")).previews || [];
       for (const [position, image] of images.entries()) {
         const form = new FormData();
         form.append("image", new Blob([image.data], { type: "image/jpeg" }), image.name);
         form.append("position", String(position));
-        await request("POST", "/previews/", form);
+        const preview = await request("POST", "/previews/", form);
+        if (!preview?.id || uploaded.includes(preview.id)) throw Error("Invalid AMO preview receipt");
+        uploaded.push(preview.id);
       }
       for (const preview of existing) await request("DELETE", `/previews/${preview.id}/`);
-      return { added: images.length, removed: existing.length };
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const listing = await request("GET", "/");
+        if (JSON.stringify(listing.previews?.map(p => p.id)) === JSON.stringify(uploaded))
+          return { added: images.length, removed: existing.length };
+        if (attempt < 5) await wait(2 ** attempt);
+      }
+      throw Error("AMO preview order did not match the approved listing");
     }
   };
 }

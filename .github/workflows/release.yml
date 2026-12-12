@@ -109,9 +109,16 @@ jobs:
           path: release/*.zip
           if-no-files-found: error
 
+  listing:
+    needs: version
+    if: needs.version.outputs.unreleased == 'true'
+    uses: ./.github/workflows/listing.yml
+
   candidate:
+    outputs:
+      digest: ${{ steps.bind.outputs.digest }}
     name: Bind packages to this commit
-    needs: [build-browser, build-safari]
+    needs: [build-browser, build-safari, listing]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -132,8 +139,27 @@ jobs:
         with:
           name: safari-package
           path: candidate/safari
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: listing-assets
+          path: candidate/listing
+      - run: npm ci
+      - name: Read the last completed release baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous="$(git tag --merged HEAD --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
+          if [[ -n "$previous" ]]; then
+            gh release view "$previous" --json assets > previous.json
+            if jq -e '.assets[] | select(.name == "release-manifest.json")' previous.json >/dev/null; then
+              gh release download "$previous" -p release-manifest.json
+              echo "LISTING_BASELINE=$PWD/release-manifest.json" >> "$GITHUB_ENV"
+            fi
+          fi
       - run: node scripts/release-manifest.mjs create candidate/release-manifest.json candidate/chrome/*.zip candidate/firefox/*.zip candidate/safari/*.zip
       - run: node scripts/release-manifest.mjs verify candidate/release-manifest.json
+      - id: bind
+        run: echo "digest=$(shasum -a 256 candidate/release-manifest.json | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: release-candidate
@@ -151,7 +177,7 @@ jobs:
 
   publish-chrome:
     name: Publish to Chrome Web Store
-    needs: approve
+    needs: [approve, candidate]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -166,7 +192,12 @@ jobs:
         with:
           name: release-candidate
           path: release-candidate
-      - run: node scripts/release-manifest.mjs verify release-candidate/release-manifest.json
+      - name: Verify approved packages and listings
+        env:
+          EXPECTED: ${{ needs.candidate.outputs.digest }}
+        run: |
+          echo "$EXPECTED  release-candidate/release-manifest.json" | shasum -a 256 -c -
+          node scripts/release-manifest.mjs verify release-candidate/release-manifest.json
       - env:
           CHROME_WEB_STORE_EXTENSION_ID: ${{ secrets.CHROME_WEB_STORE_EXTENSION_ID }}
           CHROME_WEB_STORE_CLIENT_ID: ${{ secrets.CHROME_WEB_STORE_CLIENT_ID }}
@@ -176,16 +207,18 @@ jobs:
       # The Chrome listing is the one manual store step: the API can't edit
       # it. Put the text in the run summary and the screenshots in an artifact.
       - name: Prepare the Chrome listing update
-        run: node scripts/chrome-listing.mjs chrome-listing
+        run: |
+          echo "Chrome package accepted. Review Chrome.txt and complete the dashboard manually." >> "$GITHUB_STEP_SUMMARY"
+          cat release-candidate/listing/Chrome.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: chrome-listing
-          path: chrome-listing
-          if-no-files-found: ignore
+          path: release-candidate/listing/chrome-*.zip
+          if-no-files-found: error
 
   publish-firefox:
     name: Publish to Firefox AMO
-    needs: approve
+    needs: [approve, candidate]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -200,7 +233,12 @@ jobs:
         with:
           name: release-candidate
           path: release-candidate
-      - run: node scripts/release-manifest.mjs verify release-candidate/release-manifest.json
+      - name: Verify approved packages and listings
+        env:
+          EXPECTED: ${{ needs.candidate.outputs.digest }}
+        run: |
+          echo "$EXPECTED  release-candidate/release-manifest.json" | shasum -a 256 -c -
+          node scripts/release-manifest.mjs verify release-candidate/release-manifest.json
       - env:
           AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
           AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
@@ -208,7 +246,7 @@ jobs:
 
   publish-safari:
     name: Publish to App Store Connect
-    needs: approve
+    needs: [approve, candidate]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -221,6 +259,7 @@ jobs:
         with:
           ruby-version: "3.3"
           bundler-cache: true
+      - run: npm ci
       - name: Import Apple distribution certificates
         env:
           APPSTORE_CERTIFICATES_FILE_BASE64: ${{ secrets.APPSTORE_CERTIFICATES_FILE_BASE64 }}
@@ -243,7 +282,12 @@ jobs:
         with:
           name: release-candidate
           path: release-candidate
-      - run: node scripts/release-manifest.mjs verify release-candidate/release-manifest.json
+      - name: Verify approved packages and listings
+        env:
+          EXPECTED: ${{ needs.candidate.outputs.digest }}
+        run: |
+          echo "$EXPECTED  release-candidate/release-manifest.json" | shasum -a 256 -c -
+          node scripts/release-manifest.mjs verify release-candidate/release-manifest.json
       - name: Unpack the verified Xcode project
         run: |
           set -euo pipefail
@@ -279,7 +323,8 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
+          zip -qr listing-backup.zip release-candidate/listing
           git tag "v${VERSION}" "$GITHUB_SHA"
           git push origin "v${VERSION}"
           gh release create "v${VERSION}" --title "Novel Tracker ${VERSION}" --generate-notes \
-            release-candidate/release-manifest.json release-candidate/*/*.zip
+            release-candidate/release-manifest.json release-candidate/*/*.zip listing-backup.zip

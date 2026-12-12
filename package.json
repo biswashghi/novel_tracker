@@ -20,6 +20,8 @@
     "package:safari": "bash scripts/package-safari.sh",
     "package:firefox": "node scripts/package-firefox.mjs",
     "icons": "node scripts/generate-icons.mjs",
+    "assets:all": "bash scripts/capture-listings.sh",
+    "store:bundle": "npm run store:assets && node scripts/listing-assets.mjs",
     "store:assets": "node scripts/generate-store-assets.mjs",
     "package:webstore": "node scripts/package-webstore.mjs",
     "test": "node --test",

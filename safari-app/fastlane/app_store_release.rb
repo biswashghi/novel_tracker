@@ -1,3 +1,4 @@
+require "json"
 require "fileutils"
 require "tmpdir"
 
@@ -18,13 +19,7 @@ module AppStoreRelease
   ].freeze
 
   # Deliver groups both displays as APP_IPHONE_DUO, with ten slots total.
-  DUO_ORDER = %w[
-    duo-outer/01-library.jpg duo-inner/01-library.jpg
-    duo-inner/03-history.jpg duo-outer/04-search.jpg
-    duo-outer/05-activity.jpg duo-inner/06-edit.jpg
-    duo-outer/02-settings.jpg duo-inner/04-search.jpg
-    duo-outer/07-dark.jpg duo-inner/07-dark.jpg
-  ].freeze
+  DUO_ORDER = JSON.parse(File.read(File.expand_path("../../scripts/duo-order.json", __dir__))).freeze
 
   module_function
 

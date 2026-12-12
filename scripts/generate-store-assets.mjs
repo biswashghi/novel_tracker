@@ -8,7 +8,7 @@ import sharp from "sharp";
 import { svg, mark, iconPng, iconSvg } from "./brand.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const dir = fileURLToPath(new URL("../build/brand/", import.meta.url));
+const dir = resolve(process.env.NOVEL_TRACKER_ARTWORK_DIR || resolve(root, "build/brand")) + "/";
 await mkdir(dir, { recursive: true });
 const outputs = [];
 async function save(name, w, h, source, data, opaque = false) {
@@ -42,6 +42,7 @@ async function render(name, w, h, body) {
   const source = svg(w, h, body);
   const data = await sharp(Buffer.from(source), { density: 144 })
     .resize(w, h)
+    .removeAlpha()
     .png()
     .toBuffer();
   await save(name, w, h, source, data, true);
@@ -72,18 +73,19 @@ await render("marquee-promo-tile-1400x560", 1400, 560, promo(false));
 await writeFile(dir + "manifest.json", JSON.stringify(outputs, null, 2) + "\n");
 
 // Inspect the current captures without ever writing into the checkout.
+const captures = process.env.NOVEL_TRACKER_CAPTURE_DIR || resolve(root, "store-assets/app-store");
 const sets = { ios: [1284, 2778], ipad: [2064, 2752], macos: [2880, 1800] };
 // Keep both native display sets together. A browser preview must never be
 // selected for upload or mixed into a native screenshot set.
 const duo = duoProfiles();
 if (
   duo.some(({ folder }) =>
-    existsSync(resolve(root, "store-assets/app-store", folder)),
+    existsSync(resolve(captures, folder)),
   )
 ) {
   for (const { folder, size } of duo) {
     sets[folder] = size.split("x").map(Number);
-    if (!existsSync(resolve(root, "store-assets/app-store", folder)))
+    if (!existsSync(resolve(captures, folder)))
       throw Error("Missing native captures for " + folder);
   }
 }
@@ -92,7 +94,7 @@ const issues = [];
 const inputs = [];
 let top = 0;
 for (const [platform, [width, height]] of Object.entries(sets)) {
-  const folder = resolve(root, "store-assets/app-store", platform);
+  const folder = resolve(captures, platform);
   const names = (await readdir(folder))
     .filter((n) => /\.(png|jpe?g)$/i.test(n))
     .sort();

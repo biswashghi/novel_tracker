@@ -1,0 +1,3 @@
+# GitHub's hosted Xcode 27 label predates the pinned linter's next update.
+self-hosted-runner:
+  labels: [xcode-27]
