@@ -109,7 +109,7 @@ newer client survives a round trip through older replicas:
   (`pickKnownFields`). Preservation is for data a newer client already synced,
   not for arbitrary keys in a file.
 
-Clients up to 1.1.1 drop unknown fields when they apply pulled mutations, but
+Clients up to 1.2.0 drop unknown fields when they apply pulled mutations, but
 they never erase them elsewhere: their patches carry only known fields, and
 LWW leaves registers a mutation does not mention untouched. They also keep any
 unknown field that arrives in an adopted canonical `state` (and include it in

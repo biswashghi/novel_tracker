@@ -38,6 +38,9 @@ jobs:
       - name: Run source and unit checks
         run: npm run verify:quick
 
+      - name: Check the release plan when the version changes
+        run: node scripts/release-plan.mjs check --base-ref="origin/${{ github.base_ref }}"
+
       - name: Prevent API contract removal or unsafe retirement
         run: npm run api:compatibility -- --base-ref="origin/${{ github.base_ref }}"
 
@@ -253,7 +256,9 @@ jobs:
         run: npm ci
 
       - name: Test Apple installer certificate matching
-        run: bundle exec ruby tests/apple-installer-certificate.test.rb
+        run: |
+          bundle exec ruby tests/apple-installer-certificate.test.rb
+          bundle exec ruby tests/app-store-release.test.rb
 
       - name: Package and compile Safari apps
         env:
