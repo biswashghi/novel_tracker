@@ -193,6 +193,32 @@ The original sketch:
 
 #### B3. Declarative, signed parser rules (fixes C5)
 
+**Engine and first sites: done.** `NovelTrackerParserCore.registerRuleSet`
+interprets a rule set: hostnames, a path rule (an `anchor` segment or a
+`start` prefix, a `min` length, named `captures` counted from the anchor or,
+when negative, from the end), and per field an ordered list of sources —
+`text` (selectors), `slug`, `path` (a template over captures), `og`, `src`,
+`link`, `titlePart` and `stripSiteSuffix` — the first non-empty wins, with
+`useful` dropping placeholder text. Rules are data: no regex or code comes
+from a rule, an unknown source kind or a bad selector reads nothing instead of
+throwing, and a template naming a missing capture gives nothing rather than
+the site root. Royal Road, NovelBin, Creative Novels and Light Novels
+Translations are rule sets now, with the same output on every parser test.
+
+**Remote delivery waits on two decisions:** who holds the Ed25519 signing key
+(a deployment secret, generated outside this repo), and the store-policy
+review (Chrome Web Store, AMO and App Store each allow data-only remote
+configuration under conditions that go in the listing notes). Once those are
+settled, the server serves signed JSON, the client verifies it against the
+compiled-in public key, and the bundled rule sets stay the offline floor.
+
+Found while checking: Light Novels Translations now puts the novel's title in
+the chapter heading ("Ambition of Oda Nobuna — Volume 5 Chapter 6 Part 3"),
+so its nightly layout check fails on `main` too. A rule-set fix once remote
+rules exist; a parser fix until then.
+
+The original sketch:
+
 - Turn the simple parsers (most of them: selectors plus URL-segment rules)
   into JSON rule sets interpreted by a fixed engine in `parser-core.js`. Keep
   code parsers for the hard cases (Webnovel, AO3, Patreon).
