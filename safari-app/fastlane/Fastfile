@@ -135,24 +135,6 @@ def release_notes
   path.empty? ? "" : File.read(path).strip
 end
 
-# Stages the screenshot directories into the single <language>/ folder
-# deliver expects, prefixing each file with its directory so the iPhone and
-# iPad sets (which share file names) don't collide. deliver tells devices
-# apart by pixel size and orders each set by file name.
-def staged_screenshots(language)
-  sources = ENV["NOVEL_TRACKER_SCREENSHOTS"].to_s.split(":").reject(&:empty?)
-  return nil if sources.empty?
-
-  staging = File.join(Dir.mktmpdir("novel-tracker-screenshots"), language)
-  FileUtils.mkdir_p(staging)
-  sources.each do |source|
-    Dir.glob(File.join(source, "*.{jpg,jpeg,png}")).sort.each do |file|
-      FileUtils.cp(file, File.join(staging, "#{File.basename(source)}-#{File.basename(file)}"))
-    end
-  end
-  File.dirname(staging)
-end
-
 def publish_build(platform:, binary:)
   if ENV["NOVEL_TRACKER_APPLE_DISTRIBUTION"] == "testflight"
     UI.important("TestFlight only for this version (release.json); not submitting for App Review.")
@@ -174,7 +156,7 @@ def publish_build(platform:, binary:)
   # add a language the listing doesn't have.
   app = Spaceship::ConnectAPI::App.find(APP_BUNDLE_ID)
   UI.user_error!("No App Store Connect app for #{APP_BUNDLE_ID}") unless app
-  screenshots_path = staged_screenshots(app.primary_locale)
+  screenshots_path = AppStoreRelease.stage_screenshots(app.primary_locale, ENV["NOVEL_TRACKER_SCREENSHOTS"].to_s.split(":").reject(&:empty?))
   languages = AppStoreRelease.listing_languages(app, api_platform(platform))
   UI.message("Setting \"What's New\" for #{languages.join(', ')}")
 

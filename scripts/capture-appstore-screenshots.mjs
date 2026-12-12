@@ -82,7 +82,9 @@ const DEVICES = [
 ];
 // Opt in so a standard capture still works on older Xcode installations.
 const previewDuo = deviceKey === "duo-preview";
+const previewDesktop = deviceKey === "desktop-preview";
 function selectDevices(key) {
+  if (key === "desktop-preview") return DEVICES.filter((device) => device.key === "mac");
   if (key === "duo-preview") return duoProfiles(true);
   if (key === "duo") return duoProfiles();
   const all = [...DEVICES, ...duoProfiles()];
@@ -92,7 +94,7 @@ function selectDevices(key) {
 const devicesToCapture = selectDevices(deviceKey);
 if (!devicesToCapture.length) {
   throw new Error(
-    "Unknown device. Choose iphone, ipad, mac, duo, duo-outer, duo-inner or duo-preview.",
+    "Unknown device. Choose iphone, ipad, mac, duo, duo-outer, duo-inner, desktop-preview or duo-preview.",
   );
 }
 
@@ -727,7 +729,7 @@ async function ensureDevice(device) {
 
 function shotFile(device, index, shot) {
   return path.join(
-    previewDuo ? path.join(rootDir, "build", "duo-preview") : outDir,
+    previewDuo || previewDesktop ? path.join(rootDir, "build", deviceKey) : outDir,
     device.folder,
     `${String(index).padStart(2, "0")}-${shot.name}.jpg`,
   );
@@ -971,11 +973,14 @@ async function captureBrowser(device, shots, state) {
           `${device.key} produced ${meta.width}x${meta.height}, expected ${device.size}.`,
         );
       }
-      await image
-        .jpeg({ quality: 92, chromaSubsampling: "4:4:4" })
-        .toFile(target);
+      const jpeg = image.jpeg({ quality: 92, chromaSubsampling: "4:4:4" });
+      if (previewDesktop) {
+        await sharp(await jpeg.toBuffer()).resize(1280, 800).jpeg({ quality: 88 }).toFile(target);
+      } else {
+        await jpeg.toFile(target);
+      }
       console.log(
-        `${path.relative(rootDir, target)}  ${device.size}  (${shot.name})`,
+        `${path.relative(rootDir, target)}  ${previewDesktop ? "1280x800" : device.size}  (${shot.name})`,
       );
     }
   } finally {

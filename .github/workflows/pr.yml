@@ -120,6 +120,17 @@ jobs:
       - name: Check both iPhone Duo layouts and rotations
         run: npm run build && npm run store:duo:preview
 
+      - name: Capture Chrome and Firefox listing previews
+        run: npm run store:desktop:preview
+
+      - name: Upload shared desktop listing previews
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: desktop-listing-preview-pr${{ github.event.pull_request.number }}
+          path: build/desktop-preview/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload Duo browser previews for layout review
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:

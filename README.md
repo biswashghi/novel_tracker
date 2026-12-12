@@ -129,7 +129,10 @@ Run `npm run store:duo:preview` after building for four iPhone Duo viewport
 checks. Use `npm run store:duo` for native outer and inner captures with a
 simulator app build. See the capture guide for setup and pose automation.
 The browser previews are never staged for upload. The branding artifact
-includes both native Duo sets for manual listing review.
+includes both native Duo sets. Fastlane stages five shots per display when
+the iOS listing is updated. PR CI also runs `npm run store:desktop:preview`
+after building to capture eight shared Chrome and Firefox previews in
+`build/desktop-preview/macos/`. Release jobs use the reviewed Mac captures.
 
 ## Development and Local Testing
 

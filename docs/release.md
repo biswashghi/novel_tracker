@@ -86,9 +86,11 @@ version. There is no separate beta channel: a bump made only to get an iOS
 build to TestFlight (`"apple": "testflight"`) still submits Chrome and
 Firefox builds.
 
-Screenshots come from `store-assets/app-store/{ios,ipad,macos}/` (see the
+Screenshots come from `store-assets/app-store/{ios,ipad,duo-outer,duo-inner,macos}/` (see the
 `app-store-screenshots` project skill); Firefox and Chrome use the Mac set
-at 1280×800. A listing's screenshots are replaced only when its set changed
+at 1280×800. Fastlane uses one display type for both Duo screens. The
+iOS release stages five images from each in `AppStoreRelease::DUO_ORDER`.
+PR previews are review artifacts only. A listing's screenshots are replaced only when its set changed
 since the previous `v*` tag, since App Store Connect and AMO keep them
 from one version to the next.
 

@@ -93,7 +93,8 @@ tool is never bundled. A black frame or a wrong size fails the capture.
 
 Run `npm run store:assets` to review both native sets. Use the dedicated
 duo-outer and duo-inner folders in the branding artifact for App Store Connect.
-The locked Fastlane display map lacks these two sizes, so the automatic
-iPhone/iPad upload remains separate. Review the
+Fastlane groups both displays in one ten-image set. App Store releases
+stage five captures from each display in the order defined by
+`AppStoreRelease::DUO_ORDER`. Keep all sixteen captures for review. Check the
 [Apple screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications)
 before submission.
