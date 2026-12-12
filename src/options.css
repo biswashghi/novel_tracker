@@ -1181,6 +1181,45 @@ a.top-action {
   font-variant-numeric: tabular-nums;
 }
 
+.also-on {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+
+  color: var(--muted);
+
+  font-size: 0.78rem;
+}
+
+.also-on-label {
+  font-weight: 650;
+}
+
+.also-on-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.also-on-item a {
+  color: var(--ink-soft);
+}
+
+.also-on-unlink {
+  padding: 0;
+
+  border: 0;
+
+  background: none;
+  color: var(--muted);
+
+  font: inherit;
+  text-decoration: underline;
+
+  cursor: pointer;
+}
+
 .tag-chips {
   display: flex;
   flex-wrap: wrap;

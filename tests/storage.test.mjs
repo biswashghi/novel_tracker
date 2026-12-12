@@ -32,6 +32,7 @@ const {
   getNovels,
   getSyncState,
   importNovelsJson,
+  linkNovel,
   normalizeRating,
   normalizeTags,
   normalizeUrl,
@@ -1372,4 +1373,17 @@ test("a read recorded while sync is on the network survives sync's save", async 
   assert.deepEqual(novels.map((item) => [item.id, item.lastReadChapterLabel]), [[canonicalId, "Chapter 2"]]);
   assert.ok(merged.pendingMutations.length > 0, "the read is still queued to push");
   assert.ok(merged.pendingMutations.every((item) => item.novelId === canonicalId));
+});
+
+test("linking shows a novel under another and unlinking brings it back, never in a loop", async () => {
+  globalThis.localStorage.clear();
+  const novelbin = await upsertNovel({ title: "Shadow Slave", sourceSite: "novelbin.com", novelHomeUrl: "https://novelbin.com/b/shadow-slave", lastReadChapterUrl: "https://novelbin.com/b/shadow-slave/chapter-120", lastReadChapterLabel: "Chapter 120" });
+  const webnovel = await upsertNovel({ title: "Shadow Slave", sourceSite: "webnovel.com", novelHomeUrl: "https://www.webnovel.com/book/22196546206090805", lastReadChapterUrl: "https://www.webnovel.com/book/22196546206090805/60000000000000001", lastReadChapterLabel: "Chapter 118" });
+
+  assert.equal((await linkNovel(webnovel.id, novelbin.id)).updated, true);
+  assert.equal((await linkNovel(novelbin.id, webnovel.id)).updated, false, "would loop");
+  assert.equal((await getNovels()).find((novel) => novel.id === webnovel.id).aliasOf, novelbin.id);
+
+  await linkNovel(webnovel.id, "");
+  assert.equal((await getNovels()).find((novel) => novel.id === webnovel.id).aliasOf, "");
 });
