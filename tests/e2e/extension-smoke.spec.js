@@ -56,9 +56,7 @@ test('popup loads a chapter and saves the novel bookmark', async () => {
   const page = await browser.newPage();
 
   await page.addInitScript(() => {
-    const storage = {
-      'novel-tracker:novels': []
-    };
+    const storage = {};
 
     globalThis.chrome = {
       tabs: {
@@ -88,6 +86,9 @@ test('popup loads a chapter and saves the novel bookmark', async () => {
           },
           async set(values) {
             Object.assign(storage, values);
+          },
+          async remove(keys) {
+            for (const key of [].concat(keys)) delete storage[key];
           }
         }
       },
@@ -117,9 +118,10 @@ test('popup loads a chapter and saves the novel bookmark', async () => {
   await page.locator('#save-button').click();
   await expect(page.locator('#status-message')).toContainText(/Added to your library|Bookmark updated/i);
 
-  const stored = await page.evaluate(() => window.__novelTrackerStorage['novel-tracker:novels']);
-  expect(Array.isArray(stored)).toBe(true);
-  expect(stored.some((novel) => String(novel.lastReadChapterUrl).includes('/7'))).toBe(true);
+  const stored = await page.evaluate(() => Object.entries(window.__novelTrackerStorage)
+    .filter(([key]) => key.startsWith('novel-tracker:novel:'))
+    .map(([, novel]) => novel.fields.lastReadChapterUrl?.value));
+  expect(stored.some((url) => String(url).includes('/7'))).toBe(true);
 
   await browser.close();
 });

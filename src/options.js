@@ -3,7 +3,7 @@
 import {
   exportNovelsJson,
   getLibraryView,
-  LIBRARY_STORAGE_KEYS,
+  isLibraryStorageKey,
   normalizeTags
 } from "./lib/storage.js";
 import { AUTH_STORAGE_KEY } from "./lib/auth.js";
@@ -11,7 +11,7 @@ import { SYNC_META_KEY } from "./lib/sync-service.js";
 
 import { computeReadingHeatmap, computeReadingStats } from "./lib/reading-stats.js";
 import { novelsToCsv } from "./lib/csv.js";
-import { SORT_MODES, sortNovels } from "./lib/library-sort.js";
+import { chaptersRead as countChaptersRead, SORT_MODES, sortNovels } from "./lib/library-sort.js";
 
 import { getExtensionApi, getStorageLocal } from "./lib/extension-api.js";
 import { NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
@@ -532,7 +532,7 @@ function createCard(novel) {
   const chapterPill = element("span", "chapter-pill");
   chapterPill.title = novel.lastReadChapterLabel || "";
   chapterPill.append(icon("bookmark"), element("span", "chapter-pill-text", novel.lastReadChapterLabel || "Saved page"));
-  const chaptersRead = historyEntries.length;
+  const chaptersRead = countChaptersRead(novel);
   progress.append(chapterPill);
   if (novel.newChapters) progress.append(createNewChaptersPill(novel.newChapters, novel.id));
   if (chaptersRead > 1) progress.append(element("span", "progress-count", `${chaptersRead} chapters read`));
@@ -1218,7 +1218,6 @@ applyThemeChoice(readThemeChoice());
 // another tab, where auto-progress and sync change storage underneath it.
 // Re-read whenever the library or account state changes, and when the tab
 // comes back into view (Safari may have suspended it in the meantime).
-const LIBRARY_KEYS = new Set(LIBRARY_STORAGE_KEYS);
 const ACCOUNT_KEYS = new Set([AUTH_STORAGE_KEY, SYNC_META_KEY]);
 const REFRESH_DELAY_MS = 250;
 let refreshTimer = null;
@@ -1249,7 +1248,7 @@ function catchUpAfterEditing() {
 getExtensionApi()?.storage?.onChanged?.addListener((changes, areaName) => {
   if (areaName !== "local") return;
   const keys = Object.keys(changes);
-  if (keys.some((key) => LIBRARY_KEYS.has(key) || key === NEW_CHAPTERS_KEY || key === NEW_CHAPTER_SETTINGS_KEY || key === READING_TIME_KEY)) scheduleRefresh();
+  if (keys.some((key) => isLibraryStorageKey(key) || key === NEW_CHAPTERS_KEY || key === NEW_CHAPTER_SETTINGS_KEY || key === READING_TIME_KEY)) scheduleRefresh();
   if (keys.some((key) => ACCOUNT_KEYS.has(key))) refreshAccount();
 });
 

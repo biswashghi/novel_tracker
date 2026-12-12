@@ -97,32 +97,51 @@ chapters" hint on auto-progress jumps, and "N behind" once B1 lands.
 
 #### A3. History floors and log compaction (fixes C1 and C2)
 
-This is the `historyFloor` design that `plan.md` deferred, together with
-compaction on the server.
+Three PRs: the floor, server truncation, and per-novel client storage.
 
-- **Per-novel `historyFloor` clock**, replicated as an LWW field. Any device
-  may raise it to `readAt` of the Kth-newest event (K defaults to 300). Replay
-  drops a checkpoint whose `readAt <= floor`. That keeps replay idempotent once
-  event ids are evicted, and it converges because the floor only moves up and
-  is merged by max, not LWW. Make it a max-register, not a plain LWW field.
-- **Server snapshot plus truncated log.** Each night, for each subject, write
-  `sync_snapshots(subject, sequence, state)` and delete `sync_mutations` rows
-  older than the snapshot sequence minus a safety window (for example 30 days,
-  aligned with `TOMBSTONE_RETENTION_MS`). Receipts older than the window go
-  too.
-- **Pulling with a stale cursor:** a cursor below the oldest retained sequence
-  gets `{ snapshot, cursor }` instead of mutations. This changes what the pull
-  response means, so it ships as `GET /v2/sync` and v1 stays the
-  full-replay path until v1 can be retired. The server keeps v1 working by
-  synthesizing mutations from the snapshot, or by holding v1 accounts back from
-  truncation until their clients upgrade. Pick one in design review.
-- **Client storage:** split the single blob into `novel:<id>` keys plus a small
-  index key, so a write touches one novel instead of the whole library. Do this
-  inside the single-writer queue as a one-off local migration, keeping the old
-  key until the next successful sync.
-- **Tests:** property tests (random interleavings across three devices, with
-  eviction) asserting convergence and no resurrection, then the existing
-  e2e two-device spec run against v2.
+**1. History floor: done.** The rules are in
+[sync-api.md](sync-api.md#history-floor). Changes from the sketch:
+
+- **The floor carries a count**, `{ at, count }`, because the library sort,
+  the CSV export and the library card all count history entries as chapters
+  read. Materialized novels gain `earlierChapterCount`, only when nonzero, so
+  libraries without a floor keep their checksum.
+- **Keep the newest 500, and anything from the last 400 days.** A count-only
+  cap would cut into the 26-week heatmap and streaks for fast readers; the
+  time window means a novel still holds every read the stats look at.
+- **Raised in batches of 100**, so the floor costs one patch per hundred old
+  reads rather than one per read.
+- **The server rejects a floor at or above the newest read**
+  (`invalid-history-floor`), so a bad client can't empty a novel's history.
+  A re-link sends the floor after the novel's reads for the same reason.
+
+**2. Server truncation: done.** The canonical `sync_states` blob is already a
+snapshot at `sequence`, so there is no `sync_snapshots` table:
+
+- Nightly, `sync_mutations` rows and receipts older than 30 days are deleted
+  and `log_floor_sequence` records the cut. Replay without receipts is still
+  safe (see `MAX_APPLIED_MUTATIONS`).
+- A pull below the cut gets the blob rewritten as ordinary mutations, in pages
+  of whole novels (`server/snapshot-pull.js`). Every client already applies
+  those, so **v1 stays as it is and no v2 is needed**, and a cold pull costs
+  O(library), not O(account age).
+- Clients sort a pulled page by clock, so ordering is carried by clocks alone:
+  generation catch-up uses origin clocks, and a tombstone's delete uses its
+  own `deletedAt`, exactly as the log would have replayed.
+
+**3. Client storage split: done.** `novel-tracker:library` holds the sync
+state without its novels, plus `novelIds`; each novel has a
+`novel-tracker:novel:<id>` key. A save writes the index and only the novels
+whose JSON changed since the background last read or wrote them, in one `set`.
+Changes from the sketch:
+
+- **The old key goes at once.** The new layout is written in one `set` and
+  read back from the same state, so there's nothing to keep the old blob for
+  until the next sync. Libraries from before sync still migrate through the
+  same path.
+- **The materialized `novel-tracker:novels` copy is no longer written.** It
+  doubled every write and nothing read it except the pre-sync migration. The
+  library page re-reads on any change to the index or a novel key.
 
 ### Phase B: headline reader features
 
@@ -309,8 +328,7 @@ C1 (after A3: wants snapshots)    C2 (independent)
 2. ~~**A2**~~ done. **B3** can start any time, since A2 left the parsers
    alone.
 3. **B1**, the most-requested reader feature, now possible.
-4. **A3** before libraries get large enough to hit C1. Check real blob sizes
-   first (see "Measure first").
+4. ~~**A3**~~ done: floor, truncation, and per-novel storage.
 5. **B2 → B4**, then **B5**.
 6. **C1, C2, C3** by demand.
 
