@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import pg from "pg";
 import {
+  acceptsHistoryFloor,
   applyMutation,
   createSyncState,
   fieldCountAfter,
@@ -234,6 +235,10 @@ app.post(API_CONTRACTS.v1.endpoints.pushMutations.path, async (request, reply) =
       // Enforced here, not in sync-core: the server's order is the one every replica sees.
       if (fieldCountAfter(state.novels?.[canonicalId], original) > MAX_FIELDS_PER_NOVEL) {
         reject("too-many-fields");
+        continue;
+      }
+      if (!acceptsHistoryFloor(state.novels?.[canonicalId], original.payload)) {
+        reject("invalid-history-floor");
         continue;
       }
       await client.query(
