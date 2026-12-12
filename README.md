@@ -132,7 +132,10 @@ The browser previews are never staged for upload. The branding artifact
 includes both native Duo sets. Fastlane stages five shots per display when
 the iOS listing is updated. PR CI also runs `npm run store:desktop:preview`
 after building to capture eight shared Chrome and Firefox previews in
-`build/desktop-preview/macos/`. Release jobs use the reviewed Mac captures.
+`build/desktop-preview/macos/`. Release jobs capture fresh images before approval. Run
+`npm run assets:all` for a full local capture, or `npm run store:bundle`
+to preview saved samples. Review `build/listing/gallery.html` and follow
+the [listing approval and recovery guide](docs/release.md#review-and-recover-listing-assets).
 
 ## Development and Local Testing
 

@@ -20,6 +20,13 @@ old upscaled promo tiles). Demo content is invented — titles, covers, and
 reading history come from `demoLibrary()` / `coverSvg()` in the script. Never
 ship third-party cover art, site logos, or real novel pages (guideline 5.2.1).
 
+For a clean run with all devices use `npm ci`, `bundle install`,
+`npx playwright install chromium`, and `npm run assets:all`. The last command
+builds the app, captures in a new folder under `build/`, and creates
+`build/listing/gallery.html`. For unattended Duo capture see the helper
+instructions below. CI pins Xcode 27.2 and verifies the helper checksums.
+The following steps are for updating individual tracked examples.
+
 ## 1. Build
 
 ```bash

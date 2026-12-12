@@ -4,10 +4,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { delivered, recordDelivery, report } from './listing-delivery.mjs';
 import { createAmoClient } from './amo-api.mjs';
 import { loadReleasePlan, packageVersion } from './release-plan.mjs';
-
-
 
 const required = ['AMO_API_KEY', 'AMO_API_SECRET'];
 const missing = required.filter((key) => !process.env[key]);
@@ -102,16 +101,17 @@ try {
 
       await rm(metadataPath, { force: true });
       if (result.error) throw result.error;
-      exitCode = result.status ?? 0;
+      exitCode = result.status ?? 1;
     }
 
     // Screenshots belong to the listing rather than the version; replace
     // them only once the version itself went through, and only if changed.
-    if (exitCode === 0 && release.replace.firefox) {
+    if (exitCode === 0 && release.replace.firefox && !delivered(release, 'firefox')) {
       const { added, removed } = await amo.replacePreviews(images);
+      recordDelivery(release, 'firefox');
       console.log(`Replaced the Firefox listing's screenshots (${removed} old, ${added} new).`);
     } else if (exitCode === 0) {
-      console.log("Kept the Firefox listing's current screenshots.");
+      report("Kept the Firefox listing's current screenshots.");
     }
   }
 } finally {

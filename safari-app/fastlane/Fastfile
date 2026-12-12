@@ -183,6 +183,11 @@ def publish_build(platform:, binary:)
     precheck_include_in_app_purchases: false,
     force: true
   )
+  if screenshots_path && ENV["NOVEL_TRACKER_RECEIPT"]
+    receipt = ENV.fetch("NOVEL_TRACKER_RECEIPT")
+    FileUtils.mkdir_p(File.dirname(receipt))
+    File.write(receipt, JSON.generate(version: RELEASE_VERSION, digest: ENV.fetch("NOVEL_TRACKER_LISTING_DIGEST")))
+  end
 end
 
 def restore_installer_certificate

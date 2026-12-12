@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { changes } from './listing-delivery.mjs';
 import { inspectListing, fingerprints } from './listing-assets.mjs';
 import { loadReleasePlan } from './release-plan.mjs';
 import { appendFile, readdir } from 'node:fs/promises';
@@ -129,16 +130,12 @@ if (mode === 'create') {
   await verifyInventory(artifacts);
   const previous = process.env.LISTING_BASELINE
     ? JSON.parse(await readFile(process.env.LISTING_BASELINE, 'utf8')).published || {} : {};
-  manifest.published = { ...previous };
-  manifest.replace = {};
+  manifest.previous = previous;
+  manifest.replace = changes(plan, digests, previous);
   const summary = ['## Listing review', 'Download release-candidate and open listing/gallery.html before approval.', ''];
   for (const [store, digest] of Object.entries(digests)) {
     const manual = store === 'chrome';
-    const enabled = !(['ios','mac'].includes(store) && plan.apple === 'testflight');
-    const replace = enabled && (plan.screenshots === true || (plan.screenshots !== false && previous[store] !== digest));
-    manifest.replace[store] = replace;
-    // This manifest becomes a baseline only when all publishers succeed and the release is tagged.
-    if (replace && !manual) manifest.published[store] = digest;
+    const replace = manifest.replace[store];
     summary.push('- ' + store + ' — ' + (replace ? (manual ? 'manual dashboard review' : 'replace') : 'keep') +
       (!previous[store] ? ' (no previous delivery recorded)' : '') + ' · ' + digest.slice(0,12));
   }
@@ -152,7 +149,8 @@ if (mode === 'create') {
   validateShape(manifest);
 
   await verifyInventory(manifest.artifacts);
-  if (JSON.stringify(manifest.entries) !== JSON.stringify(entries) ||
+  if (JSON.stringify(manifest.replace) !== JSON.stringify(changes(plan, digests, manifest.previous)) ||
+      JSON.stringify(manifest.entries) !== JSON.stringify(entries) ||
       JSON.stringify(manifest.digests) !== JSON.stringify(digests))
     throw Error('Listing verification failed for file contents, metadata or order');
   for (const expected of manifest.artifacts) {

@@ -53,14 +53,16 @@ workflows/release.yml` runs on every push to `main`, does nothing while the
 version already has a `v<version>` tag, and otherwise:
 
 1. builds and validates the Chrome, Firefox, and Safari packages;
-2. binds all three ZIPs to the version and commit in `release-manifest.json`;
+2. captures the listing on Xcode 27.2, then binds all three packages, ordered
+   images, Chrome dashboard ZIP and gallery to the version and commit in
+   `release-manifest.json`;
 3. waits for approval of the `production` GitHub environment (Actions → the
    run → *Review deployments*) — one approval covers every store;
 4. publishes:
    - **Chrome Web Store**: the package goes to review (usually minutes). The
      API can't edit the listing, so the run's summary shows `chrome.txt` to
-     paste in, and a `chrome-listing` artifact holds 1280×800 screenshots
-     when they changed;
+     paste in, and a `chrome-listing` artifact holds a versioned ZIP with the
+     ordered 1280×800 images, both tiles and upload instructions;
    - **Firefox AMO**: the package with `firefox.txt` as its release notes,
      and the listing's screenshots replaced when they changed;
    - **App Store (iOS and macOS)**: each is submitted for App Review with its
@@ -86,13 +88,41 @@ version. There is no separate beta channel: a bump made only to get an iOS
 build to TestFlight (`"apple": "testflight"`) still submits Chrome and
 Firefox builds.
 
-Screenshots come from `store-assets/app-store/{ios,ipad,duo-outer,duo-inner,macos}/` (see the
-`app-store-screenshots` project skill); Firefox and Chrome use the Mac set
-at 1280×800. Fastlane uses one display type for both Duo screens. The
-iOS release stages five images from each in `AppStoreRelease::DUO_ORDER`.
-PR previews are review artifacts only. A listing's screenshots are replaced only when its set changed
-since the previous `v*` tag, since App Store Connect and AMO keep them
-from one version to the next.
+## Review and recover listing assets
+
+Run **Store artwork and native screenshots** in Actions for a preview. The
+same job runs on relevant pull requests and before production approval.
+For local captures see the [capture guide](../.claude/skills/app-store-screenshots/SKILL.md).
+Use `npm run assets:all` on a Mac with Xcode and Simulator, or
+`npm run store:bundle` to inspect the checked-in samples without Simulator.
+
+Download the release run's **release-candidate** and open
+`listing/gallery.html`. Check the summary for the source commit and changes.
+Review every image, including the scripted iPad popover, and compare the
+version and run with the intended release. Decline stale runs. The
+publishers verify the manifest digest, packages, image contents, dimensions,
+order and archive inventory. They use these files directly. Chrome and
+Firefox share the same desktop images. The iOS upload uses five images
+from each Duo display in the order in `scripts/duo-order.json`.
+
+After all publishers succeed, the GitHub Release stores the recoverable
+`listing-backup.zip` and `listing-results.json`. A missing baseline means
+review the full set. Only successful deliveries advance the ordered hashes.
+A TestFlight run leaves Apple listing hashes unchanged. For partial failures
+use **Re-run failed jobs** on the same candidate. Check the receipt artifacts
+and store versions first. A new workflow run cannot reuse another run's
+temporary receipts. If an image upload failed, use the prior successful
+release's backup to recover the listing and check order before retrying.
+
+For Chrome, follow `Chrome.txt` and the summary's dashboard decision.
+After saving and independently checking the live dashboard, run these
+commands from the extracted candidate directory to record completion on
+the matching GitHub Release. Never record completion for a skipped upload.
+
+```sh
+jq '{version, digest: .digests.chrome}' release-manifest.json > chrome-complete.json
+gh release upload "v$(jq -r .version release-manifest.json)" chrome-complete.json --repo biswashghi/novel_tracker
+```
 
 App Review is the one step no automation skips. A rejection is answered in
 App Store Connect; until it is, that platform can't take the next version,

@@ -20,6 +20,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   version:
@@ -151,9 +152,17 @@ jobs:
           previous="$(git tag --merged HEAD --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
           if [[ -n "$previous" ]]; then
             gh release view "$previous" --json assets > previous.json
-            if jq -e '.assets[] | select(.name == "release-manifest.json")' previous.json >/dev/null; then
-              gh release download "$previous" -p release-manifest.json
-              echo "LISTING_BASELINE=$PWD/release-manifest.json" >> "$GITHUB_ENV"
+            if jq -e '.assets[] | select(.name == "listing-results.json")' previous.json >/dev/null; then
+              gh release download "$previous" -p listing-results.json
+              echo "LISTING_BASELINE=$PWD/listing-results.json" >> "$GITHUB_ENV"
+              if jq -e '.assets[] | select(.name == "chrome-complete.json")' previous.json >/dev/null; then
+                gh release download "$previous" -p chrome-complete.json
+                jq -e --slurpfile c chrome-complete.json '
+                  if $c[0].version == .version and ($c[0].digest | test("^[a-f0-9]{64}$"))
+                  then .published.chrome = $c[0].digest else error("Invalid dashboard receipt") end
+                ' listing-results.json > baseline.json
+                mv baseline.json listing-results.json
+              fi
             fi
           fi
       - run: node scripts/release-manifest.mjs create candidate/release-manifest.json candidate/chrome/*.zip candidate/firefox/*.zip candidate/safari/*.zip
@@ -208,7 +217,7 @@ jobs:
       # it. Put the text in the run summary and the screenshots in an artifact.
       - name: Prepare the Chrome listing update
         run: |
-          echo "Chrome package accepted. Review Chrome.txt and complete the dashboard manually." >> "$GITHUB_STEP_SUMMARY"
+          echo "Chrome package accepted. Dashboard asset update requested: $(jq -r .replace.chrome release-candidate/release-manifest.json)." >> "$GITHUB_STEP_SUMMARY"
           cat release-candidate/listing/Chrome.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
@@ -233,6 +242,12 @@ jobs:
         with:
           name: release-candidate
           path: release-candidate
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        if: github.run_attempt > 1
+        with:
+          pattern: receipt-firefox-*
+          path: listing-results/
+          merge-multiple: true
       - name: Verify approved packages and listings
         env:
           EXPECTED: ${{ needs.candidate.outputs.digest }}
@@ -243,6 +258,13 @@ jobs:
           AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
           AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
         run: node scripts/publish-firefox.mjs release-candidate/firefox/*.zip
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: receipt-firefox-${{ github.run_attempt }}
+          path: listing-results/
+          if-no-files-found: ignore
+          retention-days: 30
 
   publish-safari:
     name: Publish to App Store Connect
@@ -282,6 +304,12 @@ jobs:
         with:
           name: release-candidate
           path: release-candidate
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        if: github.run_attempt > 1
+        with:
+          pattern: receipt-safari-*
+          path: listing-results/
+          merge-multiple: true
       - name: Verify approved packages and listings
         env:
           EXPECTED: ${{ needs.candidate.outputs.digest }}
@@ -305,6 +333,13 @@ jobs:
           NOVEL_TRACKER_INSTALLER_P12_PASSWORD: ${{ secrets.APPSTORE_INSTALLER_CERTIFICATES_PASSWORD || secrets.APPSTORE_CERTIFICATES_PASSWORD }}
           NOVEL_TRACKER_SAFARI_PLATFORMS: mac,ios
         run: node scripts/publish-safari.mjs release-candidate/safari/*.zip
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: receipt-safari-${{ github.run_attempt }}
+          path: listing-results/
+          if-no-files-found: ignore
+          retention-days: 30
 
   tag:
     name: Tag the released version
@@ -312,12 +347,19 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: release-candidate
           path: release-candidate
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          pattern: receipt-*
+          path: listing-results/
+          merge-multiple: true
+      - run: node scripts/listing-results.mjs
       - env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
@@ -327,4 +369,4 @@ jobs:
           git tag "v${VERSION}" "$GITHUB_SHA"
           git push origin "v${VERSION}"
           gh release create "v${VERSION}" --title "Novel Tracker ${VERSION}" --generate-notes \
-            release-candidate/release-manifest.json release-candidate/*/*.zip listing-backup.zip
+            release-candidate/release-manifest.json release-candidate/*/*.zip listing-backup.zip listing-results.json
