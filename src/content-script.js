@@ -49,6 +49,45 @@
     sendAutoProgress(payload);
   }
 
+  // Reading time for the local stats: seconds in view while the reader has
+  // scrolled, typed or moved within the last minute.
+  const ACTIVE_WINDOW_MS = 60_000;
+  let lastActivityAt = Date.now();
+  let unsentSeconds = 0;
+  let unsentUrl = window.location.href;
+
+  for (const type of ["scroll", "keydown", "pointermove", "touchstart", "wheel"]) {
+    window.addEventListener(type, () => {
+      lastActivityAt = Date.now();
+    }, { passive: true });
+  }
+
+  function flushReadingTime() {
+    if (!unsentSeconds || !canUseExtensionRuntime()) return;
+    const payload = { url: unsentUrl, seconds: unsentSeconds };
+    unsentSeconds = 0;
+    try {
+      Promise.resolve(extensionApi.runtime.sendMessage({ type: "novel-tracker:reading-time", payload })).catch(() => {});
+    } catch {
+      // An invalidated context drops the time; nothing else depends on it.
+    }
+  }
+
+  window.setInterval(() => {
+    if (document.visibilityState !== "visible" || Date.now() - lastActivityAt > ACTIVE_WINDOW_MS) return;
+    if (unsentUrl !== window.location.href) {
+      flushReadingTime();
+      unsentUrl = window.location.href;
+    }
+    unsentSeconds += 1;
+    if (unsentSeconds >= 60) flushReadingTime();
+  }, 1000);
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushReadingTime();
+  });
+  window.addEventListener("pagehide", flushReadingTime);
+
   window.addEventListener("scroll", releaseIfMostlyRead, { passive: true });
   window.setInterval(() => {
     if (!held || document.visibilityState !== "visible") return;
