@@ -14,8 +14,10 @@ Tracker receives the account identifier, name, and email supplied through
 Keycloak. Readers who use Sign in with Apple may choose Apple's private email
 relay, in which case Novel Tracker only ever sees the relay address. Novel
 Tracker also stores the reader's saved novel titles, source sites, chapter URLs,
-chapter labels, cover URLs, reading status, chapter history, and synchronization
-timestamps. This information is used only to synchronize the reader's library
+chapter labels, cover URLs, reading status, chapter history, where in the
+current chapter the reader stopped (a paragraph number, a short fingerprint of
+that paragraph's opening words, and how far down the page), and
+synchronization timestamps. This information is used only to synchronize the reader's library
 across their devices. Novel Tracker does not sell the information, use it for
 advertising, or run behavioral analytics.
 
