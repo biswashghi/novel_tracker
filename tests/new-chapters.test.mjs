@@ -7,7 +7,8 @@ import {
   newChapters,
   parseAo3Index,
   parseRoyalRoadFeed,
-  parseWattpadParts
+  parseWattpadParts,
+  parseWuxiaworldNovel
 } from "../src/lib/new-chapters.js";
 
 // Trimmed from live responses (2026-12).
@@ -27,7 +28,15 @@ const WATTPAD_PARTS = JSON.stringify({
   ]
 });
 
+const WUXIAWORLD_PAGE = `<script>self.__next_f.push([1,"..."])</script><script>{"novel":{"latestChapter":{"entityId":90517,"name":"Postscript {\\"finale\\"}","slug":"rge-chapter-2089","number":{"units":2089,"nanos":0},"publishedAt":{"seconds":1578619734,"nanos":931695000}},"chapterCount":{"value":2094}}}</script>`;
+
 test("each source's response reads as chapters, oldest first", () => {
+  assert.deepEqual(parseWuxiaworldNovel(WUXIAWORLD_PAGE, "renegade-immortal"), [{
+    key: "rge-chapter-2089",
+    url: "https://www.wuxiaworld.com/novel/renegade-immortal/rge-chapter-2089",
+    label: "Postscript {\"finale\"}",
+    publishedAt: "2020-01-10T01:28:54.000Z"
+  }]);
   assert.deepEqual(parseRoyalRoadFeed(ROYAL_ROAD_FEED).map(({ key, label }) => [key, label]), [
     ["1269000", "Chapter 108 - Ending"],
     ["1269041", "Chapter 109 - Rock & Roll"]
