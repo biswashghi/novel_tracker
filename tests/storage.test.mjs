@@ -30,6 +30,7 @@ const {
   exportNovelsJson,
   getDeletedNovels,
   getNovels,
+  getReadingPosition,
   getSyncState,
   importNovelsJson,
   normalizeRating,
@@ -39,6 +40,7 @@ const {
   prepareSyncForAccount,
   saveChapterFromPage,
   restoreNovel,
+  saveReadingPosition,
   saveSyncState,
   updateNovel,
   upsertNovel
@@ -1349,4 +1351,19 @@ test("a read past the keep limit collapses the oldest reads and keeps the chapte
   globalThis.localStorage.clear();
   await importNovelsJson(backup);
   assert.equal(chaptersRead((await getNovels())[0]), 600);
+});
+
+test("a reading position is kept for the novel's current chapter only, and only when it moved", async () => {
+  globalThis.localStorage.clear();
+  const home = "https://www.royalroad.com/fiction/88/positions";
+  const chapter = `${home}/chapter/2/two`;
+  await upsertNovel({ title: "Positions", sourceSite: "royalroad.com", novelHomeUrl: home, lastReadChapterUrl: chapter, lastReadChapterLabel: "Chapter 2" });
+
+  assert.equal((await saveReadingPosition({ url: `${home}/chapter/1/one`, paragraph: 3, hash: "abc", fraction: 0.4 })).updated, false);
+  assert.equal((await saveReadingPosition({ url: chapter, paragraph: 12, hash: "1f2e3d", fraction: 0.4567 })).updated, true);
+  assert.equal((await saveReadingPosition({ url: chapter, paragraph: 12, hash: "1f2e3d", fraction: 0.46 })).updated, false, "under 1% is not a move");
+  assert.deepEqual(await getReadingPosition({ url: `${chapter}#comments` }), { url: chapter, paragraph: 12, hash: "1f2e3d", fraction: 0.457 });
+
+  await upsertNovel({ title: "Positions", sourceSite: "royalroad.com", novelHomeUrl: home, lastReadChapterUrl: `${home}/chapter/3/three`, lastReadChapterLabel: "Chapter 3" });
+  assert.equal(await getReadingPosition({ url: `${home}/chapter/3/three` }), null, "a new chapter starts at the top");
 });
