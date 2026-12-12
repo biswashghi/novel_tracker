@@ -277,7 +277,7 @@ function renderStats(items) {
   statStreak.textContent = String(stats.streakDays);
   statWeek.textContent = String(stats.chaptersThisWeek);
   const minutes = Math.round(readingSecondsThisWeek(readingTime) / 60);
-  statWeekLabel.textContent = minutes ? `Chapters this week · ${formatMinutes(minutes)} reading` : "Chapters this week";
+  statWeekLabel.textContent = minutes ? `Chapters this week · ${formatMinutes(minutes).replaceAll(" ", "\u00a0")} reading` : "Chapters this week";
   statMonth.textContent = String(stats.chaptersThisMonth);
   statCompleted.textContent = String(stats.completedCount);
   statTotal.textContent = String(stats.totalNovels);
@@ -1097,7 +1097,12 @@ function renderAppSignInLink() {
   link.title = "Sign in from the Novel Tracker app to sync this library";
 
   const label = document.createElement("span");
-  label.textContent = "Sign in with the app";
+  label.textContent = "Sign in";
+  const detail = document.createElement("span");
+  detail.className = "app-sign-in-detail";
+  detail.textContent = " with the app";
+  label.append(detail);
+  link.setAttribute("aria-label", "Sign in with the app");
   link.append(icon("user"), label);
   signInActions.append(link);
 }

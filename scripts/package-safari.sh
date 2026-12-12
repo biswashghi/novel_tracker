@@ -72,12 +72,20 @@ xcrun safari-web-extension-converter "$stage_dir" \
   --bundle-identifier "app.noveltracker.extension" \
   --project-location "$project_dir" \
   --copy-resources \
+  --no-open \
   --force \
   --no-prompt
 
 generated_app_dir="$project_dir/Novel Tracker"
+node "$root_dir/scripts/brand-safari.mjs" "$generated_app_dir"
 xcode_project="$generated_app_dir/Novel Tracker.xcodeproj/project.pbxproj"
 xcode_project_bundle="$generated_app_dir/Novel Tracker.xcodeproj"
+
+# Xcode 27 can emit project.xcproj. The scheme generator and signing
+# patches below consume the classic format, so use Xcode's own conversion.
+if [[ ! -f "$xcode_project" && -f "$xcode_project_bundle/project.xcproj" ]]; then
+  xcodebuild -project "$xcode_project_bundle" -convert-project pbxproj
+fi
 
 # ---------------------------------------------------------------------------
 # Share the auto-generated schemes

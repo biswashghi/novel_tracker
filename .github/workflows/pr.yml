@@ -117,6 +117,17 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
+      - name: Check both iPhone Duo layouts and rotations
+        run: npm run build && npm run store:duo:preview
+
+      - name: Upload Duo browser previews for layout review
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: duo-layout-preview-pr${{ github.event.pull_request.number }}
+          path: build/duo-preview/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Download exact Chrome package
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
@@ -259,6 +270,17 @@ jobs:
         run: |
           bundle exec ruby tests/apple-installer-certificate.test.rb
           bundle exec ruby tests/app-store-release.test.rb
+
+      - name: Render artwork and check listing screenshots
+        run: npm run store:assets
+
+      - name: Upload branding preview
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: branding-pr${{ github.event.pull_request.number }}
+          path: build/brand/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Package and compile Safari apps
         env:

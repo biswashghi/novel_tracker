@@ -100,12 +100,36 @@ scripts/
   package-*.mjs|.sh           Store packaging per target
   publish-*.mjs               Automated store uploads (used by CI)
   e2e-stack.mjs               Brings the local API + Keycloak stack up/down
-  generate-icons.mjs, generate-store-assets.mjs, generate-appstore-screenshots.mjs
+  brand.mjs, brand-safari.mjs, generate-icons.mjs
+  generate-store-assets.mjs, capture-appstore-screenshots.mjs
   deploy-vps.sh, backup-vps.sh, configure-keycloak.sh
 tests/                        node:test unit suites (npm test)
   e2e/                        Playwright specs against the real extension
 docs/                         Architecture, sync API, release, operations
 ```
+
+## Artwork and screenshots
+
+The [vector artwork](scripts/brand.mjs) drives the browser icons, library, popup,
+Safari app catalogs and promotion tiles. Run `npm run icons` after editing it.
+The extension build also regenerates the four manifest sizes. Safari packaging
+renders each Apple slot at native resolution, with a square opaque iOS master.
+
+Run `npm run store:assets` to create the editable SVGs, PNGs, checksums and
+a screenshot contact sheet in `build/brand/`. Use macOS for the Georgia and
+Helvetica promo typography. PR validation uploads this folder for review.
+The task checks the format, dimensions, order and duplicates of the native
+screenshots without modifying them. Review the contact sheet before release.
+
+Use the [capture guide](.claude/skills/app-store-screenshots/SKILL.md) for
+`npm run store:screenshots`. Only real UI captures belong in
+`store-assets/app-store/`. The files under `store-assets/original/` are historical.
+
+Run `npm run store:duo:preview` after building for four iPhone Duo viewport
+checks. Use `npm run store:duo` for native outer and inner captures with a
+simulator app build. See the capture guide for setup and pose automation.
+The browser previews are never staged for upload. The branding artifact
+includes both native Duo sets for manual listing review.
 
 ## Development and Local Testing
 

@@ -216,7 +216,7 @@ async function refreshNewChapterBadge() {
   const stored = await extensionApi.storage.local.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY]);
   const checked = stored[NEW_CHAPTER_SETTINGS_KEY]?.enabled === false ? {} : stored[NEW_CHAPTERS_KEY]?.novels || {};
   const count = (await getNovels()).filter((novel) => newChapters(novel, checked[novel.id])).length;
-  await action.setBadgeBackgroundColor?.({ color: "#2f5f92" });
+  await action.setBadgeBackgroundColor?.({ color: "#1b6065" });
   await action.setBadgeText({ text: count ? String(count) : "" });
 }
 

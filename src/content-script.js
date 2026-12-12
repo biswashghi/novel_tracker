@@ -243,7 +243,7 @@
     host.style.cssText = "position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483647;";
     const shadow = host.attachShadow({ mode: "closed" });
     shadow.innerHTML = `<style>
-      div{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:12px;background:#1f252a;color:#f7f2ea;
+      div{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:12px;background:#11343c;color:#f7f2ea;
         font:500 14px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;box-shadow:0 12px 32px -12px rgba(0,0,0,.45);transition:opacity .3s}
       button{border:0;padding:0;background:none;color:#f0b48f;font:inherit;cursor:pointer;text-decoration:underline}
     </style><div role="status">Back where you left off <button type="button">Start of chapter</button></div>`;
