@@ -11,8 +11,9 @@ else
 fi
 npm run package:safari
 xcodebuild -quiet -project 'build/safari-xcode/Novel Tracker/Novel Tracker.xcodeproj' \
-  -scheme 'Novel Tracker (iOS)' -configuration Debug -sdk iphonesimulator \
+  -scheme 'Novel Tracker (iOS)' -configuration Debug -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
   -derivedDataPath build/capture-dd CODE_SIGNING_ALLOWED=NO build
 export NOVEL_TRACKER_APP_PATH="$PWD/build/capture-dd/Build/Products/Debug-iphonesimulator/Novel Tracker.app"
 npm run store:screenshots -- --include-duo
-npm run store:bundle
+npm run store:assets
+node scripts/listing-assets.mjs --fresh

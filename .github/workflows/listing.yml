@@ -1,19 +1,10 @@
 name: Store artwork and native screenshots
 on:
   workflow_dispatch:
-  workflow_call:
-  pull_request:
-    branches: [main]
-    paths:
-      - "src/**"
-      - "scripts/**"
-      - "safari-native/**"
-      - "safari-app/**"
-      - "store-assets/**"
-      - "package*.json"
-      - "Gemfile*"
-      - ".github/workflows/listing.yml"
-      - ".github/workflows/release.yml"
+
+concurrency:
+  group: listing-preview-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -21,7 +12,7 @@ permissions:
 jobs:
   capture:
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 50
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       TZ: UTC
@@ -42,10 +33,6 @@ jobs:
       - run: bash scripts/ci-hinge.sh
       - name: Capture production UI and build gallery
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            export NOVEL_TRACKER_VERSION_OVERRIDE
-            NOVEL_TRACKER_VERSION_OVERRIDE="$(node -p "require('./package.json').version").$GITHUB_RUN_NUMBER"
-          fi
           export NOVEL_TRACKER_DUO_HINGE="$PWD/build/hinge/hinge"
           npm run assets:all
           git diff --exit-code
@@ -56,3 +43,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           overwrite: true
+      - name: Save failed simulator frame for diagnosis
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: simulator-diagnostics
+          path: build/failed-*.png
+          if-no-files-found: ignore
+          retention-days: 3

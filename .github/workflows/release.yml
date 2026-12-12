@@ -110,16 +110,11 @@ jobs:
           path: release/*.zip
           if-no-files-found: error
 
-  listing:
-    needs: version
-    if: needs.version.outputs.unreleased == 'true'
-    uses: ./.github/workflows/listing.yml
-
   candidate:
     outputs:
       digest: ${{ steps.bind.outputs.digest }}
     name: Bind packages to this commit
-    needs: [build-browser, build-safari, listing]
+    needs: [build-browser, build-safari]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -140,11 +135,11 @@ jobs:
         with:
           name: safari-package
           path: candidate/safari
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          name: listing-assets
-          path: candidate/listing
       - run: npm ci
+      - name: Package reviewed listing files from the release commit
+        run: |
+          npm run store:bundle
+          mv build/listing candidate/listing
       - name: Read the last completed release baseline
         env:
           GH_TOKEN: ${{ github.token }}

@@ -25,7 +25,20 @@ For a clean run with all devices use `npm ci`, `bundle install`,
 builds the app, captures in a new folder under `build/`, and creates
 `build/listing/gallery.html`. For unattended Duo capture see the helper
 instructions below. CI pins Xcode 27.2 and verifies the helper checksums.
-The following steps are for updating individual tracked examples.
+The **Store artwork and native screenshots** workflow is manual only.
+For its output, extract the contents of the `listing-assets` artifact into
+an empty `build/listing/` on the same commit.
+
+Review `build/listing/gallery.html` and the remaining Duo images, then run
+`npm run store:approve`. This replaces the tracked Apple and browser images,
+both promo tiles and `store-assets/listing-sha256.json` from the local bundle.
+Check the diff, run `npm run store:bundle`, then commit the reviewed files.
+The approval command has no effect on GitHub environments or store publishing.
+
+The following steps are for updating individual tracked examples. After
+a partial refresh, run `npm run store:assets` and
+`node scripts/listing-assets.mjs --fresh` to rebuild the review folder
+from the Apple examples before reviewing and updating checksums.
 
 ## 1. Build
 

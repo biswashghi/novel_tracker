@@ -35,7 +35,27 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Validate reviewed images and build the gallery
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          npm run store:bundle
+          if ! git diff --quiet "$BASE_SHA" HEAD -- src/options* src/popup* src/tokens.css safari-native scripts/brand.mjs scripts/capture-appstore-screenshots.mjs &&
+             git diff --quiet "$BASE_SHA" HEAD -- store-assets; then
+            echo "::warning::UI changed without updated listing images. Review the gallery and refresh affected assets if needed."
+          fi
+
+      - name: Upload reviewed listing gallery
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: listing-review-pr${{ github.event.pull_request.number }}
+          path: build/listing/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Run source and unit checks
+        env:
+          NOVEL_TRACKER_TEST_LISTING: build/listing
         run: npm run verify:quick
 
       - name: Check the release plan when the version changes
@@ -117,33 +137,16 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Check both iPhone Duo layouts and rotations
-        run: npm run build && npm run store:duo:preview
-
-      - name: Capture Chrome and Firefox listing previews
-        run: npm run store:desktop:preview
-
-      - name: Upload shared desktop listing previews
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: desktop-listing-preview-pr${{ github.event.pull_request.number }}
-          path: build/desktop-preview/
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload Duo browser previews for layout review
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: duo-layout-preview-pr${{ github.event.pull_request.number }}
-          path: build/duo-preview/
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Download exact Chrome package
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: chrome-package-pr${{ github.event.pull_request.number }}
           path: candidate/chrome
+
+      - name: Check desktop and Duo layouts against the packaged UI
+        run: |
+          unzip -q candidate/chrome/*.zip -d dist
+          npm run store:layouts
 
       - name: Download exact API candidate
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
@@ -281,17 +284,6 @@ jobs:
         run: |
           bundle exec ruby tests/apple-installer-certificate.test.rb
           bundle exec ruby tests/app-store-release.test.rb
-
-      - name: Render artwork and check listing screenshots
-        run: npm run store:assets
-
-      - name: Upload branding preview
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: branding-pr${{ github.event.pull_request.number }}
-          path: build/brand/
-          if-no-files-found: error
-          retention-days: 14
 
       - name: Package and compile Safari apps
         env:

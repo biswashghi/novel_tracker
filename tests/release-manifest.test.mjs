@@ -13,10 +13,12 @@ const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), '
 
 const temporary = await mkdtemp(path.join(tmpdir(), 'listing-test-'));
 after(() => rm(temporary, {recursive: true, force: true}));
-const env = { ...process.env, NOVEL_TRACKER_ARTWORK_DIR: temporary };
-execFileSync(process.execPath, ['scripts/generate-store-assets.mjs'], { cwd: root, env });
-execFileSync(process.execPath, ['scripts/listing-assets.mjs'], { cwd: root, env });
-const generated = path.join(temporary, 'listing');
+const generated = process.env.NOVEL_TRACKER_TEST_LISTING || path.join(temporary, 'listing');
+if (!process.env.NOVEL_TRACKER_TEST_LISTING) {
+  execFileSync(process.execPath, ['scripts/listing-assets.mjs'], {
+    cwd: root, env: { ...process.env, NOVEL_TRACKER_ARTWORK_DIR: temporary }
+  });
+}
 
 async function fixture() {
   const directory = await mkdtemp(path.join(temporary, 'novel-release-manifest-'));
@@ -49,6 +51,10 @@ test('release manifest binds all store packages to one version and commit', asyn
 
   const contents = JSON.parse(await readFile(manifest, 'utf8'));
   assert.equal(contents.commit, commit);
+  const reviewed = JSON.parse(await readFile(path.join(root, 'store-assets/listing-sha256.json')));
+  const actual = Object.fromEntries(contents.entries.filter(entry => entry.format).map(entry => [entry.path, entry.sha256]));
+  assert.equal(Object.keys(actual).length, 50);
+  assert.deepEqual(actual, reviewed);
   assert.ok(Number.isInteger(contents.appleBuildNumber));
   assert.match(contents.schemaMigration.version, /^\d{4}_/);
   assert.deepEqual(

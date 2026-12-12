@@ -49,7 +49,6 @@ const expected = [
     format: "png",
     group: "chrome",
   })),
-  { path: "captures.jpg", format: "jpeg", group: "review" },
   { path: "gallery.html" },
   { path: "Chrome.txt" },
   { path: dashboard },
@@ -129,26 +128,84 @@ export async function inspectListing(dir) {
   return entries;
 }
 
-async function build() {
-  const dir = path.join(process.env.NOVEL_TRACKER_ARTWORK_DIR || path.join(root, "build"), "listing");
+const approved = path.join(root, "store-assets");
+const reviewed = [...files.map((f) => f.path), ...tiles];
+const lock = path.join(approved, "listing-sha256.json");
+function stored(name) {
+  return path.join(
+    approved,
+    name.includes("/") && !name.startsWith("browser/") ? "app-store" : "web",
+    name,
+  );
+}
+
+async function approve() {
+  const dir = path.join(root, "build/listing");
+  const entries = await inspectListing(dir);
+  const hashes = {};
+  for (const name of reviewed) {
+    const destination = stored(name);
+    await mkdir(path.dirname(destination), { recursive: true });
+    await copyFile(path.join(dir, name), destination);
+    hashes[name] = entries.find((e) => e.path === name).sha256;
+  }
+  await writeFile(lock, JSON.stringify(hashes, null, 2) + "\n");
+  console.log(
+    "Updated reviewed files in store-assets. Inspect the diff before committing.",
+  );
+}
+
+async function build(fresh) {
+  const dir = path.join(
+    process.env.NOVEL_TRACKER_ARTWORK_DIR || path.join(root, "build"),
+    "listing",
+  );
   const source =
     process.env.NOVEL_TRACKER_CAPTURE_DIR ||
     path.join(root, "store-assets/app-store");
-  const brand = process.env.NOVEL_TRACKER_ARTWORK_DIR || path.join(root, "build/brand");
+  const brand =
+    process.env.NOVEL_TRACKER_ARTWORK_DIR || path.join(root, "build/brand");
+  const hashes = fresh ? null : JSON.parse(await readFile(lock, "utf8"));
+  if (!fresh) {
+    const actual = [];
+    for (const folder of ["app-store", "web"]) {
+      const base = path.join(approved, folder);
+      for (const entry of await readdir(base, {
+        recursive: true,
+        withFileTypes: true,
+      })) {
+        if (entry.isDirectory() || entry.name === ".DS_Store") continue;
+        const file = path.join(entry.parentPath, entry.name);
+        const name = path.relative(base, file);
+        if (!entry.isFile() || stored(name) !== file)
+          throw Error("Unexpected listing input " + name);
+        actual.push(name);
+      }
+    }
+    if (
+      JSON.stringify(actual.sort()) !== JSON.stringify([...reviewed].sort()) ||
+      JSON.stringify(Object.keys(hashes)) !== JSON.stringify(reviewed)
+    )
+      throw Error("Missing, extra or reordered reviewed images");
+  }
   await rm(dir, { recursive: true, force: true });
   for (const group of Object.keys(sets))
     await mkdir(path.join(dir, group), { recursive: true });
   for (const file of files) {
     const dest = path.join(dir, file.path);
-    if (file.group === "browser") {
+    if (!fresh) await copyFile(stored(file.path), dest);
+    else if (file.group === "browser") {
       await sharp(path.join(source, "macos", path.basename(file.path)))
         .resize(1280, 800)
         .jpeg({ quality: 88 })
         .toFile(dest);
     } else await copyFile(path.join(source, file.path), dest);
   }
-  for (const name of [...tiles, "captures.jpg"])
-    await copyFile(path.join(brand, name), path.join(dir, name));
+  for (const name of tiles)
+    await copyFile(
+      fresh ? path.join(brand, name) : stored(name),
+      path.join(dir, name),
+    );
   const plan = loadReleasePlan(version);
   await writeFile(
     path.join(dir, "Chrome.txt"),
@@ -211,6 +268,20 @@ async function build() {
       ),
     ].join("\n"),
   );
-  console.log("Verified listing files:", (await inspectListing(dir)).length);
+  const entries = await inspectListing(dir);
+  if (hashes) {
+    for (const entry of entries.filter((e) => e.format)) {
+      if (hashes[entry.path] !== entry.sha256)
+        throw Error(
+          "Reviewed file changed: " +
+            entry.path +
+            ". Review and refresh the listing checksums.",
+        );
+    }
+  }
+  console.log("Verified listing files:", entries.length);
 }
-if (process.argv[1] === fileURLToPath(import.meta.url)) await build();
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes("--approve")) await approve();
+  else await build(process.argv.includes("--fresh"));
+}

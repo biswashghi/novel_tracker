@@ -53,7 +53,7 @@ workflows/release.yml` runs on every push to `main`, does nothing while the
 version already has a `v<version>` tag, and otherwise:
 
 1. builds and validates the Chrome, Firefox, and Safari packages;
-2. captures the listing on Xcode 27.2, then binds all three packages, ordered
+2. validates the committed listing files and binds all three packages, ordered
    images, Chrome dashboard ZIP and gallery to the version and commit in
    `release-manifest.json`;
 3. waits for approval of the `production` GitHub environment (Actions → the
@@ -90,11 +90,18 @@ Firefox builds.
 
 ## Review and recover listing assets
 
-Run **Store artwork and native screenshots** in Actions for a preview. The
-same job runs on relevant pull requests and before production approval.
-For local captures see the [capture guide](../.claude/skills/app-store-screenshots/SKILL.md).
-Use `npm run assets:all` on a Mac with Xcode and Simulator, or
-`npm run store:bundle` to inspect the checked-in samples without Simulator.
+Routine PRs check browser layouts and upload a `listing-review-pr*` gallery.
+A warning signals UI edits without updated artwork. Review the gallery to
+decide whether those changes need new screenshots. The release workflow
+copies the 40 Apple captures, eight shared browser images and two tiles from
+the release commit. Both workflows verify `store-assets/listing-sha256.json`.
+Neither runs Simulator or regenerates the artwork.
+
+To refresh the listing follow the [capture guide](../.claude/skills/app-store-screenshots/SKILL.md).
+Use `npm run assets:all` locally or manually start **Store artwork and native screenshots**
+in Actions. Review the generated files, run `npm run store:approve` and commit
+the images and checksum file. Run `npm run store:bundle` to reproduce the
+release gallery from the committed inputs.
 
 Download the release run's **release-candidate** and open
 `listing/gallery.html`. Check the summary for the source commit and changes.

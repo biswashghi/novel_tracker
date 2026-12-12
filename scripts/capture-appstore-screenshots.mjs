@@ -82,10 +82,12 @@ const DEVICES = [
   },
 ];
 // Opt in so a standard capture still works on older Xcode installations.
+const layoutsOnly = deviceKey === "layouts";
 const previewDuo = deviceKey === "duo-preview";
 const previewDesktop = deviceKey === "desktop-preview";
 function selectDevices(key) {
   if (key === "desktop-preview") return DEVICES.filter((device) => device.key === "mac");
+  if (key === "layouts") return [...DEVICES.filter(d => d.browser), ...duoProfiles(true)];
   if (key === "duo-preview") return duoProfiles(true);
   if (key === "duo") return duoProfiles();
   const all = [...DEVICES, ...duoProfiles()];
@@ -382,7 +384,10 @@ function captureHarness(optionsHtml) {
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
         await document.fonts.ready;
-        await Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})));
+        await Promise.race([
+          Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))),
+          new Promise(resolve => setTimeout(resolve, 1500))
+        ]);
         const card = (id) => document.querySelector(\`#library .card[data-id="\${id}"]\`);
         // The top bar and filter bar stick, so land the target just below both.
         const reveal = (element) => {
@@ -646,6 +651,7 @@ async function startServer(extra, state) {
       return response.end(state.current);
     }
     if (extra[name]) {
+      if (name.endsWith(".html") && !layoutsOnly) console.log("Serving " + name);
       response.setHeader("content-type", MIME[path.extname(name)] || MIME[".html"]);
       if (name.endsWith(".html")) {
         response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:");
@@ -679,7 +685,7 @@ async function startServer(extra, state) {
 async function simctl(args) {
   const { stdout } = await run("xcrun", ["simctl", ...args], {
     encoding: "utf8",
-    timeout: 180_000,
+    timeout: args[0] === "bootstatus" ? 480_000 : 180_000,
   });
   return stdout;
 }
@@ -855,7 +861,13 @@ async function captureSimulator(device, shots, appPath, state) {
         }
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
-      if (!state.ready) throw Error("Safari did not render " + shot.path);
+      if (!state.ready) {
+        const diagnostic = path.join(rootDir, "build", "failed-" + device.folder + ".png");
+        await simctl(["io", device.name, "screenshot",
+          ...(device.side ? ["--display=" + device.screen] : []), diagnostic])
+          .catch(error => console.warn("Cannot save simulator frame:", error.message));
+        throw Error("Safari did not render " + shot.path);
+      }
     }
     // Let the system chrome and scroll animations settle.
     await new Promise((resolve) =>
@@ -891,13 +903,13 @@ async function captureBrowser(device, shots, state) {
     for (const shot of shots) {
       index += 1;
       const target = shotFile(device, index, shot);
-      console.log(`Capturing ${device.key}: ${shot.name}...`);
+      console.log(`${layoutsOnly ? "Checking" : "Capturing"} ${device.folder}: ${shot.name}...`);
       const context = await browser.newContext({
         reducedMotion: "reduce",
         locale: "en-US",
         timezoneId: "UTC",
         viewport: device.viewport,
-        deviceScaleFactor: device.side ? 3 : 2,
+        deviceScaleFactor: layoutsOnly ? 1 : device.side ? 3 : 2,
         isMobile: Boolean(device.side),
         hasTouch: Boolean(device.side),
         colorScheme: shot.dark ? "dark" : "light",
@@ -925,7 +937,7 @@ async function captureBrowser(device, shots, state) {
           ),
         );
       }
-      await page.waitForTimeout(800);
+      if (!layoutsOnly) await page.waitForTimeout(800);
       if (device.side) {
         if (shot.name === "library" || shot.name === "settings") {
           const first = page.locator("#library .card").first();
@@ -961,7 +973,7 @@ async function captureBrowser(device, shots, state) {
                 device.folder + " header overlaps at " + width + "px",
               );
           }
-          await page.waitForTimeout(400);
+          if (!layoutsOnly) await page.waitForTimeout(400);
         }
         await page.locator("#library .card").first().waitFor();
         const overflow = await page.evaluate(
@@ -971,6 +983,12 @@ async function captureBrowser(device, shots, state) {
           throw new Error(
             `${device.folder} ${shot.name} overflows by ${overflow}px`,
           );
+      }
+      if (layoutsOnly) {
+        if (!device.side && await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1))
+          throw Error("Desktop overflow on " + shot.name);
+        await context.close();
+        continue;
       }
       const png = await page.screenshot({ type: "png", animations: "disabled", caret: "hide" });
       await context.close();
@@ -1009,7 +1027,7 @@ async function main() {
     throw new Error(`NOVEL_TRACKER_APP_PATH does not exist: ${appPath}`);
 
   if (
-    devicesToCapture.some((device) => !device.browser) &&
+    !serveOnly && devicesToCapture.some((device) => !device.browser) &&
     !appPath
   ) {
     throw Error(
@@ -1049,11 +1067,12 @@ async function main() {
 
   try {
     for (const device of devicesToCapture) {
-      await mkdir(path.dirname(shotFile(device, 1, SHOTS[0])), {
+      if (!layoutsOnly) await mkdir(path.dirname(shotFile(device, 1, SHOTS[0])), {
         recursive: true,
       });
       const shots = SHOTS.filter(
         (shot) =>
+          (!layoutsOnly || ["library", "settings", "popup", "edit"].includes(shot.name)) &&
           !(device.browser && shot.app) &&
           (!shot.only ||
             shot.only.includes(device.side ? "iphone" : device.key)),

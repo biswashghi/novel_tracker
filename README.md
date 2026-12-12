@@ -115,27 +115,24 @@ Safari app catalogs and promotion tiles. Run `npm run icons` after editing it.
 The extension build also regenerates the four manifest sizes. Safari packaging
 renders each Apple slot at native resolution, with a square opaque iOS master.
 
-Run `npm run store:assets` to create the editable SVGs, PNGs, checksums and
-a screenshot contact sheet in `build/brand/`. Use macOS for the Georgia and
-Helvetica promo typography. PR validation uploads this folder for review.
-The task checks the format, dimensions, order and duplicates of the native
-screenshots without modifying them. Review the contact sheet before release.
+Run `npm run assets:all` on a Mac for a fresh capture. Inspect
+`build/listing/gallery.html`, then run `npm run store:approve` to copy
+the reviewed images and their checksums into `store-assets/`. Commit
+those files with the UI change. This command only updates local files.
+See the [capture guide](.claude/skills/app-store-screenshots/SKILL.md)
+for simulator setup and the optional manual Actions workflow.
 
-Use the [capture guide](.claude/skills/app-store-screenshots/SKILL.md) for
-`npm run store:screenshots`. Only real UI captures belong in
-`store-assets/app-store/`. The files under `store-assets/original/` are historical.
+Run `npm run store:bundle` on any supported development host to verify the
+committed images and assemble the gallery and Chrome ZIP without a simulator.
+PRs also run `npm run store:layouts` against the packaged extension in
+Chromium, checking desktop and both Duo displays in both orientations.
+Releases use the same committed files. See the
+[listing approval and recovery guide](docs/release.md#review-and-recover-listing-assets).
 
-Run `npm run store:duo:preview` after building for four iPhone Duo viewport
-checks. Use `npm run store:duo` for native outer and inner captures with a
-simulator app build. See the capture guide for setup and pose automation.
-The browser previews are never staged for upload. The branding artifact
-includes both native Duo sets. Fastlane stages five shots per display when
-the iOS listing is updated. PR CI also runs `npm run store:desktop:preview`
-after building to capture eight shared Chrome and Firefox previews in
-`build/desktop-preview/macos/`. Release jobs capture fresh images before approval. Run
-`npm run assets:all` for a full local capture, or `npm run store:bundle`
-to preview saved samples. Review `build/listing/gallery.html` and follow
-the [listing approval and recovery guide](docs/release.md#review-and-recover-listing-assets).
+For design work, `npm run store:assets` renders SVGs, PNGs and a contact
+sheet under `build/brand/`. The optional `store:desktop:preview` and
+`store:duo:preview` commands capture browser previews after a build.
+The files in `store-assets/original/` are historical.
 
 ## Development and Local Testing
 
