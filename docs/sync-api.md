@@ -168,6 +168,26 @@ Returns up to 1,000 mutations visible after the cursor plus the next cursor and
 cursor performs the initial account pull. The server returns tombstones as
 ordinary `novel.delete` mutations so clients suppress stale updates.
 
+The log is not kept forever. Each night the server deletes `sync_mutations`
+rows and receipts older than 30 days and records the highest deleted sequence
+as the account's `log_floor_sequence`. A pull whose cursor is below it,
+including a missing cursor, is answered from the canonical `state` instead,
+rewritten as ordinary mutations in pages of whole novels:
+
+- one `novel.patch` per group of field registers that share a clock, at that
+  clock and with the register's `serverSequence`;
+- one `checkpoint.record` per kept chapter event, at its `readAt`;
+- for a novel past generation 1, a `novel.delete` and `novel.restore` for each
+  earlier generation at origin clocks, so a device holding an older generation
+  catches up;
+- a `novel.delete` at `deletedAt` for a tombstone.
+
+Their ids start with `snapshot:`, the intermediate cursors with `snapshot:`
+too, and the last page returns the sequence the state was read at, so the
+client continues with the log. Mutations that also appear in the log after
+that point replay idempotently. Clients already apply all of this, so it needs
+no new API version, but a cold pull no longer returns the original mutations.
+
 ## `DELETE /v1/account/data`
 
 Erases everything synced to the account — states, mutations, receipts, id
