@@ -78,7 +78,8 @@ wedging that account permanently.
 `index` is the mutation's position in the submitted array and is the field
 clients should match on — the one mutation an id cannot identify is the one
 rejected for having no usable id. Current reasons are `invalid-mutation`,
-`payload-too-large` and `too-many-fields` (see schema evolution below).
+`payload-too-large`, `too-many-fields` (see schema evolution below) and
+`invalid-history-floor` (see history floor below).
 
 ### Schema evolution
 
@@ -119,6 +120,30 @@ A new synced field therefore needs no protocol version. Ship the server first,
 then the client that writes the field, and add the name to `FIELD_NAMES` in the
 version that should display it.
 
+### History floor
+
+Chapter history is capped per novel by a replicated floor, the `historyFloor`
+field: `{ at: <clock>, count: <integer> }`.
+
+- **Eviction.** Every replica drops the novel's chapter events whose `readAt`
+  is at or below `at`, and ignores any later checkpoint at or below it. That is
+  what keeps replay idempotent once an event id is gone.
+- **Merge.** The floor is a max-register, not LWW: the higher `at` wins (then
+  the higher `count`) whatever the clocks, because a replica that has evicted
+  reads cannot take them back for a lower floor.
+- **Authoring.** A client raises the floor after recording a read, once at
+  least `HISTORY_EVICT_BATCH` (100) of the novel's reads are both outside its
+  newest `HISTORY_KEEP_COUNT` (500) and older than `HISTORY_KEEP_MS` (400
+  days). `count` adds the reads it collapses to the previous count, and the
+  library shows `count` plus the remaining history as chapters read.
+- **Validation.** The server rejects, with `invalid-history-floor`, a malformed
+  floor or one at or above the novel's newest read. A re-link therefore sends
+  the floor after the novel's reads.
+
+Clients up to 1.2.0 ignore the field and keep their own history, but adopt the
+server's capped history with the canonical `state`, so their chapters-read
+count can drop to the remaining history.
+
 ### `state` and `appliedMutations`
 
 `state` is the full canonical blob and is **omitted** when a batch applied no
@@ -133,10 +158,8 @@ their own bounded replay map (`MAX_APPLIED_MUTATIONS`) and must restore it when
 adopting a canonical blob.
 
 Replaying an already-applied mutation is safe without that map: checkpoint
-events dedupe by event id, field patches lose LWW to newer clocks, and
-delete/restore are generation-guarded. Chapter history is deliberately *not*
-capped — the event-id map is what makes replay idempotent, so capping it would
-need a replicated per-novel history floor first.
+events dedupe by event id or fall at or below the history floor, field patches
+lose LWW to newer clocks, and delete/restore are generation-guarded.
 
 ## `GET /v1/sync?cursor=opaque-cursor`
 
@@ -144,6 +167,26 @@ Returns up to 1,000 mutations visible after the cursor plus the next cursor and
 `hasMore`. A missing
 cursor performs the initial account pull. The server returns tombstones as
 ordinary `novel.delete` mutations so clients suppress stale updates.
+
+The log is not kept forever. Each night the server deletes `sync_mutations`
+rows and receipts older than 30 days and records the highest deleted sequence
+as the account's `log_floor_sequence`. A pull whose cursor is below it,
+including a missing cursor, is answered from the canonical `state` instead,
+rewritten as ordinary mutations in pages of whole novels:
+
+- one `novel.patch` per group of field registers that share a clock, at that
+  clock and with the register's `serverSequence`;
+- one `checkpoint.record` per kept chapter event, at its `readAt`;
+- for a novel past generation 1, a `novel.delete` and `novel.restore` for each
+  earlier generation at origin clocks, so a device holding an older generation
+  catches up;
+- a `novel.delete` at `deletedAt` for a tombstone.
+
+Their ids start with `snapshot:`, the intermediate cursors with `snapshot:`
+too, and the last page returns the sequence the state was read at, so the
+client continues with the log. Mutations that also appear in the log after
+that point replay idempotently. Clients already apply all of this, so it needs
+no new API version, but a cold pull no longer returns the original mutations.
 
 ## `DELETE /v1/account/data`
 
