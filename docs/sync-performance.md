@@ -52,18 +52,18 @@ more samples before changing those lookups. The stale snapshot median also
 varied from 38 to 43 ms. Single-page idle cycles now use one GET instead of
 two. The server still validates and applies mutations in request order.
 
-## Staging trial
+## Readiness and log rotation
 
-The staging overlay probes the API every five seconds during startup, then
+The shared Compose configuration probes the API every five seconds during startup, then
 every 30 seconds with four retries and a five-second timeout. This schedules
 about 2,880 probes per day instead of 17,280. Slow failures add timeout time.
-The production deploy script polls readiness independently. Staging rotates
+The production deploy script polls readiness independently. Docker rotates
 each service's JSON logs at 10 MiB with up to three files per container.
 
-Before promoting the overlay settings, compare matched 24-hour windows
+After rollout, compare matched 24-hour windows
 including cleanup and backup. Record probe counts, CPU, peak memory, log
 growth, time to detect and recover from a database outage, and whether
-retained logs cover incidents. Reverting the staging overlay settings and
+retained logs cover incidents. Reverting the shared probe and logging settings and
 recreating the containers restores the previous behavior. Keep production
 rollout gated on a verified off-host backup and isolated restore.
 
