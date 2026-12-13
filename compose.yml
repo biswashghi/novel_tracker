@@ -1,5 +1,12 @@
+x-bounded-logs: &bounded-logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
+    logging: *bounded-logs
     image: postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
     environment:
       POSTGRES_DB: novel_tracker
@@ -12,6 +19,7 @@ services:
       retries: 12
 
   keycloak:
+    logging: *bounded-logs
     image: quay.io/keycloak/keycloak@sha256:be6a86215213145bfb4fb3e2b3ab982a806d00262655abdcf3ffa6a38d241c7c
     command: start --import-realm
     environment:
@@ -30,6 +38,7 @@ services:
       postgres:
         condition: service_healthy
   api:
+    logging: *bounded-logs
     image: ${NOVEL_API_IMAGE:-novel-tracker-api:local}
     environment:
       DATABASE_URL: postgresql://novel_tracker:${POSTGRES_PASSWORD}@postgres:5432/novel_tracker
@@ -62,6 +71,8 @@ services:
           "-e",
           "fetch('http://127.0.0.1:3000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
-      interval: 5s
+      start_period: 30s
+      start_interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 24
+      retries: 4

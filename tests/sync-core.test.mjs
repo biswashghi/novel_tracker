@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   applyMutation,
+  applyMutationInPlace,
   applyMutationBatch,
   createSyncState,
   fieldCountAfter,
@@ -407,4 +408,23 @@ test("the next floor keeps the newest reads and anything read within the keep wi
   assert.deepEqual(nextHistoryFloor(dailyForTwoYears, now), { at: baseClock(now - 501 * day), count: 200 });
   const twiceDailyForOneYear = novelReadDaysAgo(Array.from({ length: 700 }, (_, index) => (700 - index) / 2));
   assert.equal(nextHistoryFloor(twiceDailyForOneYear, now), null);
+});
+
+test("transaction-owned state matches sequential immutable application, including replay", () => {
+  let expected = createSyncState({ deviceId: deviceA, now: 0 });
+  delete expected.appliedMutations;
+  const state = structuredClone(expected);
+  const original = expected;
+  for (const change of [
+    mutation(),
+    mutation({ type: "novel.patch", mutationId: "new", clock: baseClock(300), payload: { title: "New" } }),
+    mutation({ type: "novel.patch", mutationId: "old", clock: baseClock(200), payload: { title: "Old" } }),
+    mutation(),
+    mutation({ type: "novel.delete", mutationId: "del", clock: baseClock(400), payload: {} })
+  ]) {
+    expected = applyMutation(expected, change, { now: 500 });
+    applyMutationInPlace(state, change, { now: 500 });
+    assert.deepEqual(state, expected);
+  }
+  assert.deepEqual(original.novels, {});
 });

@@ -99,3 +99,19 @@ production-validate:
 
 deployment-test:
 	bash tests/deploy-production.test.sh
+
+# Dedicated disposable stack, separate from staging and local development.
+.PHONY: sync-benchmark
+sync-benchmark: override STAGING_PROJECT := nt-perf-$(shell date +%s)
+sync-benchmark: export NOVEL_API_IMAGE = $(or $(BENCHMARK_IMAGE),novel-tracker-api:benchmark)
+sync-benchmark: export NOVEL_API_STAGING_PORT = 18792
+sync-benchmark: export NOVEL_AUTH_STAGING_PORT = 18793
+sync-benchmark: AUTH_URL = http://localhost:18793
+sync-benchmark: KEYCLOAK_ISSUER = http://localhost:18793/realms/novel-tracker
+sync-benchmark:
+	@set -eu; \
+	  compose() { $(STAGING_COMPOSE) -f compose.benchmark.yml "$$@"; }; \
+	  trap 'compose down --volumes' EXIT; \
+	  compose up -d $(if $(BENCHMARK_IMAGE),--no-build,--build) --wait; \
+	  curl -fs --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:18793/realms/novel-tracker/.well-known/openid-configuration >/dev/null || exit 1; \
+	  node scripts/benchmark-sync.mjs $(STAGING_PROJECT)

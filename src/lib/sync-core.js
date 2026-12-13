@@ -274,7 +274,12 @@ function applyCheckpoint(novel, payload, mutation) {
 }
 
 export function applyMutation(inputState, mutation, options) {
-  const state = clone(inputState);
+  return applyMutationInPlace(clone(inputState), mutation, options);
+}
+
+// Only for an exclusively owned state, such as a row decoded inside a
+// transaction. Unlike applyMutationBatch, this preserves server input order.
+export function applyMutationInPlace(state, mutation, options) {
   applyMutationTo(state, mutation, options);
   pruneAppliedMutations(state);
   return state;
@@ -369,12 +374,19 @@ export function applyMutationBatch(state, mutations, options) {
 
 export function purgeExpiredTombstones(inputState, now = Date.now()) {
   const state = clone(inputState);
+  purgeExpiredTombstonesInPlace(state, now);
+  return state;
+}
+
+export function purgeExpiredTombstonesInPlace(state, now = Date.now()) {
+  const expiredIds = [];
   for (const [id, novel] of Object.entries(state.novels)) {
     if (novel.lifecycle === "deleted" && now - Number(novel.deletedAtMs || now) >= TOMBSTONE_RETENTION_MS) {
+      expiredIds.push(id);
       delete state.novels[id];
     }
   }
-  return state;
+  return expiredIds;
 }
 
 export function materializeNovel(novel) {
