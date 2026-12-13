@@ -81,9 +81,11 @@ prepare_release() {
 }
 
 create_recovery_point() {
-  if compose ps --status running --services | grep -qx postgres; then
-    sudo systemctl start novel-tracker-backup.service
-    sudo systemctl start novel-tracker-backup-verify.service
+  local running
+  running="$(compose ps --status running --services)" || return 1
+  if grep -qx postgres <<<"$running"; then
+    sudo systemctl start novel-tracker-backup.service || return 1
+    sudo systemctl start novel-tracker-backup-verify.service || return 1
   else
     echo "No existing database is running; skipping the pre-deployment recovery point."
   fi

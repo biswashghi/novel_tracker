@@ -9,6 +9,16 @@ TRACE_FILE="$(mktemp)"
 PUBLIC_RESULT=0
 trap 'rm -f "$TRACE_FILE"' EXIT
 trace() { printf '%s\n' "$1" >>"$TRACE_FILE"; }
+# main calls recovery in a conditional, which suppresses Bash errexit.
+(
+  compose() { echo postgres; }
+  sudo() { trace "$3"; [[ "$3" != novel-tracker-backup.service ]]; }
+  if create_recovery_point; then exit 1; fi
+  diff -u <(echo novel-tracker-backup.service) "$TRACE_FILE"
+  compose() { return 1; }
+  if create_recovery_point; then exit 1; fi
+)
+: >"$TRACE_FILE"
 validate_inputs() { trace validate; }
 acquire_lock() { trace lock; }
 prepare_release() { trace prepare; }
