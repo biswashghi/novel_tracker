@@ -138,7 +138,7 @@ function tokenRecord(tokens, previous = {}, requestedProvider = "") {
  */
 function endServerSession(refreshToken) {
   if (!refreshToken) return;
-  platformFetch(`${AUTH_CONFIG.issuer}/protocol/openid-connect/logout`, {
+  return platformFetch(`${AUTH_CONFIG.issuer}/protocol/openid-connect/logout`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     // A string, not URLSearchParams: Safari's native HTTP bridge forwards
@@ -302,13 +302,20 @@ export async function confirmPendingAccount() {
 
 export async function cancelPendingAccount() {
   const auth = await readAuth();
+  const pendingToken = auth.pending?.refreshToken;
   auth.pending = null;
   await writeAuth(auth);
+  // Keep the message alive during logout, without delaying local cancellation
+  // or revoking the account that was already active on this device.
+  const logout = pendingToken && pendingToken !== auth.active?.refreshToken
+    ? endServerSession(pendingToken)
+    : undefined;
   const platform = getAuthPlatform();
   if (platform.kind === "safari-native") {
     if (auth.active) await platform.storeSharedSession(auth.active);
     else await platform.clearSharedSession();
   }
+  await logout;
   return publicAccount(auth);
 }
 

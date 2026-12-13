@@ -206,3 +206,33 @@ test("an unknown provider is refused before any browser window opens", async () 
     /Unknown sign-in provider: facebook/
   );
 });
+
+test("canceling a switch sends only the pending token to logout and keeps the active account", async (t) => {
+  store.clear();
+  const active = { subject: "original", accessToken: "active", refreshToken: "keep" };
+  store.set(auth.AUTH_STORAGE_KEY, { active, pending: { subject: "other", refreshToken: "cancel" }, lastSubject: "original" });
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    requests.push([url, options.method, Object.fromEntries(new URLSearchParams(options.body))]);
+    return new Response(null, { status: 204 });
+  });
+  const result = await auth.cancelPendingAccount();
+  assert.equal(result.subject, "original");
+  assert.equal(result.needsAccountConfirmation, false);
+  assert.deepEqual(store.get(auth.AUTH_STORAGE_KEY).active, active);
+  await auth.cancelPendingAccount();
+  assert.deepEqual(requests, [[auth.AUTH_CONFIG.issuer + "/protocol/openid-connect/logout", "POST", {
+    client_id: auth.AUTH_CONFIG.clientId, refresh_token: "cancel"
+  }]]);
+});
+
+test("canceling while offline still clears the pending sign-in and stays signed out", async (t) => {
+  store.clear();
+  store.set(auth.AUTH_STORAGE_KEY, { pending: { refreshToken: "cancel" }, lastSubject: "original" });
+  const request = t.mock.method(globalThis, "fetch", async () => { throw new Error("offline"); });
+  const result = await auth.cancelPendingAccount();
+  assert.equal(request.mock.callCount(), 1);
+  assert.equal(result.signedIn, false);
+  assert.equal(result.needsAccountConfirmation, false);
+  assert.equal(result.lastSubject, "original");
+});
