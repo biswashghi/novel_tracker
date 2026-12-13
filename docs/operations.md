@@ -37,14 +37,16 @@ their respective hosts. Scripts read secrets directly from root-owned
 
 `novel-tracker-backup.timer` creates a PostgreSQL custom-format backup every
 night under `/var/backups/novel-tracker`. Each dump has a SHA-256 sidecar,
-files are mode `0600`, and backups older than 14 days are deleted. Production
-backups require `NOVEL_BACKUP_RCLONE_REMOTE` in
-`/etc/novel-tracker/app.env`; it must name storage in a different provider or
-failure domain. `rclone` and its restricted configuration must be installed on
-the VPS. Set `NOVEL_BACKUP_REQUIRE_OFFSITE=0` only for local recovery testing.
+files are mode `0600`, and backups older than 14 days are deleted. Hetzner full-server
+backups provide the host-loss fallback. Recovery after host loss depends
+on the most recent provider backup. The local dump can be newer.
 
-Every deployment of an existing database blocks until a fresh backup is copied
-off-host and restored successfully into an isolated PostgreSQL container.
+Every deployment with a running database requires a fresh dump, checksum
+verification and a successful restore into an isolated PostgreSQL container.
+An additional copy via rclone is optional. To enable it, install rclone with
+restricted credentials and set `NOVEL_BACKUP_RCLONE_REMOTE` in
+`/etc/novel-tracker/app.env`. A configured upload must succeed.
+Set `NOVEL_BACKUP_REQUIRE_OFFSITE=1` to also fail if the remote is missing.
 `novel-tracker-backup-verify.timer` repeats the restore drill weekly.
 
 Run and inspect a backup manually:

@@ -33,6 +33,20 @@ if main; then
 fi
 diff -u <(printf '%s\n' validate lock prepare recovery deploy health configure route public rollback) "$TRACE_FILE"
 
+: >"$TRACE_FILE"
+# main calls recovery in a conditional, which suppresses Bash errexit.
+(
+  # shellcheck source=scripts/remote/deploy-production.sh
+  source "$ROOT_DIR/scripts/remote/deploy-production.sh"
+  compose() { echo postgres; }
+  sudo() { trace "$3"; [[ "$3" != novel-tracker-backup.service ]]; }
+  if create_recovery_point; then exit 1; fi
+  diff -u <(echo novel-tracker-backup.service) "$TRACE_FILE"
+  compose() { return 1; }
+  if create_recovery_point; then exit 1; fi
+)
+: >"$TRACE_FILE"
+
 # Apple provider bootstrap is part of the immutable API image and the remote
 # deployment installs, runs, and schedules it. These assertions keep a future
 # deployment refactor from silently dropping one side of that contract.

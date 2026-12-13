@@ -25,8 +25,10 @@ cleanup() { docker rm -f "$container_name" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 docker run -d --name "$container_name" -e POSTGRES_PASSWORD=restore-verification-only "$POSTGRES_IMAGE" >/dev/null
+# The entrypoint starts a socket-only temporary server during initdb.
+# Wait for the final server before creating the restore database.
 for attempt in $(seq 1 30); do
-  if docker exec "$container_name" pg_isready -U postgres >/dev/null 2>&1; then break; fi
+  if docker exec "$container_name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then break; fi
   [[ "$attempt" -lt 30 ]] || { echo "Restore-verification database did not become ready." >&2; exit 1; }
   sleep 1
 done
