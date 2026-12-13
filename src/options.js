@@ -1045,19 +1045,27 @@ importFileInput.addEventListener("change", async (event) => {
    SIGN IN
 ========================================================= */
 
+function confirmAccountSwitch({ pendingEmail, pendingProvider }) {
+  const dialog = document.querySelector("#account-switch");
+  const name = providerName(pendingProvider);
+  const account = name ? `your ${name} account` : "the new account";
+  document.querySelector("#account-switch-target").textContent =
+    pendingEmail ? `${account} (${pendingEmail})` : account;
+
+  // Escape preserves a dialog's last return value, even after a previous merge.
+  dialog.returnValue = "cancel";
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "merge"), { once: true });
+    dialog.showModal();
+  });
+}
+
 async function startSignIn(provider) {
   await requireFirefoxSyncDataConsent();
   let snapshot = await sendMessage("novel-tracker:account-sign-in", { provider });
 
   if (snapshot.account?.needsAccountConfirmation) {
-    const email = snapshot.account.pendingEmail || "the new account";
-    // Switching providers lands here too, since Apple and Google are different
-    // subjects — name the provider so the choice isn't just an unfamiliar email.
-    const name = providerName(snapshot.account.pendingProvider);
-    const target = name ? `${email} (${name})` : email;
-    const confirmed = window.confirm(
-      `This sign-in uses a different sync account. Merge this device's library into ${target}?`
-    );
+    const confirmed = await confirmAccountSwitch(snapshot.account);
     snapshot = await sendMessage(confirmed ? "novel-tracker:account-confirm" : "novel-tracker:account-cancel");
   }
 
