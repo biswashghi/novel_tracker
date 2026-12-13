@@ -19,7 +19,7 @@ the code-controlled release blockers it identified:
   database, schema, identity configuration, version, and commit;
 - API v1 is explicit in every client and response; old versions remain supported
   until every known installation has moved, then retire through one evidence gate;
-- deployment requires an off-host pre-deploy backup, isolated restore proof,
+- deployment requires a fresh pre-deploy database backup, isolated restore proof,
   immutable-image readiness, and a health-verified rollback; restore drills
   also run weekly;
 - third-party Actions and the Ruby/Apple toolchain are locked, with automated
@@ -31,8 +31,7 @@ or human/platform evidence and are intentionally release-blocking:
 
 1. re-enter publisher and VPS credentials as production-environment secrets,
    create separate staging credentials, then remove the repository-wide copies;
-2. configure separate staging infrastructure and independent off-host rclone
-   destinations for staging and production;
+2. configure separate staging infrastructure and confirm provider backup coverage;
 3. complete signed Chrome/Firefox and physical macOS/iPhone/iPad checks;
 4. leave `RELEASES_ENABLED` false until those items and the scheduled readiness
    alert destination are confirmed.
@@ -373,7 +372,7 @@ Improve the existing digest deployment as follows:
 
 1. Snapshot the current image digest, Compose files, route, Keycloak
    configuration version, and schema version into a release directory.
-2. Verify an off-host backup and migration preconditions.
+2. Verify the database backup and migration preconditions.
 3. Pull the candidate by digest and run migrations.
 4. Start the candidate and wait on `/ready`, not `/health` alone.
 5. Run authenticated smoke/synthetic checks.

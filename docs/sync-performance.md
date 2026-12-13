@@ -65,7 +65,7 @@ including cleanup and backup. Record probe counts, CPU, peak memory, log
 growth, time to detect and recover from a database outage, and whether
 retained logs cover incidents. Reverting the shared probe and logging settings and
 recreating the containers restores the previous behavior. Keep production
-rollout gated on a verified off-host backup and isolated restore.
+rollout gated on a fresh database backup and isolated restore.
 
 In the local outage trial the first API probe succeeded after five seconds.
 Stopping PostgreSQL dropped an idle pool connection. The API stayed running,
