@@ -4,13 +4,13 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import pg from "pg";
 import {
   acceptsHistoryFloor,
-  applyMutation,
+  applyMutationInPlace,
   createSyncState,
   fieldCountAfter,
   findCanonicalNovelId,
   isKnownMutationType,
   MAX_FIELDS_PER_NOVEL,
-  purgeExpiredTombstones,
+  purgeExpiredTombstonesInPlace,
   TOMBSTONE_RETENTION_MS
 } from "../src/lib/sync-core.js";
 import { clampMutationClock } from "../src/lib/sync-policy.js";
@@ -63,6 +63,11 @@ const MAX_MUTATION_JSON_BYTES = 8 * 1024;
 // slack covers the JSON envelope around the array.
 const BODY_LIMIT_BYTES = MAX_MUTATIONS_PER_BATCH * MAX_MUTATION_JSON_BYTES + 64 * 1024;
 const app = Fastify({ logger: true, bodyLimit: BODY_LIMIT_BYTES });
+// pg removes disconnected idle clients itself. Without a listener the pool's
+// error event terminates Node before readiness can report the outage.
+database.on("error", (error) => {
+  app.log.error({ code: error.code }, "Lost idle PostgreSQL connection");
+});
 const SYNC_PAGE_SIZE = 1000;
 const RATE_WINDOW_MS = 60 * 1000;
 const RATE_REQUESTS_PER_WINDOW = 120;
@@ -164,14 +169,29 @@ async function lockedState(client, subject) {
   const row = await client.query("SELECT state, sequence FROM sync_states WHERE subject = $1 FOR UPDATE", [subject]);
   if (row.rowCount) {
     const state = row.rows[0].state;
-    // Stripped before persisting (receipts are the durable dedup), so states
-    // written by this version arrive without it.
-    state.appliedMutations ||= {};
     return { state, sequence: Number(row.rows[0].sequence) };
   }
   const state = createSyncState();
+  delete state.appliedMutations;
   await client.query("INSERT INTO sync_states (subject, state) VALUES ($1, $2)", [subject, state]);
   return { state, sequence: 0 };
+}
+
+// Both push and scheduled cleanup hold the state row lock. Record permanent
+// exclusions before processing any offline mutations in the same transaction.
+async function purgeLockedTombstones(client, subject, state) {
+  const ids = purgeExpiredTombstonesInPlace(state);
+  if (!ids.length) return false;
+  await client.query(
+    `INSERT INTO purged_novel_ids (subject, canonical_novel_id)
+     SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING`,
+    [subject, ids]
+  );
+  await client.query(
+    "DELETE FROM sync_mutations WHERE subject = $1 AND mutation->>'novelId' = ANY($2::text[])",
+    [subject, ids]
+  );
+  return true;
 }
 
 async function canonicalNovelId(client, subject, state, mutation) {
@@ -198,7 +218,8 @@ app.post(API_CONTRACTS.v1.endpoints.pushMutations.path, async (request, reply) =
   try {
     await client.query("BEGIN");
     let { state, sequence } = await lockedState(client, request.userSubject);
-    state = purgeExpiredTombstones(state);
+    const legacyReceipts = Object.hasOwn(state, "appliedMutations");
+    const cleaned = await purgeLockedTombstones(client, request.userSubject, state);
     const acknowledgedMutationIds = [];
     const rejectedMutations = [];
     const novelIdMappings = [];
@@ -266,7 +287,7 @@ app.post(API_CONTRACTS.v1.endpoints.pushMutations.path, async (request, reply) =
         generation: currentNovel?.lifecycle === "active" ? currentNovel.generation : original.generation,
         serverSequence: sequence
       });
-      state = applyMutation(state, mutation);
+      applyMutationInPlace(state, mutation);
       appliedCount += 1;
       await client.query(
         "INSERT INTO sync_mutations (subject, mutation_id, sequence, mutation) VALUES ($1, $2, $3, $4)",
@@ -279,11 +300,13 @@ app.post(API_CONTRACTS.v1.endpoints.pushMutations.path, async (request, reply) =
     // bound and get rewritten on every batch. Strip it before persisting —
     // replay safety comes from receipts plus structurally idempotent
     // re-application (see docs/sync-api.md).
-    delete state.appliedMutations;
-    await client.query(
-      "UPDATE sync_states SET state = $2, sequence = $3, updated_at = now() WHERE subject = $1",
-      [request.userSubject, state, sequence]
-    );
+    if (appliedCount || cleaned || legacyReceipts) {
+      delete state.appliedMutations;
+      await client.query(
+        "UPDATE sync_states SET state = $2, sequence = $3, updated_at = now() WHERE subject = $1",
+        [request.userSubject, state, sequence]
+      );
+    }
     await client.query("COMMIT");
     return {
       acknowledgedMutationIds,
@@ -464,22 +487,8 @@ async function purgeExpiredServerTombstones() {
           [lastSubject, subjects.at(-1)]
         );
         for (const row of rows.rows) {
-          const expiredIds = Object.values(row.state.novels || {})
-            .filter((novel) => novel.lifecycle === "deleted" && Date.now() - Number(novel.deletedAtMs || Date.now()) >= TOMBSTONE_RETENTION_MS)
-            .map((novel) => novel.id);
-          if (expiredIds.length) {
-            const state = purgeExpiredTombstones(row.state);
-            await client.query(
-              `INSERT INTO purged_novel_ids (subject, canonical_novel_id)
-               SELECT $1, unnest($2::text[])
-               ON CONFLICT DO NOTHING`,
-              [row.subject, expiredIds]
-            );
-            await client.query("UPDATE sync_states SET state = $2, updated_at = now() WHERE subject = $1", [row.subject, state]);
-            await client.query(
-              "DELETE FROM sync_mutations WHERE subject = $1 AND mutation->>'novelId' = ANY($2::text[])",
-              [row.subject, expiredIds]
-            );
+          if (await purgeLockedTombstones(client, row.subject, row.state)) {
+            await client.query("UPDATE sync_states SET state = $2, updated_at = now() WHERE subject = $1", [row.subject, row.state]);
           }
           await truncateSyncLog(client, row.subject);
         }

@@ -1404,3 +1404,51 @@ test("linking shows a novel under another and unlinking brings it back, never in
   await linkNovel(webnovel.id, "");
   assert.equal((await getNovels()).find((novel) => novel.id === webnovel.id).aliasOf, "");
 });
+
+test("idle sync confirms the account after exactly one pass through all pages", async () => {
+  globalThis.localStorage.clear();
+  const { syncLibrary } = await import("../src/lib/sync-service.js");
+  const { SyncClient } = await import("../src/lib/sync-client.js");
+  const calls = [];
+  const client = new SyncClient({
+    baseUrl: "https://example.test",
+    getAccessToken: () => "test",
+    fetchImpl: async (url, options) => {
+      const cursor = new URL(url).searchParams.get("cursor");
+      calls.push([options.method ?? "GET", cursor]);
+      return Response.json({ mutations: [], cursor: cursor ? "2" : "1", hasMore: !cursor });
+    }
+  });
+  await syncLibrary(client, "idle");
+  assert.deepEqual(calls, [["GET", ""], ["GET", "1"]]);
+  assert.equal((await getSyncState()).syncAccounts.idle.cursor, "2");
+  calls.length = 0;
+  await syncLibrary(client, "idle");
+  assert.deepEqual(calls, [["GET", "2"]]);
+});
+
+test("a save during an idle pull is pushed and confirmed before sync finishes", async () => {
+  globalThis.localStorage.clear();
+  const { syncLibrary, libraryWrites } = await import("../src/lib/sync-service.js");
+  const calls = [];
+  await syncLibrary({
+    async pull(state) {
+      calls.push("pull");
+      if (calls.length === 1) {
+        await libraryWrites(() => upsertNovel({
+          title: "In flight", novelHomeUrl: "https://example.test/book",
+          lastReadChapterUrl: "https://example.test/book/1", lastReadChapterLabel: "One"
+        }));
+      }
+      return { state: { ...state, cursor: String(calls.length) } };
+    },
+    async push(state) {
+      calls.push("push");
+      assert.ok(state.pendingMutations.length);
+      return { state: { ...state, pendingMutations: [], cursor: "2" } };
+    }
+  }, "busy");
+  assert.deepEqual(calls, ["pull", "push", "pull"]);
+  assert.equal((await getSyncState()).syncAccounts.busy.cursor, "3");
+  assert.equal((await getNovels())[0].title, "In flight");
+});

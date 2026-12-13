@@ -73,6 +73,26 @@ export async function getSyncStatus() {
   };
 }
 
+export async function syncLibrary(client, subject) {
+  // Network calls stay outside the queue. Decide whether to push only after
+  // merging any local saves that landed during the (possibly paginated) pull.
+  const commit = (base, result, mappings, save) => libraryWrites(async () => {
+    const merged = await mergeSyncResult(base, result, mappings);
+    return (await save(merged)) || merged;
+  });
+  const initial = await libraryWrites(() => prepareSyncForAccount(subject));
+  const pulled = await client.pull(initial);
+  const base = await commit(initial, pulled.state, [], state =>
+    state.pendingMutations.length ? saveSyncState(state) : markAccountSynced(state)
+  );
+  if (!base.pendingMutations.length) return [];
+
+  const pushed = await client.push(base);
+  const saved = await commit(base, pushed.state, pushed.novelIdMappings, saveSyncState);
+  await commit(saved, (await client.pull(saved)).state, [], markAccountSynced);
+  return pushed.rejected || [];
+}
+
 async function synchronize() {
   const account = await getAccountStatus();
   if (!account.signedIn) {
@@ -86,20 +106,7 @@ async function synchronize() {
       clientIdentity: getApiClientIdentity(),
       fetchImpl: platformFetch
     });
-    // The network calls run outside the queue, so saving a chapter never waits
-    // on them; each save merges in what was recorded meanwhile.
-    const commit = (base, result, mappings, save = saveSyncState) => libraryWrites(async () => {
-      const merged = await mergeSyncResult(base, result, mappings);
-      return (await save(merged)) || merged;
-    });
-    let base = await libraryWrites(() => prepareSyncForAccount(account.subject));
-    let state = await commit(base, (await client.pull(base)).state);
-    base = state;
-    const pushed = await client.push(base);
-    state = await commit(base, pushed.state, pushed.novelIdMappings);
-    base = state;
-    await commit(base, (await client.pull(base)).state, [], markAccountSynced);
-    const rejected = pushed.rejected || [];
+    const rejected = await syncLibrary(client, account.subject);
     if (rejected.length) {
       const reasons = [...new Set(rejected.map((item) => item.reason))].join(", ");
       return writeMeta({

@@ -1,13 +1,27 @@
+x-bounded-logs: &bounded-logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
+    logging: *bounded-logs
     volumes:
       - novel-staging-postgres:/var/lib/postgresql/data
   keycloak:
+    logging: *bounded-logs
     ports:
       - "127.0.0.1:${NOVEL_AUTH_STAGING_PORT:-8793}:8080"
     volumes:
       - ./infra/keycloak-realm.e2e.json:/opt/keycloak/data/import/novel-tracker-realm.json:ro
   api:
+    healthcheck:
+      start_period: 30s
+      start_interval: 5s
+      interval: 30s
+      retries: 4
+    logging: *bounded-logs
     build:
       context: .
       dockerfile: server/Dockerfile
