@@ -98,7 +98,8 @@
       "serviceAccountClientId": "novel-tracker-admin",
       "clientRoles": {
         "realm-management": [
-          "manage-users"
+          "manage-users",
+          "manage-identity-providers"
         ]
       }
     },

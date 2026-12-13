@@ -61,6 +61,9 @@ async function waitForKeycloakRealm(timeoutMs = 120_000) {
 }
 
 if (mode === "up") {
+  if (!composeEnvironment.NOVEL_KEYCLOAK_IMAGE) {
+    await run("bash", [path.join(root, "scripts/build-keycloak.sh")]);
+  }
   // Always rebuild the source-backed API image. Reusing a locally cached
   // `novel-tracker-api:local` image can make the extension suite exercise old
   // server behavior while appearing to test the current checkout.
