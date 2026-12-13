@@ -20,9 +20,12 @@ services:
 
   keycloak:
     logging: *bounded-logs
-    image: quay.io/keycloak/keycloak@sha256:be6a86215213145bfb4fb3e2b3ab982a806d00262655abdcf3ffa6a38d241c7c
-    command: start --import-realm
+    image: ${NOVEL_KEYCLOAK_IMAGE:-novel-tracker-keycloak:local}
+    command: start --optimized --import-realm
+    stop_grace_period: 30s
     environment:
+      # Heap only. Leave room for metaspace, native allocations and thread stacks.
+      JAVA_OPTS_KC_HEAP: "-Xms128m -Xmx512m"
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/novel_tracker
       KC_DB_USERNAME: novel_tracker

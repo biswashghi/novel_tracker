@@ -9,6 +9,8 @@ API_DOMAIN="${API_DOMAIN:-}"
 AUTH_DOMAIN="${AUTH_DOMAIN:-}"
 VERIFY_PUBLIC_DEPLOYMENT="${VERIFY_PUBLIC_DEPLOYMENT:-1}"
 API_IMAGE=""
+KEYCLOAK_IMAGE=""
+PREVIOUS_KEYCLOAK=""
 RELEASE_SHA=""
 PREVIOUS_IMAGE=""
 
@@ -33,8 +35,10 @@ validate_inputs() {
   test -s "$RELEASE_FILE"
   test -s "$ROUTE_TEMPLATE"
   API_IMAGE="$(sed -n 's/^NOVEL_API_IMAGE=//p' "$RELEASE_FILE")"
+  KEYCLOAK_IMAGE="$(sed -n 's/^NOVEL_KEYCLOAK_IMAGE=//p' "$RELEASE_FILE")"
   RELEASE_SHA="$(sed -n 's/^NOVEL_RELEASE_SHA=//p' "$RELEASE_FILE")"
   [[ "$API_IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]
+  [[ "$KEYCLOAK_IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+/novel-tracker-keycloak@sha256:[a-f0-9]{64}$ ]]
   [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]]
 }
 
@@ -51,15 +55,18 @@ acquire_lock() {
 prepare_release() {
   PREVIOUS_IMAGE="$(sudo sed -n 's/^NOVEL_API_IMAGE=//p' "$ENV_FILE" 2>/dev/null || true)"
 
+  PREVIOUS_KEYCLOAK="$(sudo sed -n 's/^NOVEL_KEYCLOAK_IMAGE=//p' "$ENV_FILE")"
+  # The first rollback also needs the previous command and provider mount.
+  if [[ -n "$PREVIOUS_IMAGE" ]]; then
+    for file in compose.yml compose.production.yml; do
+      sudo cp "$APP_DIR/$file" "$APP_DIR/$file.previous"
+    done
+  fi
   sudo install -d -m 0755 "$APP_DIR" "$APP_DIR/infra" "$APP_DIR/scripts"
   sudo install -m 0644 /tmp/novel-compose.yml "$APP_DIR/compose.yml"
   sudo install -m 0644 /tmp/novel-compose.production.yml "$APP_DIR/compose.production.yml"
   sudo install -m 0644 /tmp/novel-keycloak-realm.json "$APP_DIR/infra/keycloak-realm.json"
   sudo install -m 0755 /tmp/novel-configure-keycloak.sh "$APP_DIR/scripts/configure-keycloak.sh"
-  sudo install -m 0755 /tmp/novel-install-keycloak-apple-provider.sh "$APP_DIR/scripts/install-keycloak-apple-provider.sh"
-  # Install and verify the trusted JAR before Compose can mount it into
-  # Keycloak. A missing or altered artifact aborts the deployment here.
-  sudo "$APP_DIR/scripts/install-keycloak-apple-provider.sh" "$APP_DIR/providers"
   sudo install -m 0755 /tmp/novel-backup-vps.sh "$APP_DIR/scripts/backup-vps.sh"
   sudo install -m 0755 /tmp/novel-verify-backup.sh "$APP_DIR/scripts/verify-backup.sh"
   sudo install -m 0755 /tmp/novel-deploy-production.sh "$APP_DIR/scripts/deploy-production.sh"
@@ -69,6 +76,7 @@ prepare_release() {
   sudo install -m 0644 /tmp/novel-tracker-backup-verify.timer /etc/systemd/system/novel-tracker-backup-verify.timer
   sudo systemctl daemon-reload
   set_env NOVEL_API_IMAGE "$API_IMAGE"
+  set_env NOVEL_KEYCLOAK_IMAGE "$KEYCLOAK_IMAGE"
   set_env AUTH_HOST "$AUTH_DOMAIN"
   set_env AUTH_URL "https://${AUTH_DOMAIN}"
   set_env KEYCLOAK_ISSUER "https://${AUTH_DOMAIN}/realms/novel-tracker"
@@ -91,17 +99,30 @@ create_recovery_point() {
   fi
 }
 
+restore_release_config() {
+  [[ -n "$PREVIOUS_IMAGE" ]] || return 0
+  local file
+  for file in compose.yml compose.production.yml; do
+    sudo cp "$APP_DIR/$file.previous" "$APP_DIR/$file" || return 1
+  done
+  set_env NOVEL_API_IMAGE "$PREVIOUS_IMAGE" || return 1
+  set_env NOVEL_KEYCLOAK_IMAGE "$PREVIOUS_KEYCLOAK"
+}
+
 rollback_release() {
   [[ -n "$PREVIOUS_IMAGE" ]] || return 0
   echo "Rolling Novel Tracker back to ${PREVIOUS_IMAGE}." >&2
-  set_env NOVEL_API_IMAGE "$PREVIOUS_IMAGE"
+  restore_release_config || return 1
   compose pull api || true
-  compose up -d --no-build || true
+  drain_before_database_change || return 1
+  compose up -d --no-build || return 1
   local attempt
   for attempt in $(seq 1 30); do
     # The immediately previous production image can predate /ready. Its
     # liveness endpoint is the stable backward-compatible rollback contract.
-    if sudo docker exec shared-caddy wget -qO- "http://novel-api:3000/health" </dev/null >/dev/null 2>&1; then
+    if sudo docker exec shared-caddy wget -qO- "http://novel-api:3000/health" </dev/null >/dev/null 2>&1 &&
+      sudo docker exec shared-caddy wget -qO- \
+        "http://novel-auth:8080/realms/novel-tracker/.well-known/openid-configuration" </dev/null >/dev/null; then
       echo "Rollback is ready on ${PREVIOUS_IMAGE}." >&2
       return 0
     fi
@@ -111,8 +132,25 @@ rollback_release() {
   return 1
 }
 
+# Keep the database available while Keycloak deregisters from JDBC discovery.
+# An API-only update must not interrupt sign-in. Compose compares both the
+# service config hash and image ID when deciding to recreate a container.
+drain_before_database_change() {
+  local current actual desired image
+  current="$(compose ps -q postgres)" || return 1
+  [[ -n "$current" ]] || return 0
+  actual="$(sudo docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}} {{.Image}}' "$current")" || return 1
+  desired="$(compose config --hash postgres)" || return 1
+  image="$(compose config --images postgres)" || return 1
+  image="$(sudo docker image inspect -f '{{.Id}}' "$image")" || return 1
+  if [[ "$actual" != "${desired#postgres } $image" ]]; then
+    compose stop -t 30 api keycloak || return 1
+  fi
+}
+
 deploy_release() {
-  compose pull api keycloak postgres
+  compose pull api keycloak postgres || return 1
+  drain_before_database_change || return 1
   compose up -d --no-build
 }
 
@@ -133,7 +171,7 @@ wait_for_health() {
 }
 
 configure_services() {
-  "$APP_DIR/scripts/configure-keycloak.sh"
+  "$APP_DIR/scripts/configure-keycloak.sh" || return 1
   sudo install -m 0644 /tmp/novel-tracker-apple-secret.service /etc/systemd/system/novel-tracker-apple-secret.service
   sudo install -m 0644 /tmp/novel-tracker-apple-secret.timer /etc/systemd/system/novel-tracker-apple-secret.timer
   sudo systemctl daemon-reload
@@ -142,7 +180,7 @@ configure_services() {
   # The timer's first calendar event may be weeks away. Start the oneshot now
   # so a missing provider is created on the first deployment and an existing
   # provider receives a fresh client secret on every later deployment.
-  sudo systemctl start novel-tracker-apple-secret.service
+  sudo systemctl start novel-tracker-apple-secret.service || return 1
   sudo systemctl enable --now novel-tracker-apple-secret.timer
 }
 
@@ -168,7 +206,7 @@ main() {
   validate_inputs
   acquire_lock
   prepare_release
-  if ! create_recovery_point; then return 1; fi
+  if ! create_recovery_point; then restore_release_config; return 1; fi
   if ! deploy_release; then rollback_release; return 1; fi
   if ! wait_for_health; then rollback_release; return 1; fi
   if ! configure_services; then rollback_release; return 1; fi
@@ -179,6 +217,6 @@ main() {
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-  trap 'rm -f /tmp/novel-release.env /tmp/novel-compose.yml /tmp/novel-compose.production.yml /tmp/novel-keycloak-realm.json /tmp/novel-configure-keycloak.sh /tmp/novel-install-keycloak-apple-provider.sh /tmp/novel-backup-vps.sh /tmp/novel-verify-backup.sh /tmp/novel-deploy-production.sh /tmp/novel-tracker.caddy.template /tmp/novel-tracker-backup.service /tmp/novel-tracker-backup.timer /tmp/novel-tracker-backup-verify.service /tmp/novel-tracker-backup-verify.timer /tmp/novel-tracker-apple-secret.service /tmp/novel-tracker-apple-secret.timer' EXIT
+  trap 'rm -f /tmp/novel-release.env /tmp/novel-compose.yml /tmp/novel-compose.production.yml /tmp/novel-keycloak-realm.json /tmp/novel-configure-keycloak.sh /tmp/novel-backup-vps.sh /tmp/novel-verify-backup.sh /tmp/novel-deploy-production.sh /tmp/novel-tracker.caddy.template /tmp/novel-tracker-backup.service /tmp/novel-tracker-backup.timer /tmp/novel-tracker-backup-verify.service /tmp/novel-tracker-backup-verify.timer /tmp/novel-tracker-apple-secret.service /tmp/novel-tracker-apple-secret.timer' EXIT
   main "$@"
 fi

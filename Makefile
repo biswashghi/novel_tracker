@@ -1,4 +1,5 @@
 SHELL := /bin/bash
+.DEFAULT_GOAL := local-up
 
 POSTGRES_PASSWORD ?= novel-tracker-local-password
 KEYCLOAK_ADMIN ?= admin
@@ -22,10 +23,16 @@ PRODUCTION_COMPOSE = $(NOVEL_ENV) docker compose -p novel-tracker -f compose.yml
 
 .PHONY: local-up local-test local-down local-reset docker-build api-test staging-test package-test safari-test platform-test production-validate deployment-test
 
-local-up:
+# CI supplies an immutable, already pulled image. Local stacks build the
+# same recipe with Docker layer caching.
+.PHONY: keycloak-image
+keycloak-image:
+	@if [[ -z "$${NOVEL_KEYCLOAK_IMAGE:-}" ]]; then bash scripts/build-keycloak.sh; fi
+
+local-up: keycloak-image
 	$(LOCAL_COMPOSE) up -d --build --wait
 
-local-test:
+local-test: keycloak-image
 	npm ci
 	npm run test
 	$(LOCAL_COMPOSE) up -d --build --wait
@@ -45,7 +52,7 @@ docker-build:
 # tests, then the browser E2E suite against the same stack. STAGING_E2E=0
 # stops after the API tests, which is all the API deploy pipeline needs.
 STAGING_E2E ?= 1
-staging-test:
+staging-test: keycloak-image
 	@set -uo pipefail; rm -f staging.log; \
 	  cleanup() { $(STAGING_COMPOSE) down --volumes --remove-orphans; }; \
 	  trap cleanup EXIT; \
@@ -55,6 +62,7 @@ staging-test:
 	  $(STAGING_COMPOSE) up -d $$build_flag --wait || status=$$?; \
 	  if [[ $$status -eq 0 ]]; then curl --fail --silent --show-error http://127.0.0.1:$${NOVEL_API_STAGING_PORT:-8792}/ready >/dev/null || status=$$?; fi; \
 	  if [[ $$status -eq 0 ]]; then curl --fail --silent --show-error --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:$${NOVEL_AUTH_STAGING_PORT:-8793}/realms/novel-tracker/.well-known/openid-configuration >/dev/null || status=$$?; fi; \
+	  if [[ $$status -eq 0 ]]; then node scripts/check-keycloak.mjs || status=$$?; fi; \
 	  if [[ $$status -eq 0 ]]; then npm run test:integration || status=$$?; fi; \
 	  if [[ $$status -eq 0 ]]; then $(STAGING_COMPOSE) exec -T postgres psql -U novel_tracker -d novel_tracker -tAc "SELECT EXISTS (SELECT 1 FROM api_client_usage WHERE api_version = 'v1' AND client_platform = 'integration')::int" | grep -qx 1 || status=$$?; fi; \
 	  if [[ $$status -eq 0 && "$(STAGING_E2E)" == 1 ]]; then npm run build:e2e || status=$$?; fi; \
@@ -108,7 +116,7 @@ sync-benchmark: export NOVEL_API_STAGING_PORT = 18792
 sync-benchmark: export NOVEL_AUTH_STAGING_PORT = 18793
 sync-benchmark: AUTH_URL = http://localhost:18793
 sync-benchmark: KEYCLOAK_ISSUER = http://localhost:18793/realms/novel-tracker
-sync-benchmark:
+sync-benchmark: keycloak-image
 	@set -eu; \
 	  compose() { $(STAGING_COMPOSE) -f compose.benchmark.yml "$$@"; }; \
 	  trap 'compose down --volumes' EXIT; \

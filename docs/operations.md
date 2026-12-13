@@ -33,6 +33,29 @@ Both remote environments use `compose.yml` with `compose.production.yml` on
 their respective hosts. Scripts read secrets directly from root-owned
 `/etc/novel-tracker/app.env`; they never copy the file into the Git checkout.
 
+## Optimized Keycloak runtime
+
+The main build reuses a GHCR image tagged by the hash of the Dockerfile,
+builder and Apple provider installer. It records the Keycloak digest in the
+API image label `com.novel-tracker.keycloak`. Regression tests pull both
+digests. Production reads the label from the tested API image and sets
+`NOVEL_KEYCLOAK_IMAGE` in the VPS environment. Retain both previous images,
+the previous Compose files and the legacy provider JAR for rollback across
+the first optimized deployment. Apple credentials stay in the API runtime.
+
+For a local build run `make keycloak-image`. The ephemeral staging tests
+generate a throwaway ES256 key, create and refresh the Apple provider and
+submit an invalid callback. A 400 response and an invalid-state log entry
+are expected in staging. This does not test Apple's live authorization.
+
+Keycloak uses G1 with a 128 MiB initial heap and a 512 MiB maximum heap.
+There is no hard container cap. Check total memory, restarts, GC pressure
+and sign-in latency during rollout. When PostgreSQL must be replaced, stop
+the API and Keycloak first with a 30-second grace period so JDBC discovery
+can deregister the old node. API-only changes leave Keycloak running.
+Check the startup logs for unexpected augmentation or cluster join retries.
+Verify OIDC discovery and Apple sign-in after the first deployment.
+
 ## Backups
 
 `novel-tracker-backup.timer` creates a PostgreSQL custom-format backup every
@@ -178,10 +201,10 @@ validation and permissions, including the required email address.
 
 Keycloak's generic OIDC broker only accepts a GET callback, but Apple sends a
 cross-site POST when `name` or `email` is requested. Production therefore
-mounts the version-pinned, checksum-verified
+uses the version-pinned, checksum-verified
 [`klausbetz/apple-identity-provider-keycloak` 1.14.0](https://github.com/klausbetz/apple-identity-provider-keycloak/releases/tag/1.14.0)
-JAR into the official Keycloak 26.1.5 image. Deployment downloads and verifies
-the JAR before Compose starts; `rotate-apple-secret.mjs` refuses to configure
+JAR. The image build adds it to Keycloak 26.1.5 before running `kc.sh build`.
+Keep provider mounts out of Compose. `rotate-apple-secret.mjs` refuses to configure
 Apple until Keycloak exposes the `apple` provider factory. The JAR uses internal
 Keycloak SPIs, so any Keycloak upgrade must be paired with a compatible Apple
 provider release and an end-to-end Apple and Google sign-in test.

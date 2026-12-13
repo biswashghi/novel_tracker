@@ -47,6 +47,45 @@ diff -u <(printf '%s\n' validate lock prepare recovery deploy health configure r
 )
 : >"$TRACE_FILE"
 
+(
+  # shellcheck source=scripts/remote/deploy-production.sh
+  source "$ROOT_DIR/scripts/remote/deploy-production.sh"
+  hash=old
+  compose() {
+    case "$*" in
+      "ps -q postgres") echo db ;;
+      "config --hash postgres") echo "postgres $hash" ;;
+      "config --images postgres") echo postgres-image ;;
+      *) trace "$*" ;;
+    esac
+  }
+  sudo() {
+    if [[ "$2" == inspect ]]; then echo "old image"; else echo image; fi
+  }
+  drain_before_database_change
+  test ! -s "$TRACE_FILE"
+  hash=new
+  deploy_release
+  diff -u <(printf '%s\n' 'pull api keycloak postgres' 'stop -t 30 api keycloak' 'up -d --no-build') "$TRACE_FILE"
+)
+
+# The first rollback must recover the original non-optimized command and
+# provider mount as well as the old API image, without restarting on backup failure.
+(
+  # shellcheck source=scripts/remote/deploy-production.sh
+  source "$ROOT_DIR/scripts/remote/deploy-production.sh"
+  : >"$TRACE_FILE"
+  APP_DIR=/example
+  PREVIOUS_IMAGE=old-api
+  PREVIOUS_KEYCLOAK=old-keycloak
+  sudo() { trace "$*"; }
+  set_env() { trace "$*"; }
+  restore_release_config
+  diff -u <(printf '%s\n' 'cp /example/compose.yml.previous /example/compose.yml' \
+    'cp /example/compose.production.yml.previous /example/compose.production.yml' \
+    'NOVEL_API_IMAGE old-api' 'NOVEL_KEYCLOAK_IMAGE old-keycloak') "$TRACE_FILE"
+)
+
 # Apple provider bootstrap is part of the immutable API image and the remote
 # deployment installs, runs, and schedules it. These assertions keep a future
 # deployment refactor from silently dropping one side of that contract.
@@ -55,9 +94,11 @@ grep -Fq 'apk upgrade --no-cache' "$ROOT_DIR/server/Dockerfile"
 grep -Fq 'rm -rf /root/.npm /usr/local/lib/node_modules/npm' "$ROOT_DIR/server/Dockerfile"
 grep -Fq '!scripts/rotate-apple-secret.mjs' "$ROOT_DIR/.dockerignore"
 grep -Fq 'novel-tracker-apple-secret.service' "$ROOT_DIR/scripts/deploy-vps.sh"
-grep -Fq 'install-keycloak-apple-provider.sh' "$ROOT_DIR/scripts/deploy-vps.sh"
-grep -Fq 'install-keycloak-apple-provider.sh' "$ROOT_DIR/scripts/remote/deploy-production.sh"
-grep -Fq 'apple-identity-provider-1.14.0.jar:/opt/keycloak/providers/apple-identity-provider-1.14.0.jar:ro' "$ROOT_DIR/compose.production.yml"
+grep -Fq 'install-keycloak-apple-provider.sh' "$ROOT_DIR/scripts/build-keycloak.sh"
+grep -Fq 'kc.sh build --db=postgres' "$ROOT_DIR/keycloak/Dockerfile"
+grep -Fq 'start --optimized --import-realm' "$ROOT_DIR/compose.yml"
+grep -Fq 'JAVA_OPTS_KC_HEAP: "-Xms128m -Xmx512m"' "$ROOT_DIR/compose.yml"
+if grep -q '/opt/keycloak/providers/' "$ROOT_DIR/compose.production.yml"; then exit 1; fi
 grep -Fq 'systemctl start novel-tracker-apple-secret.service' "$ROOT_DIR/scripts/remote/deploy-production.sh"
 grep -Fq 'systemctl enable --now novel-tracker-apple-secret.timer' "$ROOT_DIR/scripts/remote/deploy-production.sh"
 grep -Fq 'systemctl start novel-tracker-backup-verify.service' "$ROOT_DIR/scripts/remote/deploy-production.sh"
