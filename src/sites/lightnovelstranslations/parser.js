@@ -1,6 +1,7 @@
 (function () {
   NovelTrackerParserCore.registerRuleSet({
     id: "lightnovelstranslations",
+    reader: '.text_story',
     hostnames: ["lightnovelstranslations.com"],
     path: { start: ["novel"], min: 3, captures: { novelSlug: 1, chapterSlug: -1 } },
     fields: {

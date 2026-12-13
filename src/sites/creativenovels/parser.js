@@ -1,6 +1,7 @@
 (function () {
   NovelTrackerParserCore.registerRuleSet({
     id: "creativenovels",
+    reader: '.entry-content, .chapter-content',
     hostnames: ["creativenovels.com"],
     path: { min: 2, captures: { novelSlug: 0, chapterSlug: 1 } },
     fields: {

@@ -1,3 +1,5 @@
+import { siteForUrl } from "../sites/index.js";
+
 // Derived on read, never stored or synced, so a better rule applies to past
 // chapters too. The label is trusted over the URL, and a URL number counts
 // only after a "chapter" word: bare path numbers are site ids (Royal Road
@@ -58,6 +60,11 @@ function fromUrl(url) {
   });
 }
 
-export function parseChapterOrdinal(label, url) {
+function defaultOrdinal(label, url) {
   return fromLabel(label) || fromUrl(url);
+}
+
+export function parseChapterOrdinal(label, url) {
+  const site = siteForUrl(url);
+  return site ? site.identity.ordinal(label, url, defaultOrdinal) : defaultOrdinal(label, url);
 }

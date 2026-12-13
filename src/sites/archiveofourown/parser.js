@@ -1,6 +1,7 @@
 (function () {
   NovelTrackerParserCore.registerSiteParser({
     id: "archiveofourown",
+    reader: '#chapters .userstuff[role="article"], #chapters .chapter > .userstuff',
     hostnames: ["archiveofourown.org"],
     parse({ core, root, segments, url }) {
       // Works also live under collections: /collections/<name>/works/<id>/…

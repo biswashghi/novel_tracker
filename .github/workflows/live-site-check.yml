@@ -71,6 +71,9 @@ jobs:
           retention-days: 14
 
   site-layouts:
+    permissions:
+      actions: read
+      contents: read
     name: Supported site layouts
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -94,8 +97,31 @@ jobs:
       # Runs the extension's parsers against the seeded chapters in
       # tests/e2e/live/site-layouts.fixtures.js. Sites that answer the runner
       # with a bot challenge are reported as skipped, not failed.
-      - name: Check every supported site's chapter layout
-        run: npm run test:e2e:layouts
+      - name: Restore previous site health if available
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p build/previous
+          previous="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=site-health&per_page=20" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")][0].workflow_run.id // empty')"
+          if [[ -n "$previous" ]]; then
+            gh run download "$previous" -n site-health -D build/previous || echo "::warning::Could not restore previous site health"
+          fi
+
+      - name: Check reader layouts and public chapter sources
+        env:
+          SITE_HEALTH_REPORT: "1"
+        run: npm run test:e2e:live -- tests/e2e/live/site-layouts.spec.js tests/e2e/live/chapter-sources.spec.js --workers=4
+
+      - name: Save site health even when a layout fails
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: site-health
+          path: |
+            build/site-health.json
+            build/site-health.md
+          retention-days: 30
 
       - name: Upload browser diagnostics on failure
         if: failure()

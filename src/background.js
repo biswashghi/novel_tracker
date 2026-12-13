@@ -1,3 +1,4 @@
+import { API_ROUTES } from "./lib/api-version.js";
 import {
   autoUpdateNovelProgress,
   deleteNovel,
@@ -14,7 +15,7 @@ import {
   upsertNovel
 } from "./lib/storage.js";
 import { getExtensionApi } from "./lib/extension-api.js";
-import { PARSER_FILES } from "./lib/site-parser-files.js";
+import { readTabMetadata } from "./lib/site-parser-files.js";
 import {
   cancelPendingAccount,
   confirmPendingAccount,
@@ -22,7 +23,7 @@ import {
   signIn,
   signOut
 } from "./lib/auth.js";
-import { createQueuedTask, createSerialQueue, deleteAccount, getSyncStatus, libraryWrites, syncNow } from "./lib/sync-service.js";
+import { createApiClient, createQueuedTask, createSerialQueue, deleteAccount, getSyncStatus, libraryWrites, syncNow } from "./lib/sync-service.js";
 import { reportLastTracked } from "./lib/last-tracked.js";
 import { addReadingTime, READING_TIME_KEY } from "./lib/reading-time.js";
 import { chaptersToAnnounce, checkNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
@@ -202,7 +203,12 @@ const checkForNewChapters = createQueuedTask(async () => {
   const stored = await storage.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY]);
   if (stored[NEW_CHAPTER_SETTINGS_KEY]?.enabled === false) return;
   const novels = await getNovels();
-  const next = await checkNewChapters({ novels, cache: stored[NEW_CHAPTERS_KEY], fetchImpl: globalThis.fetch.bind(globalThis) });
+  const lookup = stored[NEW_CHAPTER_SETTINGS_KEY]?.catalog === true
+    ? (works) => createApiClient().request(API_ROUTES.chapterCatalog, {
+      method: "POST", body: JSON.stringify({ works }), signal: AbortSignal.timeout(8000)
+    })
+    : undefined;
+  const next = await checkNewChapters({ novels, lookup, cache: stored[NEW_CHAPTERS_KEY], fetchImpl: globalThis.fetch.bind(globalThis) });
   // Turned off while the pass was running: drop what it fetched.
   const settings = (await storage.get(NEW_CHAPTER_SETTINGS_KEY))[NEW_CHAPTER_SETTINGS_KEY];
   if (settings?.enabled === false) return;
@@ -258,15 +264,6 @@ const SAVE_COMMAND = "save-chapter";
 const SAVE_MENU_ID = "novel-tracker:save-chapter";
 const BADGE_MS = 4000;
 
-async function readTabMetadata(tabId) {
-  await extensionApi.scripting.executeScript({ target: { tabId }, files: [...PARSER_FILES] });
-  const [result] = await extensionApi.scripting.executeScript({
-    target: { tabId },
-    func: () => globalThis.NovelTrackerPageMetadata.extractPageMetadata()
-  });
-  return result?.result;
-}
-
 async function showSaveResult(tabId, ok, title) {
   const action = extensionApi.action;
   if (!action?.setBadgeText) return;
@@ -291,7 +288,7 @@ async function saveChapterFromTab(tab) {
     return null;
   }
   try {
-    const metadata = await readTabMetadata(tab.id);
+    const metadata = await readTabMetadata(extensionApi.scripting, tab);
     if (!metadata?.lastReadChapterUrl) throw new Error("No chapter information on this page");
     const saved = await runLibraryWrite(saveChapterFromPage, metadata);
     reportLastTracked(saved, "manual");

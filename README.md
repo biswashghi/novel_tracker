@@ -41,9 +41,13 @@ Novel Tracker includes site-specific parsers for:
 - ReadNovelFull
 
 Other sites fall back to generic page metadata and can still be saved manually.
-A scheduled workflow loads two or three real chapters from every supported site
-each day and checks that the parsers still read them correctly (see
-`tests/e2e/live/site-layouts.fixtures.js`).
+[Chapter discovery](docs/chapter-catalog.md) supports six public sources.
+Direct checks are the default. Signed-in readers can opt into shared
+checks in library settings. Unread counts are computed on the device.
+
+Each supported page loads only its matching site parser. The daily workflow
+checks public samples and reports chapter boundaries and source availability.
+See the [site adapter guide](src/sites/README.md) and [per-site tests](tests/sites/).
 
 NovelUpdates is useful for discovery, but it is not treated as a reading source
 because it indexes releases rather than hosting chapters.
@@ -71,8 +75,9 @@ src/
   content-script.js           Reports chapter progress from supported sites
   sites/                      One folder per supported site; how to add one: src/sites/README.md
     index.js                  The site registry everything per-site is derived from
-    <id>/site.js              Name, hosts, new-chapters source (background, build, tests)
-    <id>/parser.js            Reads a chapter page (runs in the page)
+    <id>/site.js              Name, hosts, identity rules and backend policy
+    <id>/parser.js            Page metadata and chapter boundaries
+    <id>/chapters.js          Optional public chapter discovery and ordering
   lib/
     extension-api.js          chrome/browser namespace shim
     parser-core.js            Parsing helpers and the rule-set interpreter for site parsers

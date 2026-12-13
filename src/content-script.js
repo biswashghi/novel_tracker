@@ -1,11 +1,14 @@
 (function () {
   const extensionApi = globalThis.browser || globalThis.chrome;
   let lastProcessedUrl = "";
+  let excludedUrl = "";
   let debounceId = null;
   let extensionAvailable = true;
   let readinessUrl = "";
   let readinessAttempts = 0;
-  const MAX_READINESS_ATTEMPTS = 12;
+  const metadata = globalThis.NovelTrackerPageMetadata;
+  const adapter = metadata.parserFor(new URL(window.location.href)).parser;
+  const MAX_READINESS_ATTEMPTS = adapter?.readinessAttempts ?? 12;
 
   // "Count a chapter once I've read most of it": the bookmark moves when the
   // reader gets near the end, not when the page opens. A page too short to
@@ -34,15 +37,23 @@
     // An invalidated context: auto-progress stops anyway.
   }
 
-  function scrolledFraction() {
-    const range = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    return range ? window.scrollY / range : 1;
+  function readingArea() {
+    const root = metadata.readerRoot(document, new URL(window.location.href));
+    const rect = root !== document && root.getBoundingClientRect();
+    // A hidden or still empty container cannot define a useful range.
+    const scoped = rect && rect.height > 0;
+    const start = scoped ? rect.top + window.scrollY : 0;
+    const height = scoped ? rect.height : document.documentElement.scrollHeight;
+    const range = Math.max(0, height - window.innerHeight);
+    const fraction = range ? Math.max(0, Math.min(1, (window.scrollY - start) / range)) : 0;
+    return { root: scoped ? root : document, start, range, fraction,
+      visible: !scoped || (rect.bottom > 0 && rect.top < window.innerHeight) };
   }
 
   function releaseIfMostlyRead() {
     if (!held || held.url !== window.location.href) return;
-    const short = document.documentElement.scrollHeight - window.innerHeight < SHORT_PAGE_PX;
-    const read = short ? held.visibleMs >= SHORT_PAGE_VISIBLE_MS : scrolledFraction() >= MOSTLY_READ_FRACTION;
+    const { range, fraction } = readingArea();
+    const read = range < SHORT_PAGE_PX ? held.visibleMs >= SHORT_PAGE_VISIBLE_MS : fraction >= MOSTLY_READ_FRACTION;
     if (!read) return;
     const { payload } = held;
     held = null;
@@ -79,6 +90,7 @@
       flushReadingTime();
       unsentUrl = window.location.href;
     }
+    if (unsentUrl === excludedUrl || !readingArea().visible) return;
     unsentSeconds += 1;
     if (unsentSeconds >= 60) flushReadingTime();
   }, 1000);
@@ -91,7 +103,7 @@
   window.addEventListener("scroll", releaseIfMostlyRead, { passive: true });
   window.setInterval(() => {
     if (!held || document.visibilityState !== "visible") return;
-    held.visibleMs += 1000;
+    if (readingArea().visible) held.visibleMs += 1000;
     releaseIfMostlyRead();
   }, 1000);
 
@@ -122,11 +134,13 @@
       return;
     }
 
-    const payload = globalThis.NovelTrackerPageMetadata.extractPageMetadata();
+    const payload = metadata.extractPageMetadata();
 
     // A parser can recognise a site page that is not a chapter (AO3's
     // chapter index, kudos, bookmarks): never move a bookmark to it.
-    if (payload?.isChapterPage === false) {
+    excludedUrl = payload?.isChapterPage === false ? currentUrl : "";
+    if (excludedUrl) {
+      held = null;
       lastProcessedUrl = currentUrl;
       return;
     }
@@ -186,8 +200,10 @@
   const MIN_PARAGRAPH_CHARS = 40;
   let lastSentPosition = null;
 
-  function paragraphs() {
-    return [...document.querySelectorAll("p")].filter((node) => node.textContent.trim().length >= MIN_PARAGRAPH_CHARS);
+  function paragraphs(root) {
+    return [...root.querySelectorAll("p")].filter((node) =>
+      node.textContent.trim().length >= MIN_PARAGRAPH_CHARS &&
+      !node.closest("nav, aside, footer, [hidden], [aria-hidden=true], .comments, #comments, .advertisement"));
   }
 
   // FNV-1a over the opening text: tells the paragraph apart after ads or
@@ -199,19 +215,15 @@
     return hash.toString(16);
   }
 
-  function scrollRange() {
-    return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-  }
-
   function capturePosition() {
-    const list = paragraphs();
+    const { root, fraction } = readingArea();
+    const list = paragraphs(root);
     const paragraph = list.findIndex((node) => node.getBoundingClientRect().bottom > 0);
-    const range = scrollRange();
     return {
       url: window.location.href,
       paragraph,
       hash: paragraph >= 0 ? paragraphHash(list[paragraph]) : "",
-      fraction: range ? Math.min(1, window.scrollY / range) : 0
+      fraction
     };
   }
 
@@ -231,7 +243,7 @@
   // Sent when the page is left or hidden, not while scrolling: one synced
   // change per sitting rather than a stream of them.
   function savePosition() {
-    if (!window.location.href.startsWith("http")) return;
+    if (!window.location.href.startsWith("http") || window.location.href === excludedUrl) return;
     const position = capturePosition();
     if (lastSentPosition?.url === position.url && Math.abs(lastSentPosition.fraction - position.fraction) < 0.01) return;
     lastSentPosition = position;
@@ -261,16 +273,19 @@
   // Only at the top of the page: a reader who has already scrolled, or came
   // through a link to an anchor, keeps their place.
   async function restorePosition() {
-    if (window.scrollY > 50 || window.location.hash) return;
+    if (window.scrollY > 50 || window.location.hash || metadata.extractPageMetadata().isChapterPage === false) return;
     const position = await sendMessage("novel-tracker:reading-position", { url: window.location.href });
     if (!position?.url || position.fraction < 0.02 || position.fraction > 0.98) return;
     for (let attempt = 0; attempt < 10; attempt += 1) {
-      if (window.scrollY > 50) return;
-      const list = paragraphs();
-      if (list.length > position.paragraph) {
-        const target = (position.hash && list.find((node) => paragraphHash(node) === position.hash)) || list[position.paragraph];
+      if (window.scrollY > 50 || window.location.href !== position.url) return;
+      const { root, start, range } = readingArea();
+      const list = paragraphs(root);
+      // Old bookmarks may count introductory paragraphs outside the reader.
+      const match = position.hash && list.find((node) => paragraphHash(node) === position.hash);
+      if (match || list.length > position.paragraph || attempt === 9) {
+        const target = match || list[position.paragraph];
         if (target) target.scrollIntoView({ block: "start" });
-        else window.scrollTo({ top: position.fraction * scrollRange() });
+        else window.scrollTo({ top: start + position.fraction * range });
         lastSentPosition = capturePosition();
         showResumedNote();
         return;
@@ -286,7 +301,10 @@
 
   function scheduleProgressUpdate() {
     window.clearTimeout(debounceId);
-    debounceId = window.setTimeout(() => settingsReady.then(sendProgressUpdate), 350);
+    debounceId = window.setTimeout(() => {
+      debounceId = null;
+      settingsReady.then(sendProgressUpdate);
+    }, 350);
   }
 
   const originalPushState = history.pushState;
@@ -308,8 +326,19 @@
   window.addEventListener("popstate", scheduleProgressUpdate);
   window.addEventListener("hashchange", scheduleProgressUpdate);
 
+  // Page-world history replacements can bypass an isolated content script's
+  // history hooks. Continuous readers can swap URLs with no child mutation.
+  if (adapter?.continuous) {
+    let observed = window.location.href;
+    window.setInterval(() => {
+      if (observed === window.location.href) return;
+      observed = window.location.href;
+      scheduleProgressUpdate();
+    }, 500);
+  }
+
   const observer = new MutationObserver(() => {
-    if (window.location.href !== lastProcessedUrl) {
+    if (window.location.href !== lastProcessedUrl && !debounceId) {
       scheduleProgressUpdate();
     }
   });

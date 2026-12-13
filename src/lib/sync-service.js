@@ -93,6 +93,15 @@ export async function syncLibrary(client, subject) {
   return pushed.rejected || [];
 }
 
+export function createApiClient() {
+  return new SyncClient({
+    baseUrl: API_BASE_URL,
+    getAccessToken,
+    clientIdentity: getApiClientIdentity(),
+    fetchImpl: platformFetch
+  });
+}
+
 async function synchronize() {
   const account = await getAccountStatus();
   if (!account.signedIn) {
@@ -100,12 +109,7 @@ async function synchronize() {
   }
   await writeMeta({ state: "syncing", lastError: "" });
   try {
-    const client = new SyncClient({
-      baseUrl: API_BASE_URL,
-      getAccessToken,
-      clientIdentity: getApiClientIdentity(),
-      fetchImpl: platformFetch
-    });
+    const client = createApiClient();
     const rejected = await syncLibrary(client, account.subject);
     if (rejected.length) {
       const reasons = [...new Set(rejected.map((item) => item.reason))].join(", ");

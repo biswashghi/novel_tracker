@@ -1,3 +1,4 @@
+import { sameSiteWork, isSiteChapter } from "../sites/identity.js";
 import {
   applyMutation,
   applyMutationBatch,
@@ -455,7 +456,7 @@ function hasChapterSignal(url, label, novelHomeUrl = "") {
 }
 
 export function isLikelyChapterPage(input) {
-  return hasChapterSignal(input?.lastReadChapterUrl, input?.lastReadChapterLabel, input?.novelHomeUrl);
+  return input?.isChapterPage !== false && (isSiteChapter(input?.lastReadChapterUrl) || hasChapterSignal(input?.lastReadChapterUrl, input?.lastReadChapterLabel, input?.novelHomeUrl));
 }
 
 function hasSameNovelHome(savedNovel, incoming) {
@@ -468,6 +469,12 @@ function matchesSavedChapterPattern(savedNovel, incoming) {
   const incomingChapter = getUrlParts(incoming.lastReadChapterUrl);
   const novelHome = getUrlParts(savedNovel.novelHomeUrl);
 
+  if (incoming.isChapterPage === false) return false;
+  const sameWork = sameSiteWork(savedNovel, incoming);
+  if (sameWork === false) return false;
+  if (sameWork && isSiteChapter(incoming.lastReadChapterUrl) && isSiteChapter(savedNovel.lastReadChapterUrl)) {
+    return true;
+  }
   if (!savedChapter.hostname || savedChapter.hostname !== incomingChapter.hostname) {
     return false;
   }
@@ -727,7 +734,7 @@ function mergeChapterHistories(left, right) {
 }
 
 export function matchesNovel(existing, incoming) {
-  return matchesNovelIdentity(existing, incoming);
+  return sameSiteWork(existing, incoming) ?? matchesNovelIdentity(existing, incoming);
 }
 
 

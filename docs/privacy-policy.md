@@ -3,13 +3,20 @@
 Novel Tracker works without an account. When used locally, reading data remains
 in the browser's extension storage and is not sent to Novel Tracker servers.
 
-To show new chapters, Novel Tracker requests the public chapter list of novels
-in the library that are on Royal Road, Archive of Our Own, Wattpad or
-Wuxiaworld, directly
-from those sites, at most every six hours per novel and without cookies. What
-they return stays in that browser's extension storage; it is not sent to Novel
-Tracker servers or synchronized. Turning off **Check for new chapters** on the
-library page stops these requests and deletes what was fetched.
+New chapter checks use public lists on Royal Road, Archive of Our Own, Wattpad,
+Wuxiaworld, Light Novels Translations and ReadNovelFull. By default the extension
+contacts these sites directly without cookies. Successful checks are normally
+six hours apart. Turning off **Check for new chapters** stops future checks
+and deletes the local results.
+
+**Use shared chapter checks** is optional and off by default on each device.
+When signed in, the extension sends the site and public book identifier to
+Novel Tracker with the authenticated request. This can reveal reading interests.
+The request omits bookmarks and reading history. The shared catalog keeps
+public chapter metadata without a subscriber list. Checks stop after eight
+days without demand for that book from any reader. Expired entries are
+removed hourly. If a result is unavailable, the extension checks the site
+directly. Signing out or turning off shared checks stops new catalog requests.
 
 Novel Tracker also counts how long a tracked chapter is open and in use (in
 view, with scrolling, typing or pointer movement in the last minute), to show

@@ -1,5 +1,15 @@
-export default {
+import { defineSite } from "../defaults.js";
+import { chapterPath, pathId } from "../helpers.js";
+
+const identity = {
+  work: pathId(/^\/b\/([^/]+)/),
+  chapter: chapterPath(/^\/b\/[^/]+\/([^/]+)/)
+};
+
+export default defineSite({
   id: "novelbin",
   name: "NovelBin",
-  hosts: ["novelbin.com"]
-};
+  hosts: ["novelbin.com"],
+  identity,
+  policy: { reason: "Public book index unavailable during verification." }
+});

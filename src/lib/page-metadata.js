@@ -49,23 +49,37 @@
     };
   }
 
+  function parserFor(url) {
+    for (const parser of globalThis.NovelTrackerParserCore.getSiteParsers()) {
+      const host = parser.hostnames?.find((name) => url.hostname === name ||
+        (parser.subdomains !== false && url.hostname.endsWith("." + name)));
+      if (host || !parser.hostnames) return { parser, host };
+    }
+    return {};
+  }
+
+  // Kept separate from serializable popup metadata. Resolve again after
+  // hydration and SPA navigation, since either can replace the reader.
+  function readerRoot(root, url) {
+    const { parser } = parserFor(url);
+    const reader = parser?.reader;
+    const element = typeof reader === "function" ? reader(root, url) : reader && root.querySelector(reader);
+    return element || root;
+  }
+
   function extractPageMetadataFromRoot(root, pageUrl) {
     const context = createParseContext(root, pageUrl);
     const fallback = createFallbackMetadata(context);
-    // A site's parser also covers its subdomains (Webnovel's phone site is
-    // m.webnovel.com), and names the site the same way on each of them.
-    const siteHostname = (candidate) => candidate.hostnames?.find((name) => {
-      return context.hostname === name || context.hostname.endsWith(`.${name}`);
-    });
-    const parser = context.core.getSiteParsers().find((candidate) => {
-      return !candidate.hostnames || siteHostname(candidate);
-    });
+    const { parser, host } = parserFor(context.url);
     const specific = parser?.parse(context) || null;
 
     return {
       ...fallback,
       ...specific,
-      sourceSite: (parser && siteHostname(parser)) || context.hostname,
+      // Unmatched pages on a known site still support manual saves. A
+      // chapter-like word in a series slug must not trigger auto-progress.
+      ...(parser && !specific ? { isChapterPage: false } : {}),
+      sourceSite: host || context.hostname,
       lastReadChapterUrl: context.pageUrl
     };
   }
@@ -75,6 +89,8 @@
   }
 
   globalThis.NovelTrackerPageMetadata = {
+    readerRoot,
+    parserFor,
     extractPageMetadata,
     extractPageMetadataFromRoot
   };

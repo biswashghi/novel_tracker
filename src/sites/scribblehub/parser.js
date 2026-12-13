@@ -1,6 +1,7 @@
 (function () {
   NovelTrackerParserCore.registerSiteParser({
     id: "scribblehub",
+    reader: '#chp_raw, .chp_raw',
     hostnames: ["scribblehub.com"],
     parse({ core, root, hostname, segments, url, ogImage, ogTitle }) {
       if (segments[0] !== "read") {

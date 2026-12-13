@@ -20,6 +20,14 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    services:
+      catalog-db:
+        image: postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+        env:
+          POSTGRES_PASSWORD: catalog-test
+        ports:
+          - 5432/tcp
+        options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-timeout 5s --health-retries 10
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -56,6 +64,7 @@ jobs:
       - name: Run source and unit checks
         env:
           NOVEL_TRACKER_TEST_LISTING: build/listing
+          CATALOG_TEST_DATABASE_URL: postgres://postgres:catalog-test@127.0.0.1:${{ job.services.catalog-db.ports['5432'] }}/postgres
         run: npm run verify:quick
 
       - name: Check the release plan when the version changes

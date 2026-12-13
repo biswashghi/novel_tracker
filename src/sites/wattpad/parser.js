@@ -5,6 +5,7 @@
 
   NovelTrackerParserCore.registerSiteParser({
     id: "wattpad",
+    reader: '.part-content, .story-reading-section, pre',
     hostnames: ["wattpad.com"],
     parse({ core, root, segments, url }) {
       // Story parts live at /<partId>-<slug>; the story itself is /story/<id>-<slug>.

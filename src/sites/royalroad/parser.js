@@ -1,6 +1,7 @@
 (function () {
   NovelTrackerParserCore.registerRuleSet({
     id: "royalroad",
+    reader: '.chapter-content',
     hostnames: ["royalroad.com"],
     path: { anchor: "fiction", min: 3, captures: { fictionId: 1, fictionSlug: 2, chapterSlug: -1 } },
     fields: {

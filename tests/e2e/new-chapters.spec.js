@@ -34,8 +34,16 @@ test('the library shows new chapters, and turning checks off forgets them', asyn
   await page.locator('#sort').selectOption('new');
   await expect(page.locator('.card h2').first()).toHaveText('All the Young Dudes');
 
+  await page.setViewportSize({ width: 375, height: 420 });
   await page.locator('#settings-menu summary').click();
+  await page.locator('#count-when-mostly-read').scrollIntoViewIfNeeded();
+  await expect(page.locator('#count-when-mostly-read')).toBeInViewport();
+  const catalog = page.locator('#chapter-catalog');
+  await expect(catalog).not.toBeChecked();
+  await catalog.check();
+  await expect.poll(() => page.evaluate(async () => (await chrome.storage.local.get('novel-tracker:new-chapter-settings'))['novel-tracker:new-chapter-settings']?.catalog)).toBe(true);
   await page.locator('#check-new-chapters').uncheck();
+  await expect(catalog).toBeDisabled();
   await expect(page.locator('#notify-new-chapters')).toBeDisabled();
   await expect(pill).toHaveCount(0);
   await expect.poll(badge).toBe('');

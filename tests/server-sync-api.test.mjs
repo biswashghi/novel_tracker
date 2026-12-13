@@ -114,6 +114,18 @@ if (!up) {
     assert.fail("local e2e stack is required but unavailable — run npm run e2e:stack:up");
   });
 } else {
+  test("chapter lookups require authentication and reject client-supplied URLs", async () => {
+    const path = "/v1/chapters/lookup";
+    const request = { method: "POST", body: JSON.stringify({ works: [{ site: "royalroad", id: "21220" }] }) };
+    assert.equal((await fetchJson(API_URL + path, request)).status, 401);
+    const result = await authedApi(path, request);
+    assert.equal(result.status, 200);
+    assert.ok(Array.isArray(result.body.results));
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    const bad = { works: [{ site: "royalroad", id: "https://example.test/" }] };
+    assert.equal((await authedApi(path, { ...request, body: JSON.stringify(bad) })).status, 400);
+  });
+
   test("readiness proves database migrations and identity configuration", async () => {
     const response = await fetch(`${API_URL}/ready`);
     assert.equal(response.status, 200);

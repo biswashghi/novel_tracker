@@ -1190,7 +1190,12 @@ let newChapterSettings = {};
 const canNotify = Boolean(getExtensionApi()?.runtime?.getManifest?.()?.optional_permissions?.includes("notifications"));
 document.querySelector("#notify-new-chapters-row").hidden = !canNotify;
 
+const chapterCatalogInput = document.querySelector("#chapter-catalog");
+chapterCatalogInput.addEventListener("change", () => saveNewChapterSettings({ catalog: chapterCatalogInput.checked }));
+
 function renderNewChapterToggle() {
+  chapterCatalogInput.disabled = !newChapterChecks;
+  chapterCatalogInput.checked = newChapterChecks && newChapterSettings.catalog === true;
   checkNewChaptersInput.checked = newChapterChecks;
   notifyNewChaptersInput.checked = newChapterChecks && Boolean(newChapterSettings.notify);
   notifyNewChaptersInput.disabled = !newChapterChecks;

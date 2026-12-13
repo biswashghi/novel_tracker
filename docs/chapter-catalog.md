@@ -1,0 +1,114 @@
+# Shared chapter discovery
+
+## Decisions and sequence
+
+1. Protect bookmarks first. Carry forward the Royal Road ordering regression in #93. Exercise the packaged extension on synthetic chapter A, chapter B and index pages for all registry entries. Check one record, history, and no index overwrite. Treat a blocked live page as unknown. Independently check chapter sources since a working reader does not imply a usable index.
+2. Share source definitions. Each site's module converts a known novel into a public ID and validates that ID before constructing a fixed HTTPS feed URL. Never let the client supply the fetch URL. Keep comparison, history, badges and notifications on the device. Reject empty, malformed or off-site results and retain the last good snapshot. Investigate public sources for the ten remaining sites and only enable confirmed ones.
+3. Add an authenticated v1 batch lookup. Reuse existing authentication, request limits, platform transport and usage headers. Accept up to 12 site/ID pairs. No full browsing URLs, cookies, reading positions or history in the request. Use one PostgreSQL row per public work and a short renewable demand window. Avoid storing subscriber lists. A request can still reveal reading interests to the service. Avoid logging IDs and bodies.
+4. Run a bounded worker in the API process. Use database coordination across replicas, one outbound request at a time, a per-site cooldown, exponential backoff, a timeout and a response size limit. Schedule from observed publication activity. Stop checking expired demand and purge it. Bound the queue. Track site-level success, parse errors, throttling, age and backlog without titles or IDs.
+5. Add an explicit device preference, off by default, for signed-in readers. Fetch a batch before direct checks. Fall back on cache misses, stale data, unavailable service, sign-out or unsupported sites. Preserve direct check limits and local-only behavior. Never announce the first observation. Server refresh does not imply push delivery while the app is closed.
+6. Test schema migration, deduplication, expiry, concurrent workers, failure isolation, validation, fresh versus stale results, settings, and compatibility with older servers. Run the existing build, lint, compatibility and test gates. Verify each enabled source from the deployment network before rollout. Ship server first, then clients. Disabling the worker and lookups must restore direct checks without a client downgrade.
+
+## Follow-up issues and acceptance criteria
+
+- P0. Review the nightly warnings for sources with no successful sample for a week. Distinguish access failures from layout changes before editing parsers.
+- P1. Reduce wasted checks on long-paused books. Measure demand expiry, queue lag, direct fallback rate and conditional-response hit rate before changing intervals. Avoid telemetry containing work IDs.
+- P1. Improve unread accuracy for limited feeds, volume resets, deleted parts, translations and paid previews. Show an unknown count when ordering is ambiguous. Never guess sequential URLs.
+- P1. Offer per-book mute and show when each source was last verified. Distinguish unavailable, delayed, unsupported and up to date.
+- P2. Test continuous readers and delayed hydration on mobile and desktop. Link editions only on explicit confirmation. Explore on-page discovery for sources that require a session.
+- P2. Consider push delivery only after measuring demand. It requires separate authorization, retention and unsubscribe handling.
+
+## Pilot and rollback
+
+The service is disabled by default. Deploy the additive schema and API before
+enabling clients. Verify a source with the API's actual network egress. From
+a checkout on that network, run the following probe for a single site.
+
+```sh
+npm run test:e2e:live -- tests/e2e/live/chapter-sources.spec.js --grep 'Royal Road'
+```
+
+Enable verified site IDs through the API environment variable
+`CHAPTER_CATALOG_SITES` (comma-separated, for example `royalroad,wattpad`).
+Recreate the API container after changing it. Check the hourly
+`Chapter catalog health` log for backlog, oldest verification and last success.
+The first lookup queues work and the device uses direct checks until a fresh
+result exists. Confirm a second client sees a hit for the same public work.
+Verify that disabling shared checks stops future lookups on that device.
+
+Remove any site returning repeated challenges, wrong-work links or unreliable
+ordering. Empty the variable and recreate the API service to disable the
+entire pilot. This preserves ordinary sync and direct checks. Keep the route
+and migration for previously installed clients.
+
+### Operating limits
+
+- At most 5,000 distinct works in PostgreSQL, with no subscription records.
+  Eight days without a lookup ends demand. Cleanup runs hourly.
+- One worker tick every five seconds per API replica. A database advisory
+  lock permits one active outbound fetch across the deployment. A site waits
+  at least 30 seconds between successful fetches. Responses are limited to
+  2 MiB and 25 seconds, with no cookies or redirects. Per-site policies
+  can increase the minimum interval and spacing. See the [adapter
+  guide](../src/sites/README.md) and the generated nightly site report.
+- Check recent work hourly if the last two releases were less than 12 hours
+  apart, or every three hours for other releases within two days. Otherwise
+  check every six hours. After 30 and 90 days without a dated release, check
+  daily and weekly respectively. Undated indexes stay on six hours.
+- A failed request or unreadable layout retains the previous result. Retry
+  after 15 minutes, doubling up to a day. A missing work waits a day without
+  penalizing unrelated books. The client accepts results less than six hours
+  old. Older snapshots trigger direct checks even for slow-release works.
+- The extension still needs to run to update badges and deliver notifications.
+  Signing out or opting out stops new requests. It does not delete a shared
+  public entry used by other readers. Database backups follow the existing
+  deployment retention schedule.
+
+## Evidence and remaining sources
+
+Local public probes on December 13, 2026 used no account credentials. The six
+source tests cover one public work per site. Deployment network access remains
+unverified. ReadNovelFull and Light Novels Translations exposed a labeled
+latest link on two different books apiece. Neither guarantees the complete
+list. Bookmarks crossing a volume or advancing within a part can show an
+update without a numeric count.
+
+| Other site | Observed limitation | Next useful check |
+|---|---|---|
+| NovelBin | Catalog request returned 503 | Recheck the public index from deployment egress |
+| ScribbleHub | Series page returned 403 | Look for a public series feed |
+| NovelFire | Book page returned 403 | Verify a public table of contents if accessible |
+| Webnovel | Book index returned a challenge | Compare public mobile and desktop catalogs |
+| Creative Novels | Public request timed out | Confirm a stable series URL and retry |
+| Chikari | Reader works in Chromium, raw response lacked chapter links | Test on-page detection after hydration |
+| Patreon | Creator posts do not establish a single series | Require explicit series identity and public visibility |
+| Shin Translations | Series sample contained mixed volume groups and partial lists | Verify a complete ordered index across both URL styles |
+
+### Repeatable verification
+
+- `npm run build && npm run test:e2e -- tests/e2e/site-progress.spec.js`
+  exercises all 14 registry entries with locally routed synthetic pages.
+- Set `CATALOG_TEST_DATABASE_URL` to a disposable PostgreSQL database for
+  `node --test tests/chapter-catalog.test.mjs`. The test creates and drops a
+  dedicated schema. PR validation supplies an isolated service.
+- `make staging-test` exercises authentication and browser integration.
+- The nightly workflow reports reader layouts and source probes separately.
+  It carries forward the last successful date and missed runs in a 30-day
+  artifact. A workflow warning flags seven days without success, or seven
+  missed runs when no previous success is known.
+
+### December 13 local verification
+
+The combined live run verified 29 of 36 chapter pages. NovelBin (two),
+ScribbleHub (one), Creative Novels (one) and NovelFire (three) were
+unverified. The source probe passed all six separately. The combined run
+also exposed a borderline timeout on AO3, so the worker now allows 25
+seconds and cancels on shutdown. A subsequent source-only run passed all six.
+
+The synthetic browser suite reproduced index overwrites on Royal Road,
+Wuxiaworld, NovelBin, Light Novels Translations and Chikari. All 14 flows
+passed after the fixes. Staging passed 14 authenticated API tests and 40
+Chromium tests, including the signed-in opt-in flow. The isolated database
+test separately exercised a cache hit through the API and extension checker,
+concurrent workers, stale results and backoff. Neither staging nor a local
+network probe verifies a production VPS.

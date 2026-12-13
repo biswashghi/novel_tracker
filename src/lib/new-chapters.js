@@ -1,33 +1,28 @@
+import { CATALOG_BATCH, MAX_AGE_MS, snapshot, validSnapshot } from "./chapter-catalog.js";
 import { parseChapterOrdinal } from "./chapter-ordinal.js";
-import { SITES } from "../sites/index.js";
+import { SITES, siteForUrl } from "../sites/index.js";
+import { afterBookmark } from "../sites/helpers.js";
 
 // Checks the sites a reader follows for chapters newer than their bookmark.
-// Results stay on this device: polling times differ per device, and syncing
-// them would only make devices overwrite each other.
+// The shared catalog supplies public metadata only. Each device retains its
+// own polling state and computes unread status against the local library.
 
 export const NEW_CHAPTERS_KEY = "novel-tracker:new-chapters";
 export const NEW_CHAPTER_SETTINGS_KEY = "novel-tracker:new-chapter-settings";
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
-export const CHECK_INTERVAL_MS = 6 * HOUR_MS;
-export const MAX_CHECKS_PER_RUN = 12;
+export const CHECK_INTERVAL_MS = MAX_AGE_MS;
+export const MAX_CHECKS_PER_RUN = CATALOG_BATCH;
 export const MAX_CHECKS_PER_HOST = 4;
 const BACKOFF_BASE_MS = 15 * MINUTE_MS;
 const BACKOFF_MAX_MS = 24 * HOUR_MS;
 const REQUEST_SPACING_MS = 1000;
-const MAX_KEYS = 5000;
 
 // A site's new-chapters source, from its site.js (src/sites/<id>/site.js).
 function sourceFor(novel) {
-  let hostname = "";
-  try {
-    hostname = new URL(novel.novelHomeUrl || novel.lastReadChapterUrl).hostname;
-  } catch {
-    return null;
-  }
-  const site = SITES.find((candidate) => candidate.newChapters && candidate.hosts.some((host) => hostname === host || hostname.endsWith(`.${host}`)));
-  return site?.newChapters.feedUrl(novel) ? { name: site.hosts[0], ...site.newChapters } : null;
+  const site = siteForUrl(novel.novelHomeUrl || novel.lastReadChapterUrl);
+  return site?.newChapters?.feedUrl(novel) ? { site: site.id, name: site.hosts[0], ...site.newChapters } : null;
 }
 
 /** Names of the sites checked for new chapters, for the settings caption. */
@@ -45,21 +40,24 @@ export function newChapters(novel, entry) {
   const latest = entry?.latest;
   const source = sourceFor(novel);
   if (!latest || !source) return null;
-  const readKey = source.chapterKey(novel.lastReadChapterUrl);
-  const position = readKey ? (entry.keys || []).lastIndexOf(readKey) : -1;
-  if (position >= 0) {
-    const count = entry.keys.length - 1 - position;
-    return count > 0 ? { count, latest } : null;
+  const readKeys = source.newKeys !== afterBookmark ? new Set(
+    [novel.lastReadChapterUrl, ...(novel.chapterHistory || []).map((event) => event.url)]
+      .map((url) => source.chapterKey(url))
+      .filter(Boolean)
+  ) : undefined;
+  const fresh = source.newKeys({
+    keys: entry.keys || [],
+    bookmarkKey: source.chapterKey(novel.lastReadChapterUrl),
+    readKeys
+  });
+  if (fresh) {
+    if (!fresh.length) return null;
+    const unread = new Set(fresh);
+    // Link the newest chapter still unread, which needn't be the newest.
+    const next = (entry.recent || []).filter((chapter) => unread.has(chapter.key)).at(-1) || latest;
+    return { count: fresh.length, latest: next };
   }
-  // Royal Road's feed holds the last ten posts; a reader further back is
-  // compared by chapter number, then by date.
-  const read = novel.lastReadOrdinal;
-  const newest = parseChapterOrdinal(latest.label, latest.url);
-  if (read && newest && (read.volume ?? null) === (newest.volume ?? null)) {
-    const count = newest.chapter - read.chapter;
-    return count > 0 ? { count, latest } : null;
-  }
-  return Date.parse(latest.publishedAt) > Date.parse(novel.updatedAt) ? { count: null, latest } : null;
+  return source.compare(novel.lastReadOrdinal, parseChapterOrdinal(latest.label, latest.url), latest, novel.updatedAt);
 }
 
 function isFollowed(novel) {
@@ -71,7 +69,7 @@ function isFollowed(novel) {
  * and returns the next cache. A failing site is left alone for a growing
  * interval, so a site that rate-limits or blocks us isn't hammered.
  */
-export async function checkNewChapters({ novels, cache = {}, now = Date.now(), fetchImpl, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+export async function checkNewChapters({ novels, cache = {}, now = Date.now(), fetchImpl, lookup, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
   const library = new Set(novels.map((novel) => novel.id));
   const next = {
     novels: Object.fromEntries(Object.entries(cache.novels || {}).filter(([id]) => library.has(id))),
@@ -81,43 +79,76 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
     .filter(isFollowed)
     .map((novel) => ({ novel, source: sourceFor(novel), checkedAt: next.novels[novel.id]?.checkedAt || 0 }))
     .filter(({ source, checkedAt }) => source && now - checkedAt >= CHECK_INTERVAL_MS)
-    .sort((left, right) => left.checkedAt - right.checkedAt);
+    .sort((left, right) => {
+      // Let healthy hosts go first even when a catalog miss would otherwise
+      // keep a blocked host at the head of every batch.
+      const blocked = (item) => Number((next.hosts[item.source.name]?.retryAt || 0) > now);
+      return blocked(left) - blocked(right) || left.checkedAt - right.checkedAt;
+    });
 
   const perHost = new Map();
+  const batch = [];
+  for (const item of due) {
+    const { name } = item.source;
+    if ((perHost.get(name) || 0) >= MAX_CHECKS_PER_HOST || (!lookup && next.hosts[name]?.retryAt > now)) continue;
+    perHost.set(name, (perHost.get(name) || 0) + 1);
+    batch.push(item);
+    if (batch.length === MAX_CHECKS_PER_RUN) break;
+  }
+  let results = [];
+  if (lookup && batch.length) {
+    try {
+      const works = batch.map(({ source, novel }) => ({ site: source.site, id: source.workId(novel) }));
+      const response = await lookup(works);
+      if (Array.isArray(response?.results)) results = response.results;
+    } catch {
+      // Offline, signed out, or still running an older API.
+    }
+  }
   let checks = 0;
-  for (const { novel, source } of due) {
-    if (checks >= MAX_CHECKS_PER_RUN) break;
-    if ((next.hosts[source.name]?.retryAt || 0) > now || (perHost.get(source.name) || 0) >= MAX_CHECKS_PER_HOST) continue;
+  for (const { novel, source } of batch) {
+    const id = source.workId(novel);
+    const hit = results.find((item) => item?.site === source.site && item.id === id);
+    if (hit && Number.isFinite(hit.ageMs) && hit.ageMs >= 0 && hit.ageMs < MAX_AGE_MS && validSnapshot(hit, source, id)) {
+      next.novels[novel.id] = {
+        checkedAt: now - hit.ageMs, verifiedAt: now - hit.ageMs, keys: hit.keys, recent: hit.recent, latest: hit.recent.at(-1)
+      };
+      continue;
+    }
+    if (next.hosts[source.name]?.retryAt > now) continue;
     if (checks) await wait(REQUEST_SPACING_MS);
-    perHost.set(source.name, (perHost.get(source.name) || 0) + 1);
     checks += 1;
 
     const previous = next.novels[novel.id];
     const url = source.feedUrl(novel);
     const headers = {};
-    if (previous?.sourceUrl === url && previous.etag) headers["if-none-match"] = previous.etag;
-    if (previous?.sourceUrl === url && previous.lastModified) headers["if-modified-since"] = previous.lastModified;
+    if (source.policy.conditional && previous?.sourceUrl === url && previous.etag) headers["if-none-match"] = previous.etag;
+    if (source.policy.conditional && previous?.sourceUrl === url && previous.lastModified) headers["if-modified-since"] = previous.lastModified;
     let response = null;
     try {
-      response = await fetchImpl(url, { headers, credentials: "omit", redirect: "follow" });
+      response = await fetchImpl(url, { headers, credentials: "omit", redirect: "error", signal: AbortSignal.timeout(source.policy.timeoutSeconds * 1000) });
     } catch {
       response = null;
     }
 
-    if (response?.status === 304) {
+    let data;
+    if (response?.ok) {
+      try {
+        data = snapshot(source.parse(await response.text(), url));
+      } catch {
+        // A broken layout must not erase a good result or abort the batch.
+      }
+    }
+    if (response?.status === 304 && previous?.latest) {
       next.hosts[source.name] = {};
-      next.novels[novel.id] = { ...previous, checkedAt: now };
-    } else if (response?.ok) {
+      next.novels[novel.id] = { ...previous, checkedAt: now, verifiedAt: now };
+    } else if (validSnapshot(data, source, id)) {
       next.hosts[source.name] = {};
-      const chapters = source.parse(await response.text(), url);
-      const latest = chapters.at(-1);
       next.novels[novel.id] = {
-        checkedAt: now,
-        sourceUrl: url,
+        checkedAt: now, verifiedAt: now, sourceUrl: url,
         etag: response.headers?.get?.("etag") || "",
         lastModified: response.headers?.get?.("last-modified") || "",
-        keys: chapters.map((chapter) => chapter.key).slice(-MAX_KEYS),
-        latest: latest ? { url: latest.url, label: latest.label, publishedAt: latest.publishedAt } : null
+        ...data, latest: data.recent.at(-1)
       };
     } else if (response && response.status >= 400 && response.status < 500 && ![403, 408, 429].includes(response.status)) {
       // Gone or private: nothing to show, and no reason to ask again soon.

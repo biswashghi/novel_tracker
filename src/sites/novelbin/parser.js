@@ -1,6 +1,7 @@
 (function () {
   NovelTrackerParserCore.registerRuleSet({
     id: "novelbin",
+    reader: '#chr-content, .chr-content',
     hostnames: ["novelbin.com"],
     path: { anchor: "b", min: 2, captures: { novelSlug: 1 } },
     fields: {
