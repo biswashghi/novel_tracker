@@ -553,6 +553,19 @@
 
     </main>
 
+    <dialog id="account-switch" aria-labelledby="account-switch-title" aria-describedby="account-switch-detail">
+        <h2 id="account-switch-title">Switch sync accounts?</h2>
+        <div id="account-switch-detail">
+            <p>This device’s library was previously linked to another account.</p>
+            <p>Signing in will merge this device’s library with <strong id="account-switch-target"></strong>.
+                Your bookmarks will stay on this device when you sign out.</p>
+        </div>
+        <form method="dialog" class="actions">
+            <button value="cancel" autofocus>Cancel sign-in</button>
+            <button value="merge" class="primary-card-action">Merge and sign in</button>
+        </form>
+    </dialog>
+
     <script type="module" src="options.js"></script>
 
 </body>

@@ -353,6 +353,43 @@ svg {
   font-size: 0.74rem;
 }
 
+#account-switch {
+  width: min(28rem, calc(100% - 2rem));
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: var(--shadow-float);
+  overflow-wrap: anywhere;
+}
+
+#account-switch::backdrop {
+  background: color-mix(in srgb, var(--nav) 45%, transparent);
+}
+
+#account-switch h2 {
+  margin: 0;
+  font: 700 1.4rem/1.25 var(--font-display);
+}
+
+#account-switch p {
+  margin: 12px 0 0;
+  color: var(--ink-soft);
+}
+
+#account-switch .actions {
+  margin-top: 20px;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+#account-switch button {
+  min-height: 40px;
+  flex: 1 0 auto;
+  justify-content: center;
+}
+
 /* Text buttons in the bar: sign in, sync */
 .top-action {
   height: 34px;
