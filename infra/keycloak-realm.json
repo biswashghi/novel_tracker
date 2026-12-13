@@ -12,6 +12,7 @@
     },
     {
       "clientId": "novel-tracker-extension",
+      "frontchannelLogout": false,
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,

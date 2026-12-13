@@ -26,6 +26,10 @@ if [ -z "$CLIENT_UUID" ]; then
   exit 1
 fi
 
+# The extension posts its refresh token to logout. It cannot receive a
+# browser iframe logout notification. Also update already imported realms.
+"$KCADM" update "clients/$CLIENT_UUID" -r "$REALM" -s frontchannelLogout=false
+
 # The Chrome Web Store extension ID is public and stable. Realm imports only
 # initialize new databases; an existing production realm does not pick up a
 # later redirectUris change from infra/keycloak-realm.json. Repair the exact

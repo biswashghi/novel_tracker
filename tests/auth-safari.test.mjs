@@ -218,3 +218,15 @@ test("an expired session from the keychain is refreshed, not treated as fresh", 
   assert.equal(keychain.accessToken, token);
   assert.equal(before === token, false, "the stale access token isn't handed out");
 });
+
+test("canceling a pending Safari switch ends only the new session and restores the prior keychain entry", async () => {
+  os = "mac";
+  const active = session("original");
+  keychain = session("other");
+  store.set(auth.AUTH_STORAGE_KEY, { active, pending: keychain, lastSubject: active.subject });
+  const result = await auth.cancelPendingAccount();
+  assert.equal(result.subject, active.subject);
+  assert.equal(result.needsAccountConfirmation, false);
+  assert.deepEqual(keychain, active);
+  assert.deepEqual(logouts, ["refresh-other"]);
+});

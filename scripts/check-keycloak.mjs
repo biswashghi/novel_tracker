@@ -63,3 +63,23 @@ const callback = await fetch(admin.baseUrl + "/realms/novel-tracker/broker/apple
 });
 assert.equal(callback.status, 400, "Expected the Apple form POST handler to reject invalid state");
 console.log("Apple provider, in-place refresh, test account and POST callback verified.");
+
+// Use the same offline token and logout form as the extension. The direct
+// password grant is enabled only on this disposable realm.
+const oidc = admin.baseUrl + "/realms/novel-tracker/protocol/openid-connect";
+const form = (endpoint, fields) => fetch(oidc + endpoint, {
+  method: "POST", redirect: "error",
+  body: new URLSearchParams({ client_id: "novel-tracker-extension", ...fields })
+});
+const login = await form("/token", {
+  grant_type: "password", username: "e2e-tester", password: "novel-tracker-e2e-password",
+  scope: "openid offline_access"
+});
+assert.equal(login.status, 200);
+const { refresh_token } = await login.json();
+assert.ok(refresh_token);
+assert.equal((await form("/logout", { refresh_token })).status, 204);
+const retry = await form("/token", { grant_type: "refresh_token", refresh_token });
+assert.equal(retry.status, 400);
+assert.equal((await retry.json()).error, "invalid_grant");
+console.log("Offline refresh token rejected after extension logout.");
