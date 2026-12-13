@@ -26,10 +26,6 @@ if [ -z "$CLIENT_UUID" ]; then
   exit 1
 fi
 
-# The extension posts its refresh token to logout. It cannot receive a
-# browser iframe logout notification. Also update already imported realms.
-"$KCADM" update "clients/$CLIENT_UUID" -r "$REALM" -s frontchannelLogout=false
-
 # The Chrome Web Store extension ID is public and stable. Realm imports only
 # initialize new databases; an existing production realm does not pick up a
 # later redirectUris change from infra/keycloak-realm.json. Repair the exact
@@ -55,6 +51,11 @@ fi
 printf %s '"'"'{"attributes":{"pkce.code.challenge.method":"S256"}}'"'"' >/tmp/novel-client-pkce.json
 "$KCADM" update "clients/$CLIENT_UUID" -r "$REALM" -f /tmp/novel-client-pkce.json
 rm -f /tmp/novel-client-pkce.json
+
+# Apply this last. The preceding PKCE update can restore the default iframe
+# logout setting. Extensions sign out via a refresh-token POST instead.
+"$KCADM" update "clients/$CLIENT_UUID" -r "$REALM" -s frontchannelLogout=false
+
 
 printf %s '"'"'{"name":"novel-tracker-api-audience","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper","consentRequired":false,"config":{"included.client.audience":"novel-tracker-api","access.token.claim":"true","id.token.claim":"false"}}'"'"' >/tmp/novel-audience-mapper.json
 MAPPER_EXISTS=$("$KCADM" get "clients/$CLIENT_UUID/protocol-mappers/models" -r "$REALM" --fields name --format csv --noquotes | grep -Fx "$MAPPER" || true)
@@ -88,6 +89,12 @@ rm -f /tmp/novel-provider-mapper.json
 # extension popup.
 "$KCADM" update "realms/$REALM" -s '"'"'loginWithEmailAllowed=false'"'"'
 "$KCADM" update "realms/$REALM" -s '"'"'duplicateEmailsAllowed=true'"'"'
+
+logout=$("$KCADM" get "clients/$CLIENT_UUID" -r "$REALM" --fields frontchannelLogout --format csv --noquotes)
+if [ "$logout" != false ]; then
+  echo "Keycloak did not disable front-channel logout for $CLIENT" >&2
+  exit 1
+fi
 
 echo "Keycloak client redirects, audience mapping, provider claim, and realm login policy are configured."
 echo "Run scripts/rotate-apple-secret.mjs to create or refresh the Apple identity provider."
