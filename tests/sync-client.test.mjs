@@ -192,10 +192,11 @@ test("a mutation rejected for an unusable id is dropped by position", async () =
   assert.deepEqual(result.rejected, [{ mutationId: "", reason: "invalid-mutation" }]);
 });
 
-test("a slim response with no canonical blob still acks, remaps, and advances", async () => {
+test("a slim response with no canonical blob still acks and remaps, but leaves the cursor for a pull", async () => {
   // Duplicate-only batches omit `state`. Acknowledged mutations must still be
-  // dropped and the cursor adopted, and the id mappings still have to land or
-  // the next push re-creates a novel the server already merged.
+  // dropped and the id mappings still have to land or the next push re-creates
+  // a novel the server already merged. Its cursor also counts other devices'
+  // changes the response doesn't carry, so adopting it would skip them.
   let local = createSyncState({ deviceId: "local-device", now: 1 });
   local = enqueueLocalMutation(local, {
     novelId: "local-only",
@@ -228,7 +229,7 @@ test("a slim response with no canonical blob still acks, remaps, and advances", 
   assert.equal(result.state.pendingMutations.length, 1, "the acknowledged mutation is dropped");
   assert.notEqual(result.state.pendingMutations[0].mutationId, firstId);
   assert.equal(result.state.pendingMutations[0].novelId, "cloud-id", "survivor is remapped to the canonical id");
-  assert.equal(result.cursor, "7");
+  assert.equal(result.cursor, "");
 });
 
 test("an oversized pending queue is pushed in server-sized chunks with mappings carried forward", async () => {
@@ -258,9 +259,33 @@ test("an oversized pending queue is pushed in server-sized chunks with mappings 
     };
   };
   const client = new SyncClient({ baseUrl: "https://api.test", getAccessToken: async () => "token", fetchImpl });
-  const { state, cursor } = await client.push(local);
+  const { state } = await client.push(local);
   assert.deepEqual(batches.map((batch) => batch.length), [MAX_PUSH_BATCH, MAX_PUSH_BATCH, 200]);
   assert.ok(batches[1].every((item) => item.novelId === "cloud-novel"), "later chunks use the canonical id from the first response");
   assert.equal(state.pendingMutations.length, 0);
-  assert.equal(cursor, "3");
+});
+
+test("a refused token is refreshed once before the request fails", async () => {
+  const tokens = [];
+  const client = new SyncClient({
+    baseUrl: "https://api.test",
+    getAccessToken: async (options) => (options?.forceRefresh ? "fresh" : "stale"),
+    fetchImpl: async (_url, { headers }) => {
+      tokens.push(headers.authorization);
+      return headers.authorization === "Bearer fresh"
+        ? { ok: true, status: 200, json: async () => ({ ok: true }) }
+        : { ok: false, status: 401 };
+    }
+  });
+  assert.deepEqual(await client.request("/v1/sync"), { ok: true });
+  assert.deepEqual(tokens, ["Bearer stale", "Bearer fresh"]);
+});
+
+test("a pull that claims more pages without moving its cursor stops instead of looping", async () => {
+  const client = new SyncClient({
+    baseUrl: "https://api.test",
+    getAccessToken: async () => "token",
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ mutations: [], cursor: "5", hasMore: true }) })
+  });
+  await assert.rejects(client.pull({ ...createSyncState({ deviceId: "device" }), cursor: "5" }), /no progress/);
 });

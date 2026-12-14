@@ -1,7 +1,7 @@
 import { applyMutationBatch, observeClock } from "./sync-core.js";
 import { API_ROUTES, apiClientHeaders } from "./api-version.js";
 
-// Mirrors MAX_MUTATIONS_PER_BATCH in server/index.js.
+// Mirrors MAX_MUTATIONS_PER_BATCH in server/sync-push.js.
 export const MAX_PUSH_BATCH = 500;
 
 /**
@@ -77,17 +77,22 @@ export class SyncClient {
   }
 
   async request(path, options = {}) {
-    const token = await this.getAccessToken?.();
-    if (!token) throw new Error("Sign in is required to synchronize");
-    const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-      ...options,
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-        ...apiClientHeaders(this.clientIdentity),
-        ...(options.headers || {})
-      }
-    });
+    const send = async (token) => {
+      if (!token) throw new Error("Sign in is required to synchronize");
+      return this.fetchImpl(`${this.baseUrl}${path}`, {
+        ...options,
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          ...apiClientHeaders(this.clientIdentity),
+          ...(options.headers || {})
+        }
+      });
+    };
+    let response = await send(await this.getAccessToken?.());
+    // A token revoked or rotated server-side still looks unexpired here.
+    if (response.status === 401) response = await send(await this.getAccessToken?.({ forceRefresh: true }));
+    if (response.status === 401) throw new Error("Sign in again to keep syncing (401)");
     if (!response.ok) throw new Error(`Sync request failed (${response.status})`);
     return response.json();
   }
@@ -96,6 +101,7 @@ export class SyncClient {
     let next = state;
     const rejected = [];
     const novelIdMappings = [];
+    let current = false;
     // Linking a device to a different account re-enqueues the whole library,
     // which can exceed the server's per-request limit; one oversized batch
     // would be refused forever (413), so send in slices the server accepts.
@@ -106,7 +112,8 @@ export class SyncClient {
         method: "POST",
         body: JSON.stringify({ mutations: sent })
       });
-      const acknowledged = new Set(result.acknowledgedMutationIds || sent.map((item) => item.mutationId));
+      // A response that doesn't say leaves everything pending; receipts make the resend safe.
+      const acknowledged = new Set(result.acknowledgedMutationIds || []);
       // The server explicitly rejects (never silently skips) structurally
       // invalid mutations; dropping them here is what keeps one poison pill
       // from wedging every future sync. Rejections surface via sync meta.
@@ -115,22 +122,27 @@ export class SyncClient {
       rejected.push(...rejections.reported);
       novelIdMappings.push(...(result.novelIdMappings || []));
       next = adoptCanonicalState(next, result, [...survivors, ...rest]);
-      next.cursor = result.cursor || next.cursor || "";
+      // The cursor names the server's latest change, which only a response
+      // carrying the canonical state includes; otherwise a pull must fetch them.
+      current = Boolean(result.state);
+      next.cursor = (current && result.cursor) || next.cursor || "";
       // Anything neither acknowledged nor rejected stays pending for the next
       // sync rather than being resent in a loop here.
       if (survivors.length) break;
     }
-    return { state: next, cursor: next.cursor || "", rejected, novelIdMappings };
+    return { state: next, cursor: next.cursor || "", rejected, novelIdMappings, current: current && !next.pendingMutations.length };
   }
 
   async pull(state) {
     let next = state;
     let hasMore = false;
     do {
-      const result = await this.request(`${API_ROUTES.pullSync}?cursor=${encodeURIComponent(next.cursor || "")}`);
+      const previous = next.cursor || "";
+      const result = await this.request(`${API_ROUTES.pullSync}?cursor=${encodeURIComponent(previous)}`);
       next = applyMutationBatch(next, result.mutations || []);
       next.cursor = result.cursor || next.cursor || "";
       hasMore = Boolean(result.hasMore);
+      if (hasMore && next.cursor === previous) throw new Error("Sync pull made no progress");
     } while (hasMore);
     return { state: next, cursor: next.cursor };
   }

@@ -1,4 +1,4 @@
-import { findExistingNovelForSave } from "../../../src/lib/storage.js";
+import { findExistingNovelForSave } from "../../../src/lib/novel-matching.js";
 import { canCheckForNewChapters } from "../../../src/lib/new-chapters.js";
 import { chapters } from "../../../src/sites/wanderinginn/chapters.js";
 import source from "./source.js";

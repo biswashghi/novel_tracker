@@ -236,3 +236,44 @@ test("canceling while offline still clears the pending sign-in and stays signed 
   assert.equal(result.needsAccountConfirmation, false);
   assert.equal(result.lastSubject, "original");
 });
+
+test("a late refresh cannot sign a reader back in or supply another account's refresh", async () => {
+  const original = globalThis.fetch;
+  try {
+    for (const switchAccount of [false, true]) {
+      store.clear();
+      nextSubject = "first";
+      await auth.signIn({ hasLocalData: false });
+      const started = Promise.withResolvers();
+      const gate = Promise.withResolvers();
+      let exchanges = 0;
+      globalThis.fetch = async (url, options) => {
+        if (!String(options.body).includes("grant_type=refresh_token")) return original(url, options);
+        const sub = nextSubject;
+        if (++exchanges === 1) {
+          started.resolve();
+          await gate.promise;
+        }
+        return { ok: true, json: async () => ({ access_token: jwt({ sub }), refresh_token: "rotated-" + sub }) };
+      };
+      const pending = auth.getAccessToken({ forceRefresh: true });
+      await started.promise;
+      await auth.signOut();
+      if (switchAccount) {
+        nextSubject = "second";
+        await auth.signIn({ hasLocalData: false });
+        const second = auth.getAccessToken({ forceRefresh: true });
+        gate.resolve();
+        assert.equal(await second, jwt({ sub: "second" }));
+        assert.equal(exchanges, 2);
+      } else {
+        gate.resolve();
+      }
+      assert.equal(await pending, "");
+      assert.equal((await auth.getAccountStatus()).subject, switchAccount ? "second" : "");
+    }
+  } finally {
+    globalThis.fetch = original;
+    store.clear();
+  }
+});

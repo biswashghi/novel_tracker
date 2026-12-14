@@ -24,19 +24,18 @@ globalThis.localStorage = createLocalStorage();
 
 const storageModule = await import("../src/lib/storage.js");
 const { chaptersRead } = await import("../src/lib/library-sort.js");
+const { exportNovelsJson, importNovelsJson } = await import("../src/lib/backup.js");
+const { normalizeUrl } = await import("../src/lib/novel-matching.js");
 const {
   autoUpdateNovelProgress,
   deleteNovel,
-  exportNovelsJson,
   getDeletedNovels,
   getNovels,
   getReadingPosition,
   getSyncState,
-  importNovelsJson,
   linkNovel,
   normalizeRating,
   normalizeTags,
-  normalizeUrl,
   markAccountSynced,
   mergeSyncResult,
   prepareSyncForAccount,
@@ -1481,4 +1480,62 @@ test("canonical sync and local saves agree when a stable fiction ID changes slug
   const payload = record("new", 12);
   assert.equal(findCanonicalNovelId(await getSyncState(), { novelId: "other", payload }), first.id);
   assert.equal((await upsertNovel(payload)).id, first.id);
+});
+
+test("importing a backup keeps unsynced deletes and only applies the values it states", async () => {
+  globalThis.localStorage.clear();
+  const kept = await upsertNovel({ title: "Kept", sourceSite: "royalroad.com", novelHomeUrl: "https://www.royalroad.com/fiction/111/kept", lastReadChapterUrl: "https://www.royalroad.com/fiction/111/kept/chapter/5/five", lastReadChapterLabel: "Chapter 5" });
+  await updateNovel(kept.id, { status: "completed", notes: "Finished it." });
+  const gone = await upsertNovel({ title: "Gone", sourceSite: "royalroad.com", novelHomeUrl: "https://www.royalroad.com/fiction/222/gone", lastReadChapterUrl: "https://www.royalroad.com/fiction/222/gone/chapter/9/nine", lastReadChapterLabel: "Chapter 9" });
+  await deleteNovel(gone.id);
+  const notesClock = (await getSyncState()).novels[kept.id].fields.notes.clock;
+
+  await importNovelsJson(JSON.stringify([
+    { id: gone.id, title: "Kept", novelHomeUrl: "https://www.royalroad.com/fiction/111/kept", lastReadChapterUrl: "https://www.royalroad.com/fiction/111/kept/chapter/5/five", notes: "Finished it." }
+  ]));
+
+  const state = await getSyncState();
+  const novel = (await getNovels()).find((item) => item.id === kept.id);
+  assert.equal(novel.status, "completed", "a backup without a status leaves it alone");
+  assert.deepEqual(state.novels[kept.id].fields.notes.clock, notesClock, "an unchanged value is not re-stamped over newer edits elsewhere");
+  assert.ok(state.pendingMutations.some((item) => item.type === "novel.delete" && item.novelId === gone.id), "the unsynced delete is still queued");
+  assert.deepEqual((await getDeletedNovels()).map((item) => item.id), [gone.id]);
+  assert.equal((await getNovels()).length, 1);
+});
+
+test("backup round-trip remaps forward links and preserves positions and distinct rereads", async () => {
+  globalThis.localStorage.clear();
+  const root = { title: "Root", sourceSite: "example.com", lastReadChapterUrl: "https://example.com/root/1" };
+  const other = { title: "Other", sourceSite: "example.org", lastReadChapterUrl: "https://example.org/other/2" };
+  const child = await upsertNovel(other);
+  const parent = await upsertNovel(root);
+  await linkNovel(child.id, parent.id);
+  const position = { url: other.lastReadChapterUrl, fraction: 0.456, paragraph: 17, hash: "abc" };
+  await saveReadingPosition(position);
+  const backup = JSON.parse(await exportNovelsJson());
+  const linked = backup.novels.find(novel => novel.id === child.id);
+  linked.chapterHistory.push({ ...linked.chapterHistory[0], id: "another-read", readAt: "2026-01-01T11:00:00Z" });
+  globalThis.localStorage.clear();
+  const local = await upsertNovel(root);
+  assert.notEqual(local.id, parent.id);
+  for (let repeat = 0; repeat < 2; repeat++) {
+    await importNovelsJson(JSON.stringify(backup));
+    const restored = (await getNovels()).find(novel => novel.id === child.id);
+    assert.equal(restored.aliasOf, local.id);
+    assert.deepEqual(await getReadingPosition(position), position);
+    assert.equal(restored.chapterHistory.length, 2);
+  }
+});
+
+test("backup links cannot create cycles or bind missing IDs and stale positions are ignored", async () => {
+  globalThis.localStorage.clear();
+  const row = (id, aliasOf) => ({
+    id, aliasOf, title: id, sourceSite: id + ".example", lastReadChapterUrl: `https://${id}.example/story/2`,
+    readingPosition: { url: `https://${id}.example/story/1`, fraction: 0.7 }
+  });
+  await importNovelsJson(JSON.stringify([row("one", "two"), row("two", "one"), row("three", "missing")]));
+  const novels = await getNovels();
+  assert.equal(novels.filter(novel => novel.aliasOf).length, 1);
+  assert.equal(novels.find(novel => novel.id === "three").aliasOf, undefined);
+  assert.ok(novels.every(novel => !novel.readingPosition));
 });

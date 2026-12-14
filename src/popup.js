@@ -1,9 +1,5 @@
-import {
-  buildSaveCandidate,
-  findExistingNovelForSave,
-  getNovels,
-  getHostname
-} from "./lib/storage.js";
+import { getNovels } from "./lib/storage.js";
+import { buildSaveCandidate, findExistingNovelForSave, getHostname } from "./lib/novel-matching.js";
 
 import { getExtensionApi, getStorageLocal, isSafariExtension } from "./lib/extension-api.js";
 import { readTabMetadata } from "./lib/site-parser-files.js";

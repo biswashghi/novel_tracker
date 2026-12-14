@@ -1,0 +1,1832 @@
+{
+  "royalroad: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "royalroad.com",
+      "novelHomeUrl": "https://royalroad.com/fiction/123/test-book",
+      "lastReadChapterUrl": "https://royalroad.com/fiction/123/test-book/chapter/101/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "royalroad.com",
+      "novelHomeUrl": "https://royalroad.com/fiction/123/test-book",
+      "lastReadChapterUrl": "https://royalroad.com/fiction/123/test-book/chapter/102/chapter-2"
+    },
+    "match": true
+  },
+  "royalroad: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "royalroad.com",
+      "novelHomeUrl": "https://royalroad.com/fiction/123/test-book",
+      "lastReadChapterUrl": "https://royalroad.com/fiction/123/test-book/chapter/101/chapter-1"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "royalroad.com",
+      "novelHomeUrl": "https://royalroad.com/fiction/888/another-title",
+      "lastReadChapterUrl": "https://royalroad.com/fiction/888/another-title/chapter/888/chapter-888"
+    },
+    "match": false
+  },
+  "royalroad: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "royalroad.com",
+      "novelHomeUrl": "https://royalroad.com/fiction/123/test-book",
+      "lastReadChapterUrl": "https://royalroad.com/fiction/123/test-book/chapter/101/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "royalroad.com",
+      "novelHomeUrl": "https://royalroad.com/fiction/888/another-title",
+      "lastReadChapterUrl": "https://royalroad.com/fiction/888/another-title/chapter/888/chapter-888"
+    },
+    "match": false
+  },
+  "royalroad: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "royalroad.com",
+      "novelHomeUrl": "https://royalroad.com/fiction/123/test-book/chapter/101/chapter-1",
+      "lastReadChapterUrl": "https://royalroad.com/fiction/123/test-book/chapter/101/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "royalroad.com",
+      "novelHomeUrl": "https://royalroad.com/fiction/123/test-book",
+      "lastReadChapterUrl": "https://royalroad.com/fiction/123/test-book/chapter/101/chapter-1"
+    },
+    "match": true
+  },
+  "royalroad: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "royalroad.com",
+      "novelHomeUrl": "https://royalroad.com/fiction/123/test-book",
+      "lastReadChapterUrl": "https://royalroad.com/fiction/123/test-book/chapter/101/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "patreon: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "patreon.com",
+      "novelHomeUrl": "https://patreon.com/creator/posts/test-book-1-10001",
+      "lastReadChapterUrl": "https://patreon.com/creator/posts/test-book-1-10001"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "patreon.com",
+      "novelHomeUrl": "https://patreon.com/creator/posts/test-book-2-10002",
+      "lastReadChapterUrl": "https://patreon.com/creator/posts/test-book-2-10002"
+    },
+    "match": true
+  },
+  "patreon: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "patreon.com",
+      "novelHomeUrl": "https://patreon.com/creator/posts/test-book-1-10001",
+      "lastReadChapterUrl": "https://patreon.com/creator/posts/test-book-1-10001"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "patreon.com",
+      "novelHomeUrl": "https://patreon.com/creator/posts/another-title-888-888",
+      "lastReadChapterUrl": "https://patreon.com/creator/posts/another-title-888-888"
+    },
+    "match": false
+  },
+  "patreon: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "patreon.com",
+      "novelHomeUrl": "https://patreon.com/creator/posts/test-book-1-10001",
+      "lastReadChapterUrl": "https://patreon.com/creator/posts/test-book-1-10001"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "patreon.com",
+      "novelHomeUrl": "https://patreon.com/creator/posts/another-title-888-888",
+      "lastReadChapterUrl": "https://patreon.com/creator/posts/another-title-888-888"
+    },
+    "match": true
+  },
+  "patreon: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "patreon.com",
+      "novelHomeUrl": "https://patreon.com/creator/posts/test-book-1-10001",
+      "lastReadChapterUrl": "https://patreon.com/creator/posts/test-book-1-10001"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "patreon.com",
+      "novelHomeUrl": "https://patreon.com/creator/posts/test-book-1-10001",
+      "lastReadChapterUrl": "https://patreon.com/creator/posts/test-book-1-10001"
+    },
+    "match": true
+  },
+  "patreon: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "patreon.com",
+      "novelHomeUrl": "https://patreon.com/creator/posts/test-book-1-10001",
+      "lastReadChapterUrl": "https://patreon.com/creator/posts/test-book-1-10001"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "wuxiaworld: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wuxiaworld.com",
+      "novelHomeUrl": "https://wuxiaworld.com/novel/test-book",
+      "lastReadChapterUrl": "https://wuxiaworld.com/novel/test-book/tb-chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "wuxiaworld.com",
+      "novelHomeUrl": "https://wuxiaworld.com/novel/test-book",
+      "lastReadChapterUrl": "https://wuxiaworld.com/novel/test-book/tb-chapter-2"
+    },
+    "match": true
+  },
+  "wuxiaworld: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wuxiaworld.com",
+      "novelHomeUrl": "https://wuxiaworld.com/novel/test-book",
+      "lastReadChapterUrl": "https://wuxiaworld.com/novel/test-book/tb-chapter-1"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "wuxiaworld.com",
+      "novelHomeUrl": "https://wuxiaworld.com/novel/another-title",
+      "lastReadChapterUrl": "https://wuxiaworld.com/novel/another-title/tb-chapter-888"
+    },
+    "match": false
+  },
+  "wuxiaworld: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wuxiaworld.com",
+      "novelHomeUrl": "https://wuxiaworld.com/novel/test-book",
+      "lastReadChapterUrl": "https://wuxiaworld.com/novel/test-book/tb-chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "wuxiaworld.com",
+      "novelHomeUrl": "https://wuxiaworld.com/novel/another-title",
+      "lastReadChapterUrl": "https://wuxiaworld.com/novel/another-title/tb-chapter-888"
+    },
+    "match": false
+  },
+  "wuxiaworld: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wuxiaworld.com",
+      "novelHomeUrl": "https://wuxiaworld.com/novel/test-book/tb-chapter-1",
+      "lastReadChapterUrl": "https://wuxiaworld.com/novel/test-book/tb-chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "wuxiaworld.com",
+      "novelHomeUrl": "https://wuxiaworld.com/novel/test-book",
+      "lastReadChapterUrl": "https://wuxiaworld.com/novel/test-book/tb-chapter-1"
+    },
+    "match": true
+  },
+  "wuxiaworld: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wuxiaworld.com",
+      "novelHomeUrl": "https://wuxiaworld.com/novel/test-book",
+      "lastReadChapterUrl": "https://wuxiaworld.com/novel/test-book/tb-chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "novelbin: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelbin.com",
+      "novelHomeUrl": "https://novelbin.com/b/test-book",
+      "lastReadChapterUrl": "https://novelbin.com/b/test-book/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "novelbin.com",
+      "novelHomeUrl": "https://novelbin.com/b/test-book",
+      "lastReadChapterUrl": "https://novelbin.com/b/test-book/chapter-2"
+    },
+    "match": true
+  },
+  "novelbin: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelbin.com",
+      "novelHomeUrl": "https://novelbin.com/b/test-book",
+      "lastReadChapterUrl": "https://novelbin.com/b/test-book/chapter-1"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "novelbin.com",
+      "novelHomeUrl": "https://novelbin.com/b/another-title",
+      "lastReadChapterUrl": "https://novelbin.com/b/another-title/chapter-888"
+    },
+    "match": false
+  },
+  "novelbin: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelbin.com",
+      "novelHomeUrl": "https://novelbin.com/b/test-book",
+      "lastReadChapterUrl": "https://novelbin.com/b/test-book/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "novelbin.com",
+      "novelHomeUrl": "https://novelbin.com/b/another-title",
+      "lastReadChapterUrl": "https://novelbin.com/b/another-title/chapter-888"
+    },
+    "match": false
+  },
+  "novelbin: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelbin.com",
+      "novelHomeUrl": "https://novelbin.com/b/test-book/chapter-1",
+      "lastReadChapterUrl": "https://novelbin.com/b/test-book/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "novelbin.com",
+      "novelHomeUrl": "https://novelbin.com/b/test-book",
+      "lastReadChapterUrl": "https://novelbin.com/b/test-book/chapter-1"
+    },
+    "match": true
+  },
+  "novelbin: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelbin.com",
+      "novelHomeUrl": "https://novelbin.com/b/test-book",
+      "lastReadChapterUrl": "https://novelbin.com/b/test-book/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "scribblehub: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "scribblehub.com",
+      "novelHomeUrl": "https://scribblehub.com/series/12/test-book/",
+      "lastReadChapterUrl": "https://scribblehub.com/read/12-test-book/chapter/101/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "scribblehub.com",
+      "novelHomeUrl": "https://scribblehub.com/series/12/test-book/",
+      "lastReadChapterUrl": "https://scribblehub.com/read/12-test-book/chapter/102/"
+    },
+    "match": true
+  },
+  "scribblehub: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "scribblehub.com",
+      "novelHomeUrl": "https://scribblehub.com/series/12/test-book/",
+      "lastReadChapterUrl": "https://scribblehub.com/read/12-test-book/chapter/101/"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "scribblehub.com",
+      "novelHomeUrl": "https://scribblehub.com/series/888/another-title/",
+      "lastReadChapterUrl": "https://scribblehub.com/read/888-another-title/chapter/888/"
+    },
+    "match": false
+  },
+  "scribblehub: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "scribblehub.com",
+      "novelHomeUrl": "https://scribblehub.com/series/12/test-book/",
+      "lastReadChapterUrl": "https://scribblehub.com/read/12-test-book/chapter/101/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "scribblehub.com",
+      "novelHomeUrl": "https://scribblehub.com/series/888/another-title/",
+      "lastReadChapterUrl": "https://scribblehub.com/read/888-another-title/chapter/888/"
+    },
+    "match": false
+  },
+  "scribblehub: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "scribblehub.com",
+      "novelHomeUrl": "https://scribblehub.com/read/12-test-book/chapter/101/",
+      "lastReadChapterUrl": "https://scribblehub.com/read/12-test-book/chapter/101/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "scribblehub.com",
+      "novelHomeUrl": "https://scribblehub.com/series/12/test-book/",
+      "lastReadChapterUrl": "https://scribblehub.com/read/12-test-book/chapter/101/"
+    },
+    "match": true
+  },
+  "scribblehub: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "scribblehub.com",
+      "novelHomeUrl": "https://scribblehub.com/series/12/test-book/",
+      "lastReadChapterUrl": "https://scribblehub.com/read/12-test-book/chapter/101/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "creativenovels: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "creativenovels.com",
+      "novelHomeUrl": "https://creativenovels.com/123/",
+      "lastReadChapterUrl": "https://creativenovels.com/123/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "creativenovels.com",
+      "novelHomeUrl": "https://creativenovels.com/123/",
+      "lastReadChapterUrl": "https://creativenovels.com/123/chapter-2/"
+    },
+    "match": true
+  },
+  "creativenovels: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "creativenovels.com",
+      "novelHomeUrl": "https://creativenovels.com/123/",
+      "lastReadChapterUrl": "https://creativenovels.com/123/chapter-1/"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "creativenovels.com",
+      "novelHomeUrl": "https://creativenovels.com/888/",
+      "lastReadChapterUrl": "https://creativenovels.com/888/chapter-888/"
+    },
+    "match": false
+  },
+  "creativenovels: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "creativenovels.com",
+      "novelHomeUrl": "https://creativenovels.com/123/",
+      "lastReadChapterUrl": "https://creativenovels.com/123/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "creativenovels.com",
+      "novelHomeUrl": "https://creativenovels.com/888/",
+      "lastReadChapterUrl": "https://creativenovels.com/888/chapter-888/"
+    },
+    "match": false
+  },
+  "creativenovels: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "creativenovels.com",
+      "novelHomeUrl": "https://creativenovels.com/123/chapter-1/",
+      "lastReadChapterUrl": "https://creativenovels.com/123/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "creativenovels.com",
+      "novelHomeUrl": "https://creativenovels.com/123/",
+      "lastReadChapterUrl": "https://creativenovels.com/123/chapter-1/"
+    },
+    "match": true
+  },
+  "creativenovels: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "creativenovels.com",
+      "novelHomeUrl": "https://creativenovels.com/123/",
+      "lastReadChapterUrl": "https://creativenovels.com/123/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "lightnovelstranslations: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "lightnovelstranslations.com",
+      "novelHomeUrl": "https://lightnovelstranslations.com/novel/test-book/",
+      "lastReadChapterUrl": "https://lightnovelstranslations.com/novel/test-book/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "lightnovelstranslations.com",
+      "novelHomeUrl": "https://lightnovelstranslations.com/novel/test-book/",
+      "lastReadChapterUrl": "https://lightnovelstranslations.com/novel/test-book/chapter-2/"
+    },
+    "match": true
+  },
+  "lightnovelstranslations: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "lightnovelstranslations.com",
+      "novelHomeUrl": "https://lightnovelstranslations.com/novel/test-book/",
+      "lastReadChapterUrl": "https://lightnovelstranslations.com/novel/test-book/chapter-1/"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "lightnovelstranslations.com",
+      "novelHomeUrl": "https://lightnovelstranslations.com/novel/another-title/",
+      "lastReadChapterUrl": "https://lightnovelstranslations.com/novel/another-title/chapter-888/"
+    },
+    "match": false
+  },
+  "lightnovelstranslations: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "lightnovelstranslations.com",
+      "novelHomeUrl": "https://lightnovelstranslations.com/novel/test-book/",
+      "lastReadChapterUrl": "https://lightnovelstranslations.com/novel/test-book/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "lightnovelstranslations.com",
+      "novelHomeUrl": "https://lightnovelstranslations.com/novel/another-title/",
+      "lastReadChapterUrl": "https://lightnovelstranslations.com/novel/another-title/chapter-888/"
+    },
+    "match": false
+  },
+  "lightnovelstranslations: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "lightnovelstranslations.com",
+      "novelHomeUrl": "https://lightnovelstranslations.com/novel/test-book/chapter-1/",
+      "lastReadChapterUrl": "https://lightnovelstranslations.com/novel/test-book/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "lightnovelstranslations.com",
+      "novelHomeUrl": "https://lightnovelstranslations.com/novel/test-book/",
+      "lastReadChapterUrl": "https://lightnovelstranslations.com/novel/test-book/chapter-1/"
+    },
+    "match": true
+  },
+  "lightnovelstranslations: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "lightnovelstranslations.com",
+      "novelHomeUrl": "https://lightnovelstranslations.com/novel/test-book/",
+      "lastReadChapterUrl": "https://lightnovelstranslations.com/novel/test-book/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "shintranslations: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "shintranslations.com",
+      "novelHomeUrl": "https://shintranslations.com/series/test-book-tb/",
+      "lastReadChapterUrl": "https://shintranslations.com/chapter/tb-vol-1-chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "shintranslations.com",
+      "novelHomeUrl": "https://shintranslations.com/series/test-book-tb/",
+      "lastReadChapterUrl": "https://shintranslations.com/chapter/tb-vol-1-chapter-2/"
+    },
+    "match": true
+  },
+  "shintranslations: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "shintranslations.com",
+      "novelHomeUrl": "https://shintranslations.com/series/test-book-tb/",
+      "lastReadChapterUrl": "https://shintranslations.com/chapter/tb-vol-1-chapter-1/"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "shintranslations.com",
+      "novelHomeUrl": "https://shintranslations.com/series/another-title-tb/",
+      "lastReadChapterUrl": "https://shintranslations.com/chapter/tb-vol-888-chapter-888/"
+    },
+    "match": false
+  },
+  "shintranslations: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "shintranslations.com",
+      "novelHomeUrl": "https://shintranslations.com/series/test-book-tb/",
+      "lastReadChapterUrl": "https://shintranslations.com/chapter/tb-vol-1-chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "shintranslations.com",
+      "novelHomeUrl": "https://shintranslations.com/series/another-title-tb/",
+      "lastReadChapterUrl": "https://shintranslations.com/chapter/tb-vol-888-chapter-888/"
+    },
+    "match": false
+  },
+  "shintranslations: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "shintranslations.com",
+      "novelHomeUrl": "https://shintranslations.com/chapter/tb-vol-1-chapter-1/",
+      "lastReadChapterUrl": "https://shintranslations.com/chapter/tb-vol-1-chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "shintranslations.com",
+      "novelHomeUrl": "https://shintranslations.com/series/test-book-tb/",
+      "lastReadChapterUrl": "https://shintranslations.com/chapter/tb-vol-1-chapter-1/"
+    },
+    "match": true
+  },
+  "shintranslations: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "shintranslations.com",
+      "novelHomeUrl": "https://shintranslations.com/series/test-book-tb/",
+      "lastReadChapterUrl": "https://shintranslations.com/chapter/tb-vol-1-chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "chikari: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "chikari.moe",
+      "novelHomeUrl": "https://chikari.moe/novels/test-book",
+      "lastReadChapterUrl": "https://chikari.moe/novels/test-book/1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "chikari.moe",
+      "novelHomeUrl": "https://chikari.moe/novels/test-book",
+      "lastReadChapterUrl": "https://chikari.moe/novels/test-book/2"
+    },
+    "match": true
+  },
+  "chikari: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "chikari.moe",
+      "novelHomeUrl": "https://chikari.moe/novels/test-book",
+      "lastReadChapterUrl": "https://chikari.moe/novels/test-book/1"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "chikari.moe",
+      "novelHomeUrl": "https://chikari.moe/novels/another-title",
+      "lastReadChapterUrl": "https://chikari.moe/novels/another-title/888"
+    },
+    "match": false
+  },
+  "chikari: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "chikari.moe",
+      "novelHomeUrl": "https://chikari.moe/novels/test-book",
+      "lastReadChapterUrl": "https://chikari.moe/novels/test-book/1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "chikari.moe",
+      "novelHomeUrl": "https://chikari.moe/novels/another-title",
+      "lastReadChapterUrl": "https://chikari.moe/novels/another-title/888"
+    },
+    "match": false
+  },
+  "chikari: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "chikari.moe",
+      "novelHomeUrl": "https://chikari.moe/novels/test-book/1",
+      "lastReadChapterUrl": "https://chikari.moe/novels/test-book/1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "chikari.moe",
+      "novelHomeUrl": "https://chikari.moe/novels/test-book",
+      "lastReadChapterUrl": "https://chikari.moe/novels/test-book/1"
+    },
+    "match": true
+  },
+  "chikari: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "chikari.moe",
+      "novelHomeUrl": "https://chikari.moe/novels/test-book",
+      "lastReadChapterUrl": "https://chikari.moe/novels/test-book/1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "archiveofourown: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "archiveofourown.org",
+      "novelHomeUrl": "https://archiveofourown.org/works/123",
+      "lastReadChapterUrl": "https://archiveofourown.org/works/123/chapters/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "archiveofourown.org",
+      "novelHomeUrl": "https://archiveofourown.org/works/123",
+      "lastReadChapterUrl": "https://archiveofourown.org/works/123/chapters/102"
+    },
+    "match": true
+  },
+  "archiveofourown: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "archiveofourown.org",
+      "novelHomeUrl": "https://archiveofourown.org/works/123",
+      "lastReadChapterUrl": "https://archiveofourown.org/works/123/chapters/101"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "archiveofourown.org",
+      "novelHomeUrl": "https://archiveofourown.org/works/888",
+      "lastReadChapterUrl": "https://archiveofourown.org/works/888/chapters/888"
+    },
+    "match": false
+  },
+  "archiveofourown: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "archiveofourown.org",
+      "novelHomeUrl": "https://archiveofourown.org/works/123",
+      "lastReadChapterUrl": "https://archiveofourown.org/works/123/chapters/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "archiveofourown.org",
+      "novelHomeUrl": "https://archiveofourown.org/works/888",
+      "lastReadChapterUrl": "https://archiveofourown.org/works/888/chapters/888"
+    },
+    "match": false
+  },
+  "archiveofourown: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "archiveofourown.org",
+      "novelHomeUrl": "https://archiveofourown.org/works/123/chapters/101",
+      "lastReadChapterUrl": "https://archiveofourown.org/works/123/chapters/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "archiveofourown.org",
+      "novelHomeUrl": "https://archiveofourown.org/works/123",
+      "lastReadChapterUrl": "https://archiveofourown.org/works/123/chapters/101"
+    },
+    "match": true
+  },
+  "archiveofourown: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "archiveofourown.org",
+      "novelHomeUrl": "https://archiveofourown.org/works/123",
+      "lastReadChapterUrl": "https://archiveofourown.org/works/123/chapters/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "wattpad: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wattpad.com",
+      "novelHomeUrl": "https://wattpad.com/story/123-test-book",
+      "lastReadChapterUrl": "https://wattpad.com/10001-chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "wattpad.com",
+      "novelHomeUrl": "https://wattpad.com/story/123-test-book",
+      "lastReadChapterUrl": "https://wattpad.com/10002-chapter-2"
+    },
+    "match": true
+  },
+  "wattpad: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wattpad.com",
+      "novelHomeUrl": "https://wattpad.com/story/123-test-book",
+      "lastReadChapterUrl": "https://wattpad.com/10001-chapter-1"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "wattpad.com",
+      "novelHomeUrl": "https://wattpad.com/story/888-another-title",
+      "lastReadChapterUrl": "https://wattpad.com/888-chapter-888"
+    },
+    "match": false
+  },
+  "wattpad: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wattpad.com",
+      "novelHomeUrl": "https://wattpad.com/story/123-test-book",
+      "lastReadChapterUrl": "https://wattpad.com/10001-chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "wattpad.com",
+      "novelHomeUrl": "https://wattpad.com/story/888-another-title",
+      "lastReadChapterUrl": "https://wattpad.com/888-chapter-888"
+    },
+    "match": false
+  },
+  "wattpad: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wattpad.com",
+      "novelHomeUrl": "https://wattpad.com/10001-chapter-1",
+      "lastReadChapterUrl": "https://wattpad.com/10001-chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "wattpad.com",
+      "novelHomeUrl": "https://wattpad.com/story/123-test-book",
+      "lastReadChapterUrl": "https://wattpad.com/10001-chapter-1"
+    },
+    "match": true
+  },
+  "wattpad: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wattpad.com",
+      "novelHomeUrl": "https://wattpad.com/story/123-test-book",
+      "lastReadChapterUrl": "https://wattpad.com/10001-chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "webnovel: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "webnovel.com",
+      "novelHomeUrl": "https://www.webnovel.com/book/test-book_123",
+      "lastReadChapterUrl": "https://www.webnovel.com/book/test-book_123/chapter-1_101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "webnovel.com",
+      "novelHomeUrl": "https://www.webnovel.com/book/test-book_123",
+      "lastReadChapterUrl": "https://www.webnovel.com/book/test-book_123/chapter-2_102"
+    },
+    "match": true
+  },
+  "webnovel: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "webnovel.com",
+      "novelHomeUrl": "https://www.webnovel.com/book/test-book_123",
+      "lastReadChapterUrl": "https://www.webnovel.com/book/test-book_123/chapter-1_101"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "webnovel.com",
+      "novelHomeUrl": "https://www.webnovel.com/book/another-title_888",
+      "lastReadChapterUrl": "https://www.webnovel.com/book/another-title_888/chapter-888_888"
+    },
+    "match": false
+  },
+  "webnovel: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "webnovel.com",
+      "novelHomeUrl": "https://www.webnovel.com/book/test-book_123",
+      "lastReadChapterUrl": "https://www.webnovel.com/book/test-book_123/chapter-1_101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "webnovel.com",
+      "novelHomeUrl": "https://www.webnovel.com/book/another-title_888",
+      "lastReadChapterUrl": "https://www.webnovel.com/book/another-title_888/chapter-888_888"
+    },
+    "match": false
+  },
+  "webnovel: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "webnovel.com",
+      "novelHomeUrl": "https://www.webnovel.com/book/test-book_123/chapter-1_101",
+      "lastReadChapterUrl": "https://www.webnovel.com/book/test-book_123/chapter-1_101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "webnovel.com",
+      "novelHomeUrl": "https://www.webnovel.com/book/test-book_123",
+      "lastReadChapterUrl": "https://www.webnovel.com/book/test-book_123/chapter-1_101"
+    },
+    "match": true
+  },
+  "webnovel: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "webnovel.com",
+      "novelHomeUrl": "https://www.webnovel.com/book/test-book_123",
+      "lastReadChapterUrl": "https://www.webnovel.com/book/test-book_123/chapter-1_101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "novelfire: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelfire.net",
+      "novelHomeUrl": "https://novelfire.net/book/test-book",
+      "lastReadChapterUrl": "https://novelfire.net/book/test-book/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "novelfire.net",
+      "novelHomeUrl": "https://novelfire.net/book/test-book",
+      "lastReadChapterUrl": "https://novelfire.net/book/test-book/chapter-2"
+    },
+    "match": true
+  },
+  "novelfire: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelfire.net",
+      "novelHomeUrl": "https://novelfire.net/book/test-book",
+      "lastReadChapterUrl": "https://novelfire.net/book/test-book/chapter-1"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "novelfire.net",
+      "novelHomeUrl": "https://novelfire.net/book/another-title",
+      "lastReadChapterUrl": "https://novelfire.net/book/another-title/chapter-888"
+    },
+    "match": false
+  },
+  "novelfire: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelfire.net",
+      "novelHomeUrl": "https://novelfire.net/book/test-book",
+      "lastReadChapterUrl": "https://novelfire.net/book/test-book/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "novelfire.net",
+      "novelHomeUrl": "https://novelfire.net/book/another-title",
+      "lastReadChapterUrl": "https://novelfire.net/book/another-title/chapter-888"
+    },
+    "match": false
+  },
+  "novelfire: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelfire.net",
+      "novelHomeUrl": "https://novelfire.net/book/test-book/chapter-1",
+      "lastReadChapterUrl": "https://novelfire.net/book/test-book/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "novelfire.net",
+      "novelHomeUrl": "https://novelfire.net/book/test-book",
+      "lastReadChapterUrl": "https://novelfire.net/book/test-book/chapter-1"
+    },
+    "match": true
+  },
+  "novelfire: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelfire.net",
+      "novelHomeUrl": "https://novelfire.net/book/test-book",
+      "lastReadChapterUrl": "https://novelfire.net/book/test-book/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "readnovelfull: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "readnovelfull.com",
+      "novelHomeUrl": "https://readnovelfull.com/test-book.html",
+      "lastReadChapterUrl": "https://readnovelfull.com/test-book/chapter-1.html"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "readnovelfull.com",
+      "novelHomeUrl": "https://readnovelfull.com/test-book.html",
+      "lastReadChapterUrl": "https://readnovelfull.com/test-book/chapter-2.html"
+    },
+    "match": true
+  },
+  "readnovelfull: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "readnovelfull.com",
+      "novelHomeUrl": "https://readnovelfull.com/test-book.html",
+      "lastReadChapterUrl": "https://readnovelfull.com/test-book/chapter-1.html"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "readnovelfull.com",
+      "novelHomeUrl": "https://readnovelfull.com/another-title.html",
+      "lastReadChapterUrl": "https://readnovelfull.com/another-title/chapter-888.html"
+    },
+    "match": false
+  },
+  "readnovelfull: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "readnovelfull.com",
+      "novelHomeUrl": "https://readnovelfull.com/test-book.html",
+      "lastReadChapterUrl": "https://readnovelfull.com/test-book/chapter-1.html"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "readnovelfull.com",
+      "novelHomeUrl": "https://readnovelfull.com/another-title.html",
+      "lastReadChapterUrl": "https://readnovelfull.com/another-title/chapter-888.html"
+    },
+    "match": false
+  },
+  "readnovelfull: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "readnovelfull.com",
+      "novelHomeUrl": "https://readnovelfull.com/test-book/chapter-1.html",
+      "lastReadChapterUrl": "https://readnovelfull.com/test-book/chapter-1.html"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "readnovelfull.com",
+      "novelHomeUrl": "https://readnovelfull.com/test-book.html",
+      "lastReadChapterUrl": "https://readnovelfull.com/test-book/chapter-1.html"
+    },
+    "match": true
+  },
+  "readnovelfull: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "readnovelfull.com",
+      "novelHomeUrl": "https://readnovelfull.com/test-book.html",
+      "lastReadChapterUrl": "https://readnovelfull.com/test-book/chapter-1.html"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "honeyfeed: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "www.honeyfeed.fm",
+      "novelHomeUrl": "https://www.honeyfeed.fm/novels/32247",
+      "lastReadChapterUrl": "https://www.honeyfeed.fm/chapters/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "www.honeyfeed.fm",
+      "novelHomeUrl": "https://www.honeyfeed.fm/novels/32247",
+      "lastReadChapterUrl": "https://www.honeyfeed.fm/chapters/102"
+    },
+    "match": true
+  },
+  "honeyfeed: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "www.honeyfeed.fm",
+      "novelHomeUrl": "https://www.honeyfeed.fm/novels/32247",
+      "lastReadChapterUrl": "https://www.honeyfeed.fm/chapters/101"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "www.honeyfeed.fm",
+      "novelHomeUrl": "https://www.honeyfeed.fm/novels/888",
+      "lastReadChapterUrl": "https://www.honeyfeed.fm/chapters/888"
+    },
+    "match": false
+  },
+  "honeyfeed: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "www.honeyfeed.fm",
+      "novelHomeUrl": "https://www.honeyfeed.fm/novels/32247",
+      "lastReadChapterUrl": "https://www.honeyfeed.fm/chapters/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "www.honeyfeed.fm",
+      "novelHomeUrl": "https://www.honeyfeed.fm/novels/888",
+      "lastReadChapterUrl": "https://www.honeyfeed.fm/chapters/888"
+    },
+    "match": false
+  },
+  "honeyfeed: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "www.honeyfeed.fm",
+      "novelHomeUrl": "https://www.honeyfeed.fm/chapters/101",
+      "lastReadChapterUrl": "https://www.honeyfeed.fm/chapters/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "www.honeyfeed.fm",
+      "novelHomeUrl": "https://www.honeyfeed.fm/novels/32247",
+      "lastReadChapterUrl": "https://www.honeyfeed.fm/chapters/101"
+    },
+    "match": true
+  },
+  "honeyfeed: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "www.honeyfeed.fm",
+      "novelHomeUrl": "https://www.honeyfeed.fm/novels/32247",
+      "lastReadChapterUrl": "https://www.honeyfeed.fm/chapters/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "relibrary: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "re-library.com",
+      "novelHomeUrl": "https://re-library.com/translations/test-book/",
+      "lastReadChapterUrl": "https://re-library.com/translations/test-book/volume-1/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "re-library.com",
+      "novelHomeUrl": "https://re-library.com/translations/test-book/",
+      "lastReadChapterUrl": "https://re-library.com/translations/test-book/volume-1/chapter-2/"
+    },
+    "match": true
+  },
+  "relibrary: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "re-library.com",
+      "novelHomeUrl": "https://re-library.com/translations/test-book/",
+      "lastReadChapterUrl": "https://re-library.com/translations/test-book/volume-1/chapter-1/"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "re-library.com",
+      "novelHomeUrl": "https://re-library.com/translations/another-title/",
+      "lastReadChapterUrl": "https://re-library.com/translations/another-title/volume-888/chapter-888/"
+    },
+    "match": false
+  },
+  "relibrary: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "re-library.com",
+      "novelHomeUrl": "https://re-library.com/translations/test-book/",
+      "lastReadChapterUrl": "https://re-library.com/translations/test-book/volume-1/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "re-library.com",
+      "novelHomeUrl": "https://re-library.com/translations/another-title/",
+      "lastReadChapterUrl": "https://re-library.com/translations/another-title/volume-888/chapter-888/"
+    },
+    "match": false
+  },
+  "relibrary: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "re-library.com",
+      "novelHomeUrl": "https://re-library.com/translations/test-book/volume-1/chapter-1/",
+      "lastReadChapterUrl": "https://re-library.com/translations/test-book/volume-1/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "re-library.com",
+      "novelHomeUrl": "https://re-library.com/translations/test-book/",
+      "lastReadChapterUrl": "https://re-library.com/translations/test-book/volume-1/chapter-1/"
+    },
+    "match": true
+  },
+  "relibrary: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "re-library.com",
+      "novelHomeUrl": "https://re-library.com/translations/test-book/",
+      "lastReadChapterUrl": "https://re-library.com/translations/test-book/volume-1/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "konkon: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "konkon.ink",
+      "novelHomeUrl": "https://konkon.ink/read/test-book",
+      "lastReadChapterUrl": "https://konkon.ink/read/chapter/101/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "konkon.ink",
+      "novelHomeUrl": "https://konkon.ink/read/test-book",
+      "lastReadChapterUrl": "https://konkon.ink/read/chapter/102/chapter-2"
+    },
+    "match": true
+  },
+  "konkon: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "konkon.ink",
+      "novelHomeUrl": "https://konkon.ink/read/test-book",
+      "lastReadChapterUrl": "https://konkon.ink/read/chapter/101/chapter-1"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "konkon.ink",
+      "novelHomeUrl": "https://konkon.ink/read/another-title",
+      "lastReadChapterUrl": "https://konkon.ink/read/chapter/888/chapter-888"
+    },
+    "match": false
+  },
+  "konkon: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "konkon.ink",
+      "novelHomeUrl": "https://konkon.ink/read/test-book",
+      "lastReadChapterUrl": "https://konkon.ink/read/chapter/101/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "konkon.ink",
+      "novelHomeUrl": "https://konkon.ink/read/another-title",
+      "lastReadChapterUrl": "https://konkon.ink/read/chapter/888/chapter-888"
+    },
+    "match": false
+  },
+  "konkon: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "konkon.ink",
+      "novelHomeUrl": "https://konkon.ink/read/chapter/101/chapter-1",
+      "lastReadChapterUrl": "https://konkon.ink/read/chapter/101/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "konkon.ink",
+      "novelHomeUrl": "https://konkon.ink/read/test-book",
+      "lastReadChapterUrl": "https://konkon.ink/read/chapter/101/chapter-1"
+    },
+    "match": true
+  },
+  "konkon: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "konkon.ink",
+      "novelHomeUrl": "https://konkon.ink/read/test-book",
+      "lastReadChapterUrl": "https://konkon.ink/read/chapter/101/chapter-1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "fanfiction: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "www.fanfiction.net",
+      "novelHomeUrl": "https://www.fanfiction.net/s/123/",
+      "lastReadChapterUrl": "https://www.fanfiction.net/s/123/1/Test-Book"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "www.fanfiction.net",
+      "novelHomeUrl": "https://www.fanfiction.net/s/123/",
+      "lastReadChapterUrl": "https://www.fanfiction.net/s/123/2/Test-Book"
+    },
+    "match": true
+  },
+  "fanfiction: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "www.fanfiction.net",
+      "novelHomeUrl": "https://www.fanfiction.net/s/123/",
+      "lastReadChapterUrl": "https://www.fanfiction.net/s/123/1/Test-Book"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "www.fanfiction.net",
+      "novelHomeUrl": "https://www.fanfiction.net/s/888/",
+      "lastReadChapterUrl": "https://www.fanfiction.net/s/888/888/Test-Book"
+    },
+    "match": false
+  },
+  "fanfiction: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "www.fanfiction.net",
+      "novelHomeUrl": "https://www.fanfiction.net/s/123/",
+      "lastReadChapterUrl": "https://www.fanfiction.net/s/123/1/Test-Book"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "www.fanfiction.net",
+      "novelHomeUrl": "https://www.fanfiction.net/s/888/",
+      "lastReadChapterUrl": "https://www.fanfiction.net/s/888/888/Test-Book"
+    },
+    "match": false
+  },
+  "fanfiction: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "www.fanfiction.net",
+      "novelHomeUrl": "https://www.fanfiction.net/s/123/1/Test-Book",
+      "lastReadChapterUrl": "https://www.fanfiction.net/s/123/1/Test-Book"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "www.fanfiction.net",
+      "novelHomeUrl": "https://www.fanfiction.net/s/123/",
+      "lastReadChapterUrl": "https://www.fanfiction.net/s/123/1/Test-Book"
+    },
+    "match": true
+  },
+  "fanfiction: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "www.fanfiction.net",
+      "novelHomeUrl": "https://www.fanfiction.net/s/123/",
+      "lastReadChapterUrl": "https://www.fanfiction.net/s/123/1/Test-Book"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "tapas: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "tapas.io",
+      "novelHomeUrl": "https://tapas.io/series/266411",
+      "lastReadChapterUrl": "https://tapas.io/episode/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "tapas.io",
+      "novelHomeUrl": "https://tapas.io/series/266411",
+      "lastReadChapterUrl": "https://tapas.io/episode/102"
+    },
+    "match": true
+  },
+  "tapas: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "tapas.io",
+      "novelHomeUrl": "https://tapas.io/series/266411",
+      "lastReadChapterUrl": "https://tapas.io/episode/101"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "tapas.io",
+      "novelHomeUrl": "https://tapas.io/series/888",
+      "lastReadChapterUrl": "https://tapas.io/episode/888"
+    },
+    "match": false
+  },
+  "tapas: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "tapas.io",
+      "novelHomeUrl": "https://tapas.io/series/266411",
+      "lastReadChapterUrl": "https://tapas.io/episode/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "tapas.io",
+      "novelHomeUrl": "https://tapas.io/series/888",
+      "lastReadChapterUrl": "https://tapas.io/episode/888"
+    },
+    "match": false
+  },
+  "tapas: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "tapas.io",
+      "novelHomeUrl": "https://tapas.io/episode/101",
+      "lastReadChapterUrl": "https://tapas.io/episode/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "tapas.io",
+      "novelHomeUrl": "https://tapas.io/series/266411",
+      "lastReadChapterUrl": "https://tapas.io/episode/101"
+    },
+    "match": true
+  },
+  "tapas: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "tapas.io",
+      "novelHomeUrl": "https://tapas.io/series/266411",
+      "lastReadChapterUrl": "https://tapas.io/episode/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "spacebattles: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "forums.spacebattles.com",
+      "novelHomeUrl": "https://forums.spacebattles.com/threads/test-book.123/",
+      "lastReadChapterUrl": "https://forums.spacebattles.com/threads/test-book.123/page-1#post-101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "forums.spacebattles.com",
+      "novelHomeUrl": "https://forums.spacebattles.com/threads/test-book.123/",
+      "lastReadChapterUrl": "https://forums.spacebattles.com/threads/test-book.123/page-2#post-102"
+    },
+    "match": true
+  },
+  "spacebattles: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "forums.spacebattles.com",
+      "novelHomeUrl": "https://forums.spacebattles.com/threads/test-book.123/",
+      "lastReadChapterUrl": "https://forums.spacebattles.com/threads/test-book.123/page-1#post-101"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "forums.spacebattles.com",
+      "novelHomeUrl": "https://forums.spacebattles.com/threads/another-title.888/",
+      "lastReadChapterUrl": "https://forums.spacebattles.com/threads/another-title.888/page-888#post-888"
+    },
+    "match": false
+  },
+  "spacebattles: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "forums.spacebattles.com",
+      "novelHomeUrl": "https://forums.spacebattles.com/threads/test-book.123/",
+      "lastReadChapterUrl": "https://forums.spacebattles.com/threads/test-book.123/page-1#post-101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "forums.spacebattles.com",
+      "novelHomeUrl": "https://forums.spacebattles.com/threads/another-title.888/",
+      "lastReadChapterUrl": "https://forums.spacebattles.com/threads/another-title.888/page-888#post-888"
+    },
+    "match": false
+  },
+  "spacebattles: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "forums.spacebattles.com",
+      "novelHomeUrl": "https://forums.spacebattles.com/threads/test-book.123/page-1#post-101",
+      "lastReadChapterUrl": "https://forums.spacebattles.com/threads/test-book.123/page-1#post-101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "forums.spacebattles.com",
+      "novelHomeUrl": "https://forums.spacebattles.com/threads/test-book.123/",
+      "lastReadChapterUrl": "https://forums.spacebattles.com/threads/test-book.123/page-1#post-101"
+    },
+    "match": true
+  },
+  "spacebattles: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "forums.spacebattles.com",
+      "novelHomeUrl": "https://forums.spacebattles.com/threads/test-book.123/",
+      "lastReadChapterUrl": "https://forums.spacebattles.com/threads/test-book.123/page-1#post-101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "sufficientvelocity: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "forums.sufficientvelocity.com",
+      "novelHomeUrl": "https://forums.sufficientvelocity.com/threads/test-book.123/",
+      "lastReadChapterUrl": "https://forums.sufficientvelocity.com/threads/test-book.123/page-1#post-101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "forums.sufficientvelocity.com",
+      "novelHomeUrl": "https://forums.sufficientvelocity.com/threads/test-book.123/",
+      "lastReadChapterUrl": "https://forums.sufficientvelocity.com/threads/test-book.123/page-2#post-102"
+    },
+    "match": true
+  },
+  "sufficientvelocity: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "forums.sufficientvelocity.com",
+      "novelHomeUrl": "https://forums.sufficientvelocity.com/threads/test-book.123/",
+      "lastReadChapterUrl": "https://forums.sufficientvelocity.com/threads/test-book.123/page-1#post-101"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "forums.sufficientvelocity.com",
+      "novelHomeUrl": "https://forums.sufficientvelocity.com/threads/another-title.888/",
+      "lastReadChapterUrl": "https://forums.sufficientvelocity.com/threads/another-title.888/page-888#post-888"
+    },
+    "match": false
+  },
+  "sufficientvelocity: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "forums.sufficientvelocity.com",
+      "novelHomeUrl": "https://forums.sufficientvelocity.com/threads/test-book.123/",
+      "lastReadChapterUrl": "https://forums.sufficientvelocity.com/threads/test-book.123/page-1#post-101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "forums.sufficientvelocity.com",
+      "novelHomeUrl": "https://forums.sufficientvelocity.com/threads/another-title.888/",
+      "lastReadChapterUrl": "https://forums.sufficientvelocity.com/threads/another-title.888/page-888#post-888"
+    },
+    "match": false
+  },
+  "sufficientvelocity: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "forums.sufficientvelocity.com",
+      "novelHomeUrl": "https://forums.sufficientvelocity.com/threads/test-book.123/page-1#post-101",
+      "lastReadChapterUrl": "https://forums.sufficientvelocity.com/threads/test-book.123/page-1#post-101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "forums.sufficientvelocity.com",
+      "novelHomeUrl": "https://forums.sufficientvelocity.com/threads/test-book.123/",
+      "lastReadChapterUrl": "https://forums.sufficientvelocity.com/threads/test-book.123/page-1#post-101"
+    },
+    "match": true
+  },
+  "sufficientvelocity: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "forums.sufficientvelocity.com",
+      "novelHomeUrl": "https://forums.sufficientvelocity.com/threads/test-book.123/",
+      "lastReadChapterUrl": "https://forums.sufficientvelocity.com/threads/test-book.123/page-1#post-101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "wanderinginn: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wanderinginn.com",
+      "novelHomeUrl": "https://wanderinginn.com/table-of-contents/",
+      "lastReadChapterUrl": "https://wanderinginn.com/2026/01/01/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "wanderinginn.com",
+      "novelHomeUrl": "https://wanderinginn.com/table-of-contents/",
+      "lastReadChapterUrl": "https://wanderinginn.com/2026/01/02/chapter-2/"
+    },
+    "match": true
+  },
+  "wanderinginn: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wanderinginn.com",
+      "novelHomeUrl": "https://wanderinginn.com/table-of-contents/",
+      "lastReadChapterUrl": "https://wanderinginn.com/2026/01/01/chapter-1/"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "wanderinginn.com",
+      "novelHomeUrl": "https://wanderinginn.com/table-of-contents/",
+      "lastReadChapterUrl": "https://wanderinginn.com/888/888/888/chapter-888/"
+    },
+    "match": true
+  },
+  "wanderinginn: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wanderinginn.com",
+      "novelHomeUrl": "https://wanderinginn.com/table-of-contents/",
+      "lastReadChapterUrl": "https://wanderinginn.com/2026/01/01/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "wanderinginn.com",
+      "novelHomeUrl": "https://wanderinginn.com/table-of-contents/",
+      "lastReadChapterUrl": "https://wanderinginn.com/888/888/888/chapter-888/"
+    },
+    "match": true
+  },
+  "wanderinginn: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wanderinginn.com",
+      "novelHomeUrl": "https://wanderinginn.com/2026/01/01/chapter-1/",
+      "lastReadChapterUrl": "https://wanderinginn.com/2026/01/01/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "wanderinginn.com",
+      "novelHomeUrl": "https://wanderinginn.com/table-of-contents/",
+      "lastReadChapterUrl": "https://wanderinginn.com/2026/01/01/chapter-1/"
+    },
+    "match": true
+  },
+  "wanderinginn: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "wanderinginn.com",
+      "novelHomeUrl": "https://wanderinginn.com/table-of-contents/",
+      "lastReadChapterUrl": "https://wanderinginn.com/2026/01/01/chapter-1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "syosetu: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "ncode.syosetu.com",
+      "novelHomeUrl": "https://ncode.syosetu.com/n9669bk/",
+      "lastReadChapterUrl": "https://ncode.syosetu.com/n9669bk/1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "ncode.syosetu.com",
+      "novelHomeUrl": "https://ncode.syosetu.com/n9669bk/",
+      "lastReadChapterUrl": "https://ncode.syosetu.com/n9669bk/2/"
+    },
+    "match": true
+  },
+  "syosetu: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "ncode.syosetu.com",
+      "novelHomeUrl": "https://ncode.syosetu.com/n9669bk/",
+      "lastReadChapterUrl": "https://ncode.syosetu.com/n9669bk/1/"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "ncode.syosetu.com",
+      "novelHomeUrl": "https://ncode.syosetu.com/n888bk/",
+      "lastReadChapterUrl": "https://ncode.syosetu.com/n888bk/888/"
+    },
+    "match": false
+  },
+  "syosetu: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "ncode.syosetu.com",
+      "novelHomeUrl": "https://ncode.syosetu.com/n9669bk/",
+      "lastReadChapterUrl": "https://ncode.syosetu.com/n9669bk/1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "ncode.syosetu.com",
+      "novelHomeUrl": "https://ncode.syosetu.com/n888bk/",
+      "lastReadChapterUrl": "https://ncode.syosetu.com/n888bk/888/"
+    },
+    "match": false
+  },
+  "syosetu: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "ncode.syosetu.com",
+      "novelHomeUrl": "https://ncode.syosetu.com/n9669bk/1/",
+      "lastReadChapterUrl": "https://ncode.syosetu.com/n9669bk/1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "ncode.syosetu.com",
+      "novelHomeUrl": "https://ncode.syosetu.com/n9669bk/",
+      "lastReadChapterUrl": "https://ncode.syosetu.com/n9669bk/1/"
+    },
+    "match": true
+  },
+  "syosetu: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "ncode.syosetu.com",
+      "novelHomeUrl": "https://ncode.syosetu.com/n9669bk/",
+      "lastReadChapterUrl": "https://ncode.syosetu.com/n9669bk/1/"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "kakuyomu: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "kakuyomu.jp",
+      "novelHomeUrl": "https://kakuyomu.jp/works/123",
+      "lastReadChapterUrl": "https://kakuyomu.jp/works/123/episodes/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "kakuyomu.jp",
+      "novelHomeUrl": "https://kakuyomu.jp/works/123",
+      "lastReadChapterUrl": "https://kakuyomu.jp/works/123/episodes/102"
+    },
+    "match": true
+  },
+  "kakuyomu: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "kakuyomu.jp",
+      "novelHomeUrl": "https://kakuyomu.jp/works/123",
+      "lastReadChapterUrl": "https://kakuyomu.jp/works/123/episodes/101"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "kakuyomu.jp",
+      "novelHomeUrl": "https://kakuyomu.jp/works/888",
+      "lastReadChapterUrl": "https://kakuyomu.jp/works/888/episodes/888"
+    },
+    "match": false
+  },
+  "kakuyomu: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "kakuyomu.jp",
+      "novelHomeUrl": "https://kakuyomu.jp/works/123",
+      "lastReadChapterUrl": "https://kakuyomu.jp/works/123/episodes/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "kakuyomu.jp",
+      "novelHomeUrl": "https://kakuyomu.jp/works/888",
+      "lastReadChapterUrl": "https://kakuyomu.jp/works/888/episodes/888"
+    },
+    "match": false
+  },
+  "kakuyomu: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "kakuyomu.jp",
+      "novelHomeUrl": "https://kakuyomu.jp/works/123/episodes/101",
+      "lastReadChapterUrl": "https://kakuyomu.jp/works/123/episodes/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "kakuyomu.jp",
+      "novelHomeUrl": "https://kakuyomu.jp/works/123",
+      "lastReadChapterUrl": "https://kakuyomu.jp/works/123/episodes/101"
+    },
+    "match": true
+  },
+  "kakuyomu: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "kakuyomu.jp",
+      "novelHomeUrl": "https://kakuyomu.jp/works/123",
+      "lastReadChapterUrl": "https://kakuyomu.jp/works/123/episodes/101"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
+  "unsupported: same title and site": {
+    "left": {
+      "title": "Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/a",
+      "lastReadChapterUrl": "https://example.test/a/1"
+    },
+    "right": {
+      "title": "Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "",
+      "lastReadChapterUrl": "https://example.test/b/1"
+    },
+    "match": true
+  },
+  "unsupported: different novel pages": {
+    "left": {
+      "title": "Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/a",
+      "lastReadChapterUrl": "https://example.test/a/1"
+    },
+    "right": {
+      "title": "Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/b",
+      "lastReadChapterUrl": "https://example.test/b/1"
+    },
+    "match": false
+  }
+}

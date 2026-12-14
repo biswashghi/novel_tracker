@@ -163,6 +163,21 @@ if (!up) {
     assert.equal(typeof pull.body.hasMore, "boolean");
   });
 
+  test("an idle pull racing a push never skips the new mutation", async () => {
+    const before = await authedApi("/v1/sync");
+    const mutation = validMutation();
+    const [pull, push] = await Promise.all([
+      authedApi("/v1/sync?cursor=" + before.body.cursor),
+      authedApi("/v1/sync/mutations", { method: "POST", body: JSON.stringify({ mutations: [mutation] }) })
+    ]);
+    assert.equal(push.status, 200);
+    assert.equal(pull.status, 200);
+    const after = await authedApi("/v1/sync?cursor=" + pull.body.cursor);
+    const received = [...pull.body.mutations, ...after.body.mutations];
+    assert.equal(received.filter(item => item.mutationId === mutation.mutationId).length, 1);
+    assert.equal(after.body.cursor, push.body.cursor);
+  });
+
   test("a conflicting API version header is rejected", async () => {
     const result = await authedApi("/v1/sync", {
       headers: { "x-novel-tracker-api-version": "2" }

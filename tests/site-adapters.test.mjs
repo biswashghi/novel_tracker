@@ -7,7 +7,7 @@ import { parseChapterOrdinal } from "../src/lib/chapter-ordinal.js";
 import { checkNewChapters, newChapters } from "../src/lib/new-chapters.js";
 import { discover, refreshDelay } from "../server/chapter-worker.js";
 import { validBatch } from "../server/chapter-catalog.js";
-import { matchesNovel } from "../src/lib/storage.js";
+import { matchesNovel } from "../src/lib/novel-matching.js";
 import { createRoot, extractPageMetadataFromRoot } from "./sites/parser-harness.js";
 import { matchesNovelIdentity } from "../src/lib/sync-core.js";
 

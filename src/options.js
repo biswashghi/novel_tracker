@@ -1,11 +1,7 @@
 // Reads only. Every mutation goes through the background service worker so
 // there is exactly one writer for the sync blob (see background.js).
-import {
-  exportNovelsJson,
-  getLibraryView,
-  isLibraryStorageKey,
-  normalizeTags
-} from "./lib/storage.js";
+import { getLibraryView, isLibraryStorageKey, normalizeTags } from "./lib/storage.js";
+import { exportNovelsJson } from "./lib/backup.js";
 import { AUTH_STORAGE_KEY } from "./lib/auth.js";
 import { SYNC_META_KEY } from "./lib/sync-service.js";
 
