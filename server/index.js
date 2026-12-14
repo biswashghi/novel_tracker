@@ -22,6 +22,7 @@ import {
   revokeAppleToken
 } from "./identity-admin.js";
 import { runMigrations } from "./migrations.js";
+import { deleteBillingData, grantFoundingYear, readBillingConfig, registerBilling } from "./billing.js";
 
 const { Pool } = pg;
 const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
@@ -44,6 +45,7 @@ const audience = process.env.KEYCLOAK_AUDIENCE;
 const jwksUrl = process.env.KEYCLOAK_JWKS_URL || (issuer ? `${issuer}/protocol/openid-connect/certs` : null);
 const jwks = jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : null;
 const appleConfig = readAppleConfig();
+const billingConfig = readBillingConfig();
 const identityAdminConfig = readIdentityAdminConfig();
 // Derived from the two limits above so a worst-case *legal* batch can never be
 // killed by an opaque body-size error before per-item validation runs. The
@@ -119,7 +121,7 @@ app.addHook("onResponse", async (request, reply) => {
 });
 
 app.addHook("preHandler", async (request, reply) => {
-  if (request.url === "/health" || request.url === "/ready") return;
+  if (request.url === "/health" || request.url === "/ready" || request.routeOptions?.config?.public) return;
   const token = request.headers.authorization?.replace(/^Bearer\s+/i, "");
   if (!token || !jwks) return reply.code(401).send({ error: "unauthorized" });
   try {
@@ -150,6 +152,8 @@ app.addHook("preHandler", async (request, reply) => {
     return reply.code(401).send({ error: "unauthorized" });
   }
 });
+
+registerBilling(app, database, billingConfig);
 
 const catalog = catalogConfig(process.env);
 registerCatalog(app, database, catalog.sites, catalog.capacity);
@@ -260,9 +264,11 @@ app.delete(API_CONTRACTS.v1.endpoints.deleteAccount.path, async (request, reply)
     await revokeAppleToken(appleConfig, brokerToken);
   }
 
+  const billing = await deleteBillingData(database, request.userSubject, billingConfig);
   await deleteSyncData(request.userSubject);
   await deleteIdentityUser(identityAdminConfig, request.userSubject);
-  return { deleted: true };
+  // An App Store subscription can only be cancelled in the reader's Apple account.
+  return { deleted: true, appStoreSubscription: billing.appStoreSubscription };
 });
 
 app.get("/health", async () => ({ ok: true, ...releaseInfo }));
@@ -350,9 +356,14 @@ async function purgeExpiredServerTombstones() {
   }
 }
 
-const cleanupTimer = setInterval(purgeExpiredServerTombstones, 24 * 60 * 60 * 1000);
+async function nightly() {
+  await purgeExpiredServerTombstones();
+  await grantFoundingYear(database, billingConfig).catch((error) => app.log.error(error, "Founding-year grant failed"));
+}
+
+const cleanupTimer = setInterval(nightly, 24 * 60 * 60 * 1000);
 cleanupTimer.unref();
-purgeExpiredServerTombstones().catch((error) => app.log.error(error));
+nightly().catch((error) => app.log.error(error));
 
 const stopCatalog = startCatalog(database, catalog.sites, app.log);
 app.addHook("onClose", async () => {

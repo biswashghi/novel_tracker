@@ -16,6 +16,7 @@ import { estimateMinutes, formatMinutes, READING_TIME_KEY, readingSecondsThisWee
 import { requireFirefoxSyncDataConsent } from "./lib/firefox-data-consent.js";
 
 import { AUTH_PROVIDERS } from "./lib/config.js";
+import { initPlus } from "./plus-ui.js";
 
 const library = document.querySelector("#library");
 const trash = document.querySelector("#trash");
@@ -1315,6 +1316,7 @@ getExtensionApi()?.storage?.onChanged?.addListener((changes, areaName) => {
   const keys = Object.keys(changes);
   if (keys.some((key) => isLibraryStorageKey(key) || key === NEW_CHAPTERS_KEY || key === NEW_CHAPTER_SETTINGS_KEY || key === READING_TIME_KEY)) scheduleRefresh();
   if (keys.some((key) => ACCOUNT_KEYS.has(key))) refreshAccount();
+  if (keys.includes(AUTH_STORAGE_KEY)) plus.refresh();
 });
 
 document.addEventListener("visibilitychange", () => {
@@ -1327,5 +1329,6 @@ document.addEventListener("visibilitychange", () => {
    INITIAL LOAD
 ========================================================= */
 
+const plus = initPlus({ sendMessage });
 Promise.all([refresh(), refreshAccount()]);
 sendMessage("novel-tracker:check-new-chapters").catch(() => {});

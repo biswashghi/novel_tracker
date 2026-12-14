@@ -27,6 +27,8 @@ import {
 import { createApiClient, createQueuedTask, createSerialQueue, deleteAccount, getSyncStatus, libraryWrites, syncNow } from "./lib/sync-service.js";
 import { reportLastTracked } from "./lib/last-tracked.js";
 import { addReadingTime, READING_TIME_KEY } from "./lib/reading-time.js";
+import { refreshEntitlements } from "./lib/entitlements.js";
+import { PAYMENT_CHANNEL } from "./lib/payments-config.js";
 import { chaptersToAnnounce, checkNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
 
 const extensionApi = getExtensionApi();
@@ -203,6 +205,18 @@ async function handleMessage(message) {
     case "novel-tracker:sync-pending":
       scheduleSync();
       return { accepted: true };
+    case "novel-tracker:plus-status":
+      return { entitlements: await refreshEntitlements({ client: createApiClient(), storage: extensionApi.storage.local, force: Boolean(message.payload?.force) }) };
+    case "novel-tracker:plus-checkout":
+    case "novel-tracker:plus-portal": {
+      // Safari builds sell Plus only in the app.
+      if (PAYMENT_CHANNEL !== "web") throw new Error("Plus is sold in the Novel Tracker app on this device");
+      const checkout = message.type === "novel-tracker:plus-checkout";
+      return createApiClient().request(checkout ? API_ROUTES.checkout : API_ROUTES.billingPortal, {
+        method: "POST",
+        body: JSON.stringify(checkout ? { plan: message.payload?.plan } : {})
+      });
+    }
     default:
       return undefined;
   }
@@ -343,7 +357,10 @@ extensionApi.runtime.onInstalled?.addListener(() => {
   syncNow().catch(() => {});
 });
 extensionApi.alarms?.onAlarm.addListener((alarm) => {
-  if (alarm.name === "novel-tracker:sync") syncNow().catch(() => {});
+  if (alarm.name === "novel-tracker:sync") {
+    syncNow().catch(() => {});
+    refreshEntitlements({ client: createApiClient(), storage: extensionApi.storage.local }).catch(() => {});
+  }
   if (alarm.name === NEW_CHAPTERS_ALARM) checkForNewChapters().catch(() => {});
 });
 

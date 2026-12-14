@@ -10,7 +10,13 @@
         "GET /v1/sync",
         "DELETE /v1/account/data",
         "DELETE /v1/account",
-        "POST /v1/chapters/lookup"
+        "POST /v1/chapters/lookup",
+        "GET /v1/account/entitlements",
+        "POST /v1/account/checkout",
+        "POST /v1/account/billing-portal",
+        "POST /v1/account/entitlements/apple",
+        "POST /v1/billing/lemonsqueezy",
+        "POST /v1/billing/app-store"
       ],
       "retirement": null
     }

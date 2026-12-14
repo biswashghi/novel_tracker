@@ -222,6 +222,32 @@ client continues with the log. Mutations that also appear in the log after
 that point replay idempotently. Clients already apply all of this, so it needs
 no new API version, but a cold pull no longer returns the original mutations.
 
+## Novel Tracker Plus
+
+Additive v1 routes; see [plus.md](plus.md) for the business rules.
+
+- `GET /v1/account/entitlements` returns `plus` (`active`, `product`,
+  `source`, `expiresAt`, `willRenew`, `manageable`), `offers.lifetimeUntil`
+  (null outside the founding window) and `purchase` (`web`, `appStore`: whether
+  each route is selling). Clients cache it and keep Plus for 7 days past
+  `expiresAt` while offline.
+- `POST /v1/account/checkout` with `{ "plan": "monthly" | "annual" | "lifetime" }`
+  returns `{ url }`, a hosted checkout tied to the signed-in account. Refused
+  with `403` for the Safari platforms (Apple sells Plus there), `410` for the
+  lifetime plan after the founding window and `409` for a founding supporter.
+- `POST /v1/account/billing-portal` returns `{ url }` for the web billing page.
+- `POST /v1/account/entitlements/apple` with `{ "signedTransaction" }` records a
+  StoreKit 2 transaction whose `appAccountToken` is the account's id and returns
+  the entitlements. A transaction for another account is refused with `403`.
+- `POST /v1/billing/lemonsqueezy` and `POST /v1/billing/app-store` are
+  processor callbacks without a bearer token, authenticated by the
+  `X-Signature` HMAC and by Apple's certificate chain respectively. Both are
+  idempotent per delivery.
+
+`DELETE /v1/account` also cancels renewing web subscriptions and deletes
+entitlement rows, and its response adds `appStoreSubscription: true` when an
+App Store subscription is still renewing, which only the reader can cancel.
+
 ## `DELETE /v1/account/data`
 
 Erases everything synced to the account — states, mutations, receipts, id

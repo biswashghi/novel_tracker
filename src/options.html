@@ -314,6 +314,28 @@
                                 <small>Instead of as soon as it opens</small>
                             </span>
                         </label>
+
+                        <p class="setting-heading">Novel Tracker Plus</p>
+                        <button type="button" id="plus-open" class="data-menu-item">
+                            <svg aria-hidden="true">
+                                <use href="#i-spark"></use>
+                            </svg>
+                            <span>
+                                <strong id="plus-menu-title">Plus</strong>
+                                <small id="plus-menu-detail">Accent themes and your year in reading</small>
+                            </span>
+                        </button>
+
+                        <!-- Never in Safari builds: scripts/build.mjs empties SUPPORT_URL there. -->
+                        <a id="support-link" class="data-menu-item" target="_blank" rel="noopener" hidden>
+                            <svg aria-hidden="true">
+                                <use href="#i-star"></use>
+                            </svg>
+                            <span>
+                                <strong>Support Novel Tracker</strong>
+                                <small>Leave a tip. It unlocks nothing; it keeps the lights on.</small>
+                            </span>
+                        </a>
                     </div>
                 </details>
 
@@ -450,6 +472,7 @@
             <header class="activity-head">
                 <h2 id="activity-heading">Reading activity</h2>
                 <span id="activity-summary"></span>
+                <button type="button" id="recap-open" class="recap-open">Your year in reading <span class="plus-tag">Plus</span></button>
             </header>
             <div class="activity-scroll">
                 <div id="activity-grid" class="activity-grid" role="img"></div>
@@ -571,6 +594,34 @@
         <form method="dialog" class="actions">
             <button value="cancel" autofocus>Cancel sign-in</button>
             <button value="merge" class="primary-card-action">Merge and sign in</button>
+        </form>
+    </dialog>
+
+    <dialog id="plus-dialog" class="sheet-dialog" aria-labelledby="plus-title">
+        <h2 id="plus-title">Novel Tracker Plus</h2>
+        <p id="plus-status" class="plus-status"></p>
+        <ul class="plus-perks">
+            <li><strong>Accent themes</strong> Jade, Indigo and Plum for the library and popup.</li>
+            <li><strong>Your year in reading</strong> Chapters, streaks and favourites, ready to share.</li>
+            <li><strong>More as it ships</strong> Plus pays for the server and for new features.</li>
+        </ul>
+        <div id="plus-accents" class="plus-accents" role="radiogroup" aria-label="Accent colour"></div>
+        <div id="plus-plans" class="plus-plans"></div>
+        <p id="plus-account" class="plus-fineprint"></p>
+        <p class="plus-fineprint">Everything free today stays free: tracking, sync, export and every site. If Plus ends, nothing is lost.
+            <a id="plus-terms" target="_blank" rel="noopener">Terms and refunds</a></p>
+        <form method="dialog" class="actions">
+            <button type="button" id="plus-manage" hidden>Manage subscription</button>
+            <button value="close" autofocus>Close</button>
+        </form>
+    </dialog>
+
+    <dialog id="recap-dialog" class="sheet-dialog" aria-labelledby="recap-title">
+        <h2 id="recap-title">Your year in reading</h2>
+        <div id="recap-body" class="recap-body"></div>
+        <form method="dialog" class="actions">
+            <button type="button" id="recap-copy">Copy summary</button>
+            <button value="close" autofocus>Close</button>
         </form>
     </dialog>
 

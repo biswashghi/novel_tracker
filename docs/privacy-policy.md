@@ -58,6 +58,27 @@ under Sign in with Apple in iOS Settings. The library stored on the device is
 retained and can be exported beforehand. Deleted-novel tombstones are retained
 for up to 30 days to prevent offline devices from restoring stale records.
 
+## Novel Tracker Plus and tips
+
+Plus is optional. It is sold on the web by Lemon Squeezy, which acts as the
+merchant of record, and in the Novel Tracker app on iPhone and iPad by Apple.
+Card numbers, billing addresses and payment details go to them and are never
+seen or stored by Novel Tracker. For each purchase, Novel Tracker stores only
+the account it belongs to, the plan, its status and renewal or end date, the
+processor's identifier for the purchase (and, for web purchases, the
+processor's customer number, to open its billing page), and when it last
+changed. Apple and Lemon Squeezy tell the Novel Tracker server when a purchase
+renews, lapses or is refunded. Web checkout opens Lemon Squeezy's own page; the
+checkout link carries no account information. **Delete Account** also deletes
+these records and cancels a web subscription; an App Store subscription can
+only be cancelled in the reader's Apple account settings.
+
+A **Support Novel Tracker** link in Chrome and Firefox opens a separate tip
+page. Tips are handled entirely by that page's provider and unlock nothing.
+
+The accent theme and the year-in-reading recap that Plus unlocks are computed
+on the device from the library already stored there.
+
 JSON export and import occur only when explicitly initiated by the reader.
 
 On Firefox, local-only use declares no required off-device data collection. If

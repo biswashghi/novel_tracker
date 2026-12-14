@@ -10,7 +10,13 @@ export const API_CONTRACTS = Object.freeze({
       pushMutations: Object.freeze({ method: "POST", path: "/v1/sync/mutations" }),
       pullSync: Object.freeze({ method: "GET", path: "/v1/sync" }),
       deleteSyncData: Object.freeze({ method: "DELETE", path: "/v1/account/data" }),
-      deleteAccount: Object.freeze({ method: "DELETE", path: "/v1/account" })
+      deleteAccount: Object.freeze({ method: "DELETE", path: "/v1/account" }),
+      entitlements: Object.freeze({ method: "GET", path: "/v1/account/entitlements" }),
+      checkout: Object.freeze({ method: "POST", path: "/v1/account/checkout" }),
+      billingPortal: Object.freeze({ method: "POST", path: "/v1/account/billing-portal" }),
+      appleTransaction: Object.freeze({ method: "POST", path: "/v1/account/entitlements/apple" }),
+      lemonSqueezyWebhook: Object.freeze({ method: "POST", path: "/v1/billing/lemonsqueezy" }),
+      appStoreWebhook: Object.freeze({ method: "POST", path: "/v1/billing/app-store" })
     })
   })
 });

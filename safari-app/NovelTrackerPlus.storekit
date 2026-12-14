@@ -1,0 +1,84 @@
+{
+  "identifier" : "6B7B1C4E-2F0B-4F7E-9A1A-0E5A1C7B2D91",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "39.99",
+      "familyShareable" : false,
+      "internalID" : "6739000003",
+      "localizations" : [
+        {
+          "description" : "Every Plus feature for good. Offered for the first 60 days only.",
+          "displayName" : "Founding supporter",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "app.noveltracker.plus.lifetime",
+      "referenceName" : "Founding supporter",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_applicationInternalID" : "6739000000",
+    "_developerTeamID" : "3LQK7JJTX2",
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : []
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "6739000010",
+      "localizations" : [],
+      "name" : "Novel Tracker Plus",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "14.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6739000001",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Accent themes, your year in reading and every Plus feature, renewed yearly.",
+              "displayName" : "Plus, yearly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.noveltracker.plus.annual",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Plus Yearly",
+          "subscriptionGroupID" : "6739000010",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "1.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6739000002",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Accent themes, your year in reading and every Plus feature, renewed monthly.",
+              "displayName" : "Plus, monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.noveltracker.plus.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Plus Monthly",
+          "subscriptionGroupID" : "6739000010",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

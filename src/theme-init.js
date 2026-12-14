@@ -7,6 +7,11 @@
     if (theme === "light" || theme === "dark") {
       document.documentElement.dataset.theme = theme;
     }
+    // A Plus accent; the library page clears it if Plus has lapsed.
+    const accent = globalThis.localStorage?.getItem("novel-tracker:accent");
+    if (accent === "jade" || accent === "indigo" || accent === "plum") {
+      document.documentElement.dataset.accent = accent;
+    }
   } catch {
     // Storage can be unavailable (private windows); fall back to the system theme.
   }

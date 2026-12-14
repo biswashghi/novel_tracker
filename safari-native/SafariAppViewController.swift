@@ -8,6 +8,7 @@ import WebKit
 import SafariServices
 
 #if os(iOS)
+import StoreKit
 import UIKit
 typealias PlatformViewController = UIViewController
 #else
@@ -178,6 +179,13 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     private var signInButtons: [UIButton] = []
     private let signOutButton = UIButton(type: .system)
     private let deleteAccountButton = UIButton(type: .system)
+    private let plusContainer = UIStackView()
+    private let plusDetailLabel = UILabel()
+    private let plusButtonsStack = UIStackView()
+    private let plusManageButton = UIButton(type: .system)
+    private let plusRestoreButton = UIButton(type: .system)
+    private var plusStatus: [String: Any]?
+    private lazy var plusStore = PlusStore { [weak self] jws in try await self?.sendTransaction(jws) }
 #endif
 
     override func viewDidLoad() {
@@ -502,6 +510,10 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
 
         contentStack.addArrangedSubview(accountContainer)
 
+        // MARK: - Novel Tracker Plus
+
+        configurePlusCard()
+
         // MARK: - Sign out and account deletion
 
         signOutButton.setTitle("Sign Out", for: .normal)
@@ -824,6 +836,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         signInStack.isHidden = signedIn
         signOutButton.isHidden = !signedIn
         deleteAccountButton.isHidden = !signedIn
+        refreshPlus()
     }
 
     private func setSignInEnabled(_ enabled: Bool) {
@@ -983,7 +996,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
             )
             request.setValue("safari-ios-app", forHTTPHeaderField: "X-Novel-Tracker-Client-Platform")
 
-            URLSession.shared.dataTask(with: request) { _, response, error in
+            URLSession.shared.dataTask(with: request) { data, response, error in
                 if let error { return finish("Could not delete your account: \(error.localizedDescription)") }
                 guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
                     return finish("Could not delete your account. Please try again.")
@@ -991,12 +1004,188 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
                 // The account is gone server-side; the local session must go
                 // too, or the app would keep showing a signed-in state for it.
                 try? AppSessionStore.clear()
+                // Only the reader can cancel an App Store subscription.
+                let body = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                let renewing = body?["appStoreSubscription"] as? Bool == true
                 DispatchQueue.main.async {
                     self.deleteAccountButton.isEnabled = true
-                    self.refreshIOSView(message: "Your account has been deleted.")
+                    self.refreshIOSView(message: renewing
+                        ? "Your account has been deleted. Cancel your Plus subscription in Settings › Apple Account › Subscriptions so it stops renewing."
+                        : "Your account has been deleted.")
                 }
             }.resume()
         }
+    }
+
+    // MARK: - Novel Tracker Plus
+
+    private func configurePlusCard() {
+        let title = UILabel()
+        title.text = "Novel Tracker Plus"
+        title.font = setupTitleLabel.font
+        title.adjustsFontForContentSizeCategory = true
+        title.textColor = AppTheme.ink
+
+        plusDetailLabel.font = .preferredFont(forTextStyle: .subheadline)
+        plusDetailLabel.adjustsFontForContentSizeCategory = true
+        plusDetailLabel.textColor = AppTheme.muted
+        plusDetailLabel.numberOfLines = 0
+
+        plusButtonsStack.axis = .vertical
+        plusButtonsStack.spacing = 10
+
+        plusManageButton.setTitle("Manage Subscription", for: .normal)
+        plusManageButton.addTarget(self, action: #selector(managePlus), for: .touchUpInside)
+        plusRestoreButton.setTitle("Restore Purchases", for: .normal)
+        plusRestoreButton.addTarget(self, action: #selector(restorePlus), for: .touchUpInside)
+        [plusManageButton, plusRestoreButton].forEach {
+            $0.setTitleColor(AppTheme.copper, for: .normal)
+            $0.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
+        }
+
+        // Guideline 3.1.2: subscriptions link to the terms and the privacy policy.
+        let legal = UIButton(type: .system)
+        legal.setTitle("Terms of Sale and Privacy Policy", for: .normal)
+        legal.setTitleColor(AppTheme.muted, for: .normal)
+        legal.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
+        legal.addTarget(self, action: #selector(openPlusTerms), for: .touchUpInside)
+
+        plusContainer.addArrangedSubview(title)
+        plusContainer.addArrangedSubview(plusDetailLabel)
+        plusContainer.addArrangedSubview(plusButtonsStack)
+        plusContainer.addArrangedSubview(plusManageButton)
+        plusContainer.addArrangedSubview(plusRestoreButton)
+        plusContainer.addArrangedSubview(legal)
+        plusContainer.axis = .vertical
+        plusContainer.spacing = 12
+        plusContainer.isHidden = true
+        contentStack.addArrangedSubview(plusContainer)
+    }
+
+    private func apiRequest(_ path: String, method: String, token: String) -> URLRequest {
+        var request = URLRequest(url: URL(string: "\(apiBaseURL)/\(apiVersion)/\(path)")!)
+        request.httpMethod = method
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(String(apiVersion.dropFirst()), forHTTPHeaderField: "X-Novel-Tracker-API-Version")
+        request.setValue(
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
+            forHTTPHeaderField: "X-Novel-Tracker-Client-Version"
+        )
+        request.setValue("safari-ios-app", forHTTPHeaderField: "X-Novel-Tracker-Client-Platform")
+        return request
+    }
+
+    private func accessToken() async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            withAccessToken { continuation.resume(with: $0) }
+        }
+    }
+
+    /// The API checks the signature and that the purchase names this account, then unlocks Plus everywhere.
+    private func sendTransaction(_ jws: String) async throws {
+        var request = apiRequest("account/entitlements/apple", method: "POST", token: try await accessToken())
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["signedTransaction": jws])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { throw PlusError.server }
+        let status = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        await MainActor.run { plusStatus = status }
+    }
+
+    private func refreshPlus() {
+        guard let session = try? AppSessionStore.read() else {
+            plusContainer.isHidden = true
+            return
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            var status: [String: Any]?
+            if let token = try? await self.accessToken() {
+                let request = self.apiRequest("account/entitlements", method: "GET", token: token)
+                if let (data, response) = try? await URLSession.shared.data(for: request),
+                   (response as? HTTPURLResponse)?.statusCode == 200 {
+                    status = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                }
+            }
+            let products = (try? await self.plusStore.products()) ?? []
+            await MainActor.run {
+                self.plusStatus = status ?? self.plusStatus
+                self.renderPlus(products: products, email: session["email"] as? String ?? "")
+            }
+        }
+    }
+
+    private func renderPlus(products: [Product], email: String) {
+        let purchase = plusStatus?["purchase"] as? [String: Any]
+        let plus = plusStatus?["plus"] as? [String: Any]
+        let offers = plusStatus?["offers"] as? [String: Any]
+        // Nothing is on sale before the API says Plus has launched.
+        guard purchase?["appStore"] as? Bool == true || plus?["active"] as? Bool == true else {
+            plusContainer.isHidden = true
+            return
+        }
+        plusContainer.isHidden = false
+        let active = plus?["active"] as? Bool == true
+        let account = email.isEmpty ? "your account" : email
+        if active {
+            let expires = (plus?["expiresAt"] as? String).flatMap { ISO8601DateFormatter.withFractionalSeconds.date(from: $0) }
+            let renews = plus?["willRenew"] as? Bool == true
+            plusDetailLabel.text = expires.map {
+                "Plus is active for \(account) and \(renews ? "renews" : "ends") \($0.formatted(date: .long, time: .omitted))."
+            } ?? "Plus is yours for good on \(account). Thank you."
+        } else {
+            plusDetailLabel.text = "Accent themes and your year in reading, on every device signed in as \(account). Everything free today stays free, and if Plus ends nothing is lost."
+        }
+        plusManageButton.isHidden = !(active && plus?["source"] as? String == "app_store")
+        plusButtonsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        guard !active else { return }
+        let lifetimeOffered = offers?["lifetimeUntil"] is String
+        for product in products where product.id != PlusStore.lifetimeID || lifetimeOffered {
+            let button = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in self?.buyPlus(product) })
+            button.setTitle("\(product.displayName) · \(product.displayPrice)", for: .normal)
+            button.setTitleColor(.white, for: .normal)
+            button.backgroundColor = AppTheme.copper
+            button.layer.cornerRadius = 12
+            button.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 50).isActive = true
+            plusButtonsStack.addArrangedSubview(button)
+        }
+    }
+
+    private func buyPlus(_ product: Product) {
+        guard let subject = (try? AppSessionStore.read())?["subject"] as? String, let account = UUID(uuidString: subject) else {
+            plusDetailLabel.text = "Sign in again to get Plus for your account."
+            return
+        }
+        Task { [weak self] in
+            do {
+                if try await self?.plusStore.purchase(product, account: account) == true { await MainActor.run { self?.refreshPlus() } }
+            } catch {
+                await MainActor.run { self?.plusDetailLabel.text = "The purchase didn't finish: \(error.localizedDescription)" }
+            }
+        }
+    }
+
+    @objc private func restorePlus() {
+        plusRestoreButton.isEnabled = false
+        Task { [weak self] in
+            do {
+                try await self?.plusStore.restore()
+                await MainActor.run { self?.refreshPlus() }
+            } catch {
+                await MainActor.run { self?.plusDetailLabel.text = "Couldn't restore purchases: \(error.localizedDescription)" }
+            }
+            await MainActor.run { self?.plusRestoreButton.isEnabled = true }
+        }
+    }
+
+    @objc private func managePlus() {
+        guard let scene = view.window?.windowScene else { return }
+        Task { try? await AppStore.showManageSubscriptions(in: scene) }
+    }
+
+    @objc private func openPlusTerms() {
+        UIApplication.shared.open(URL(string: "https://github.com/biswashghi/novel_tracker/blob/main/docs/terms-of-sale.md")!)
     }
 #endif
 
@@ -1046,3 +1235,66 @@ private extension Data {
     var base64URL: String { base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
     init?(base64URLEncoded value: String) { var input = value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/"); input += String(repeating: "=", count: (4 - input.count % 4) % 4); self.init(base64Encoded: input) }
 }
+
+#if os(iOS)
+/// Novel Tracker Plus through StoreKit 2. Each purchase carries the signed-in
+/// account's id as its appAccountToken, and every verified transaction goes to
+/// the API, which unlocks Plus for that account on every platform.
+final class PlusStore {
+    static let lifetimeID = "app.noveltracker.plus.lifetime"
+    static let productIDs = ["app.noveltracker.plus.annual", "app.noveltracker.plus.monthly", lifetimeID]
+    private let send: (String) async throws -> Void
+    private var updates: Task<Void, Never>?
+
+    init(send: @escaping (String) async throws -> Void) {
+        self.send = send
+        // Renewals, refunds and purchases approved later (Ask to Buy) arrive here.
+        updates = Task.detached { [send] in
+            for await result in Transaction.updates {
+                guard case .verified(let transaction) = result else { continue }
+                try? await send(result.jwsRepresentation)
+                await transaction.finish()
+            }
+        }
+    }
+
+    deinit { updates?.cancel() }
+
+    func products() async throws -> [Product] {
+        let found = try await Product.products(for: Self.productIDs)
+        return Self.productIDs.compactMap { id in found.first { $0.id == id } }
+    }
+
+    /// False when the reader cancelled or the purchase is waiting for approval.
+    func purchase(_ product: Product, account: UUID) async throws -> Bool {
+        switch try await product.purchase(options: [.appAccountToken(account)]) {
+        case .success(let result):
+            guard case .verified(let transaction) = result else { throw PlusError.unverified }
+            try await send(result.jwsRepresentation)
+            await transaction.finish()
+            return true
+        default:
+            return false
+        }
+    }
+
+    func restore() async throws {
+        try await AppStore.sync()
+        for await result in Transaction.currentEntitlements {
+            guard case .verified = result else { continue }
+            try await send(result.jwsRepresentation)
+        }
+    }
+}
+
+enum PlusError: LocalizedError {
+    case unverified, server
+
+    var errorDescription: String? {
+        switch self {
+        case .unverified: return "The App Store couldn't verify this purchase."
+        case .server: return "Novel Tracker couldn't record the purchase. Use Restore Purchases to try again."
+        }
+    }
+}
+#endif

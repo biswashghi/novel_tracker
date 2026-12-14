@@ -13,6 +13,17 @@ services:
       dockerfile: server/Dockerfile
     ports:
       - "127.0.0.1:${NOVEL_API_STAGING_PORT:-8792}:3000"
+    environment:
+      # Test-only billing values: webhooks are signed with this secret by the
+      # integration suite, and no request ever reaches Lemon Squeezy.
+      PLUS_LAUNCH_AT: "2026-01-01T00:00:00Z"
+      LEMONSQUEEZY_API_KEY: staging-not-a-key
+      LEMONSQUEEZY_STORE_ID: "1"
+      LEMONSQUEEZY_WEBHOOK_SECRET: staging-webhook-secret
+      LEMONSQUEEZY_VARIANT_MONTHLY: "1001"
+      LEMONSQUEEZY_VARIANT_ANNUAL: "1002"
+      LEMONSQUEEZY_VARIANT_LIFETIME: "1003"
+      LEMONSQUEEZY_TEST_MODE: "1"
 
 volumes:
   novel-staging-postgres:
