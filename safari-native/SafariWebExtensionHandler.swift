@@ -122,7 +122,7 @@ private enum SharedSessionStore {
     }
 }
 
-@available(macOS 11.0, iOS 15.0, *)
+@available(macOS 12.0, iOS 15.0, *)
 final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling, ASWebAuthenticationPresentationContextProviding {
     private var authenticationSession: ASWebAuthenticationSession?
 

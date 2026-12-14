@@ -1,8 +1,9 @@
+import { classifyPage } from "../../../src/sites/identity.js";
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PARSER_FILES } from '../../../src/lib/site-parser-files.js';
+import { parserFilesForUrl } from '../../../src/lib/site-parser-files.js';
 import { SITE_LAYOUT_FIXTURES } from './site-layouts.fixtures.js';
 
 // Daily check that every supported site still has the layout its parser
@@ -12,9 +13,10 @@ import { SITE_LAYOUT_FIXTURES } from './site-layouts.fixtures.js';
 // (or a seeded chapter that moved).
 
 const srcDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src');
-const parserSource = (
-  await Promise.all(PARSER_FILES.map((file) => readFile(path.join(srcDir, file), 'utf8')))
-).join('\n;\n');
+async function parserSource(url) {
+  const files = parserFilesForUrl(url);
+  return (await Promise.all(files.map((file) => readFile(path.join(srcDir, file), 'utf8')))).join('\n;\n');
+}
 
 // Sites that sit behind bot protection answer a datacenter runner with a
 // challenge page instead of the chapter. That says nothing about their
@@ -53,7 +55,7 @@ async function openChapter(page, url) {
 }
 
 async function extractMetadata(page) {
-  await page.evaluate(parserSource);
+  await page.evaluate(await parserSource(page.url()));
   return page.evaluate(() => globalThis.NovelTrackerPageMetadata.extractPageMetadata());
 }
 
@@ -90,6 +92,20 @@ for (const site of SITE_LAYOUT_FIXTURES) {
             return metadata?.autoProgressReady !== false;
           }, { timeout: 30_000 })
           .toBe(true);
+
+        const scope = await page.evaluate(() => {
+          const root = globalThis.NovelTrackerPageMetadata.readerRoot(document, new URL(location.href));
+          return root !== document && root.getBoundingClientRect().height > 0 ? 'chapter' : 'document';
+        });
+        test.info().annotations.push({ type: 'reader', description: metadata.isChapterPage === false ? 'excluded' : scope });
+        if (await site.locked?.(page)) {
+          expect(metadata.isChapterPage, 'locked previews must preserve bookmarks').toBe(false);
+          expect(metadata.novelHomeUrl).toBe(novel.novelHomeUrl);
+          expect(metadata.title).toEqual(expectedValue(novel.title));
+          test.skip(true, 'locked preview');
+        }
+        expect(classifyPage(metadata), 'automatic progress eligibility').toBe('chapter');
+        if (scope === 'document') console.log('Reader uses page fallback', site.site);
 
         if (novel.unverified) {
           expect(metadata.novelHomeUrl).toBe(novel.novelHomeUrl);

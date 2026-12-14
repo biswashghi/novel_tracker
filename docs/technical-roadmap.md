@@ -160,16 +160,13 @@ on/off toggle sits in the top bar; off also deletes what was fetched. The toolba
 badge counts novels with new chapters, and notifications are opt-in through
 `optional_permissions` (asked for when switched on, so updating the extension
 prompts no one; Safari has no notifications API and its build drops the
-permission). Still to do: the other sites (HTML, so an offscreen document on
-Chrome) and B3's remote kill switch.
+permission).
 
-Wuxiaworld followed: its novel page embeds the newest chapter as JSON (slug,
-number, publish time), so it is counted by chapter number. Checked the rest
-(2026-12): NovelBin, ScribbleHub and Creative Novels answer a cookieless
-request with a bot challenge (503/403/522), Chikari renders its chapter list
-client-side, and Light Novel Translations' feed carries only comments. Those
-need either the reader's own cookies (`credentials: "include"`, a privacy
-trade-off worth its own decision) or a rendered page, so they wait.
+Wuxiaworld exposes the newest chapter in embedded JSON. ReadNovelFull and
+Light Novels Translations now use the labeled latest link on the book page.
+The [shared catalog pilot](chapter-catalog.md) covers these six sources,
+including site-specific ordering for Royal Road. It documents the remaining
+eight source investigations and the server rollout.
 
 The original sketch:
 

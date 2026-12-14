@@ -1,6 +1,14 @@
 (function () {
   NovelTrackerParserCore.registerSiteParser({
     id: "chikari",
+    reader(root, url) {
+      if (url.pathname.startsWith("/series/")) {
+        return root.querySelector('img[alt="Page 1"]')?.parentElement;
+      }
+      return root.querySelector("main .prose, main article, [data-chapter-content]");
+    },
+    readinessAttempts: 30,
+    subdomains: false,
     hostnames: ["chikari.moe"],
     parse({ core, root, segments, url, ogImage, ogTitle }) {
       const collection = segments[0];

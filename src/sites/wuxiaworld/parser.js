@@ -12,6 +12,7 @@
 
   NovelTrackerParserCore.registerSiteParser({
     id: "wuxiaworld",
+    reader: '.chapter-content',
     hostnames: ["wuxiaworld.com"],
     parse({ core, root, segments, url, ogImage, ogTitle }) {
       const novelIndex = segments.indexOf("novel");
@@ -25,6 +26,7 @@
       const [titleNovel, ...titleChapter] = String(root.title || "").split(" - ");
 
       return {
+        ...(segments.length === novelIndex + 2 ? { isChapterPage: false } : {}),
         title:
           firstNonEmptyText(root, `a[href$="${homePath}"]`) ||
           core.firstText(root, [".novel-title", ".book-info h1"]) ||

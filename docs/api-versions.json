@@ -9,7 +9,8 @@
         "POST /v1/sync/mutations",
         "GET /v1/sync",
         "DELETE /v1/account/data",
-        "DELETE /v1/account"
+        "DELETE /v1/account",
+        "POST /v1/chapters/lookup"
       ],
       "retirement": null
     }

@@ -190,6 +190,7 @@
     registerSiteParser({
       id: rules.id,
       hostnames: rules.hostnames,
+      reader: rules.reader,
       parse({ root, hostname, segments, url, ogImage, ogTitle }) {
         const captures = matchPath(rules.path || {}, segments);
         if (!captures) return null;
@@ -205,6 +206,9 @@
               break;
             }
           }
+        }
+        if (result.novelHomeUrl && result.novelHomeUrl.replace(/\/$/, "") === normalizePathUrl(url, url.pathname).replace(/\/$/, "")) {
+          result.isChapterPage = false;
         }
         return result;
       }

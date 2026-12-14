@@ -304,6 +304,12 @@ svg {
   animation: rise var(--base) var(--ease-out) both;
 }
 
+.settings-menu .data-menu-panel {
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .data-menu-item {
   display: flex;
   align-items: flex-start;

@@ -6,6 +6,7 @@ export const API_CONTRACTS = Object.freeze({
   v1: Object.freeze({
     number: "1",
     endpoints: Object.freeze({
+      chapterCatalog: Object.freeze({ method: "POST", path: "/v1/chapters/lookup" }),
       pushMutations: Object.freeze({ method: "POST", path: "/v1/sync/mutations" }),
       pullSync: Object.freeze({ method: "GET", path: "/v1/sync" }),
       deleteSyncData: Object.freeze({ method: "DELETE", path: "/v1/account/data" }),

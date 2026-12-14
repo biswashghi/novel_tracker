@@ -8,6 +8,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: [
     ['list'],
+    ...(process.env.SITE_HEALTH_REPORT ? [['./scripts/live-site-report.mjs']] : []),
     ['html', { outputFolder: 'playwright-report', open: 'never' }]
   ]
 });

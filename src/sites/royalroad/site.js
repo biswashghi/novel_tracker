@@ -1,29 +1,20 @@
-import { byDate, decodeEntities, idFrom, pathMatch } from "../helpers.js";
+import { defineSite } from "../defaults.js";
+import { pathId } from "../helpers.js";
+import { chapters } from "./chapters.js";
 
-export function parseFeed(xml) {
-  const chapters = [];
-  for (const [, item] of String(xml).matchAll(/<item>([\s\S]*?)<\/item>/g)) {
-    const field = (name) => decodeEntities(item.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))?.[1]);
-    const url = field("link");
-    const key = pathMatch(url, /\/chapter\/(\d+)/)?.[1];
-    if (!key) continue;
-    const published = Date.parse(field("pubDate"));
-    chapters.push({ key, url, label: field("title"), publishedAt: Number.isFinite(published) ? new Date(published).toISOString() : "" });
+const identity = {
+  work: pathId(/^\/fiction\/(\d+)(?:\/|$)/),
+  chapter: pathId(/^\/fiction\/(?:\d+\/[^/]+\/(?:chapter\/)?|chapter\/)(\d+)(?:\/[^/]+)?\/?$/),
+  ordinal(label, url, parse) {
+    // A batch label such as CH_14.35 (565) names a chapter and part.
+    return parse(String(label || "").replace(/^ch_(?=\d)/i, "Chapter "), url);
   }
-  return chapters.sort(byDate);
-}
+};
 
-export default {
+export default defineSite({
   id: "royalroad",
   name: "Royal Road",
   hosts: ["royalroad.com"],
-  newChapters: {
-    // Per-fiction RSS: the last ten posts.
-    feedUrl: (novel) => {
-      const id = idFrom(novel, /^\/fiction\/(\d+)/);
-      return id && `https://www.royalroad.com/fiction/syndication/${id}`;
-    },
-    chapterKey: (url) => pathMatch(url, /\/chapter\/(\d+)/)?.[1] || "",
-    parse: parseFeed
-  }
-};
+  newChapters: chapters,
+  identity
+});

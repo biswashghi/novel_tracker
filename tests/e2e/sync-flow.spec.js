@@ -61,6 +61,26 @@ test('signing in against the local stack syncs a tracked novel to the API', asyn
   await expect(popupPage.locator('#status-message')).toContainText(/Added to your library|Bookmark updated/i);
   await popupPage.close();
 
+  // Keep automatic checks off until the authenticated lookup below. No
+  // synthetic novel should generate a request to a real reader site.
+  await serviceWorker.evaluate(async () => {
+    await chrome.storage.local.set({ 'novel-tracker:new-chapter-settings': { enabled: false } });
+    const original = globalThis.fetch.bind(globalThis);
+    globalThis.fetch = async (url, init) => {
+      if (new URL(url).hostname.endsWith('royalroad.com')) return new Response('', { status: 404 });
+      const response = await original(url, init);
+      if (new URL(url).pathname === '/v1/chapters/lookup') {
+        const headers = new Headers(init.headers);
+        globalThis.catalogRequest = {
+          body: JSON.parse(init.body), status: response.status,
+          api: headers.get('x-novel-tracker-api-version'),
+          platform: headers.get('x-novel-tracker-client-platform'),
+          version: headers.get('x-novel-tracker-client-version')
+        };
+      }
+      return response;
+    };
+  });
   const optionsPage = await context.newPage();
   await optionsPage.goto(extensionUrl(extensionId, 'options.html'));
   await signIn(context, optionsPage);
@@ -78,4 +98,22 @@ test('signing in against the local stack syncs a tracked novel to the API', asyn
       return stored['novel-tracker:library']?.pendingMutations?.length ?? -1;
     }, { timeout: 20_000 })
     .toBe(0);
+
+  await optionsPage.locator('#settings-menu summary').click();
+  await optionsPage.locator('#check-new-chapters').check();
+  await expect.poll(() => serviceWorker.evaluate(async () => {
+    const cache = (await chrome.storage.local.get('novel-tracker:new-chapters'))['novel-tracker:new-chapters'];
+    return Object.keys(cache?.novels || {}).length;
+  })).toBeGreaterThan(0);
+  expect(await serviceWorker.evaluate(() => globalThis.catalogRequest)).toBeUndefined();
+  await optionsPage.locator('#chapter-catalog').check();
+  await expect.poll(() => serviceWorker.evaluate(async () =>
+    (await chrome.storage.local.get('novel-tracker:new-chapter-settings'))['novel-tracker:new-chapter-settings'].catalog
+  )).toBe(true);
+  await serviceWorker.evaluate(() => chrome.storage.local.remove('novel-tracker:new-chapters'));
+  await optionsPage.evaluate(() => chrome.runtime.sendMessage({ type: 'novel-tracker:check-new-chapters' }));
+  await expect.poll(() => serviceWorker.evaluate(() => globalThis.catalogRequest)).toMatchObject({
+    status: 200, api: '1', platform: 'chrome', version: await serviceWorker.evaluate(() => chrome.runtime.getManifest().version),
+    body: { works: expect.arrayContaining([{ site: 'royalroad', id: '12345' }]) }
+  });
 });

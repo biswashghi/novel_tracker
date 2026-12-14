@@ -6,7 +6,7 @@ import {
 } from "./lib/storage.js";
 
 import { getExtensionApi, getStorageLocal, isSafariExtension } from "./lib/extension-api.js";
-import { PARSER_FILES } from "./lib/site-parser-files.js";
+import { readTabMetadata } from "./lib/site-parser-files.js";
 import { isAutoTrackedUrl } from "./lib/supported-sites.js";
 
 const extensionApi = getExtensionApi();
@@ -105,21 +105,6 @@ async function getActiveTab() {
   });
 
   return tab;
-}
-
-async function readPageMetadata(tabId) {
-  await extensionApi.scripting.executeScript({
-    target: { tabId },
-    files: PARSER_FILES
-  });
-
-  const [result] = await extensionApi.scripting.executeScript({
-    target: { tabId },
-    func: () =>
-      globalThis.NovelTrackerPageMetadata.extractPageMetadata()
-  });
-
-  return result?.result;
 }
 
 /* =========================================================
@@ -363,7 +348,7 @@ async function loadCurrentPage() {
       return;
     }
 
-    const metadata = await readPageMetadata(tab.id);
+    const metadata = await readTabMetadata(extensionApi.scripting, tab);
 
     if (!metadata?.lastReadChapterUrl) {
       throw new Error("Missing page metadata");

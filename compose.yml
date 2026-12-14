@@ -44,6 +44,8 @@ services:
     logging: *bounded-logs
     image: ${NOVEL_API_IMAGE:-novel-tracker-api:local}
     environment:
+      CHAPTER_CATALOG_CAPACITY: ${CHAPTER_CATALOG_CAPACITY:-5000}
+      CHAPTER_CATALOG_SITES: ${CHAPTER_CATALOG_SITES:-}
       DATABASE_URL: postgresql://novel_tracker:${POSTGRES_PASSWORD}@postgres:5432/novel_tracker
       KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:?KEYCLOAK_ISSUER is required}
       KEYCLOAK_JWKS_URL: ${KEYCLOAK_JWKS_URL:-}

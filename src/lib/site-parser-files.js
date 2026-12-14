@@ -1,7 +1,19 @@
-import { siteParserFiles } from "../sites/index.js";
+import { siteForUrl, siteParserFiles } from "../sites/index.js";
 
-// The scripts that make up the page parser, in load order: the shared core,
-// one parser per site, then the extractor that picks a parser. The popup and
-// the save shortcut inject these; the build puts the same list in the
-// manifest's content scripts. Both come from src/sites/index.js.
-export const PARSER_FILES = Object.freeze(siteParserFiles());
+/** Unsupported pages get only the generic manual-save extractor. */
+export function parserFilesForUrl(url) {
+  const site = siteForUrl(url);
+  return siteParserFiles(site ? [site] : []);
+}
+
+// All three manual save paths use the same per-host selection as the manifest.
+// Inject even on a supported tab since it may predate the extension install.
+export async function readTabMetadata(scripting, tab) {
+  const target = { tabId: tab.id };
+  await scripting.executeScript({ target, files: parserFilesForUrl(tab.url) });
+  const [result] = await scripting.executeScript({
+    target,
+    func: () => globalThis.NovelTrackerPageMetadata.extractPageMetadata()
+  });
+  return result?.result;
+}

@@ -1,6 +1,11 @@
 (function () {
   NovelTrackerParserCore.registerSiteParser({
     id: "webnovel",
+    reader(root, url) {
+      const id = url.pathname.match(/(?:_|\/)(\d+)\/?$/)?.[1];
+      if (!id) return null;
+      return root.querySelector(`[data-cid="${id}"], #chapter-${id}, #content-${id}`);
+    },
     hostnames: ["webnovel.com"],
     parse({ core, root, hostname, segments }) {
       // /book/<slug>_<bookId>/<chapterSlug>_<chapterId> (or just /<chapterId>);

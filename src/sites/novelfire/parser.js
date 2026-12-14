@@ -1,6 +1,7 @@
 (function () {
   NovelTrackerParserCore.registerSiteParser({
     id: "novelfire",
+    reader: '#content',
     hostnames: ["novelfire.net"],
     parse({ core, root, segments, url, ogImage }) {
       // /book/<slug>/chapter-<n>; the novel page is /book/<slug> and its

@@ -1,5 +1,15 @@
-export default {
+import { defineSite } from "../defaults.js";
+import { pathId } from "../helpers.js";
+
+const identity = {
+  work: pathId(/^\/book\/([^/]+)/),
+  chapter: pathId(/^\/book\/[^/]+\/(chapter-[^/]+)\/?$/)
+};
+
+export default defineSite({
   id: "novelfire",
   name: "NovelFire",
-  hosts: ["novelfire.net"]
-};
+  hosts: ["novelfire.net"],
+  identity,
+  policy: { reason: "Public book index returned an access challenge." }
+});

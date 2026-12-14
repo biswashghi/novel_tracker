@@ -27,6 +27,26 @@ seen timestamps, and aggregate request count in `api_client_usage`. It does not
 store an account or device identifier there. This durable aggregate is the
 retirement signal; ordinary container logs can rotate.
 
+## `POST /v1/chapters/lookup`
+
+Authenticated, opt-in lookup of public chapter metadata. The request contains
+only `{"works":[{"site":"royalroad","id":"21220"}]}`. Send 1–12 entries with
+public ID strings. The request body limit is 8192 bytes. Unknown sources,
+invalid IDs and additional fields return 400. Supported sites disabled on
+this deployment return no hits. No client-provided URL is fetched.
+
+The response is `{"results":[]}` for a miss. Each hit contains `site`, `id`,
+`ageMs`, up to 5000 ordered chapter `keys` and the last 20 or fewer `recent`
+entries with `key`, `url`, `label` and `publishedAt` (empty when unknown).
+Match by site and ID, never response position. By default results are less
+than six hours old. Clients requesting `?adaptive=1` also receive `lifetimeMs`.
+A successful check remains valid until its next scheduled refresh, capped
+at seven days. After a failed refresh the maximum age is six hours. Clients
+discard results when `ageMs >= lifetimeMs` and use six hours when the server
+omits the field. A lookup renews demand for enabled books and never waits on an
+external site. The client evaluates unread status locally and can retrieve
+missing results directly. See [operations and retention](chapter-catalog.md).
+
 ## `POST /v1/sync/mutations`
 
 Accepts `{ "mutations": NovelMutation[] }`. The server deduplicates each

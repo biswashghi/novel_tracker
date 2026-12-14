@@ -1,6 +1,7 @@
 (function () {
   NovelTrackerParserCore.registerSiteParser({
     id: "readnovelfull",
+    reader: '#chr-content',
     hostnames: ["readnovelfull.com"],
     parse({ core, root, segments, url, ogImage }) {
       // /<novel-slug>/chapter-<n>-<title>.html; the novel page is /<novel-slug>.html

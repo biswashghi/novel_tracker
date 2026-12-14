@@ -40,6 +40,7 @@
 
   NovelTrackerParserCore.registerSiteParser({
     id: "shintranslations",
+    reader: '#chapter-content, .post__main, .entry-content, .chapter-content',
     hostnames: ["shintranslations.com"],
     parse({ core, root, hostname, segments, url, ogImage, ogTitle }) {
       const fullTitle = core.stripSiteSuffix(ogTitle || root.title, "Shin Translations");

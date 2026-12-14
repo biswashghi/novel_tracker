@@ -1,4 +1,4 @@
-// Every supported site, in parser load order. A site is a folder:
+// Every supported site, in display order. A site is a folder:
 //   site.js    its id, name and hosts, plus anything the background does for it
 //              (a new-chapters source); a plain module, imported here
 //   parser.js  reads a chapter page; a classic script that runs in the page
@@ -29,7 +29,7 @@ export function siteMatchPatterns(sites = SITES) {
   return sites.flatMap((site) => site.hosts.map((host) => (site.subdomains === false ? `https://${host}/*` : `https://*.${host}/*`)));
 }
 
-/** Scripts that make up the page parser, in load order: the shared core, one parser per site, then the extractor. */
+/** Scripts that make up the page parser, in load order: the shared core, selected parsers, then the extractor. */
 export function siteParserFiles(sites = SITES) {
   return ["lib/parser-core.js", ...sites.map((site) => `sites/${site.id}/parser.js`), "lib/page-metadata.js"];
 }
@@ -46,8 +46,25 @@ export function withSiteEntries(manifest, sites = SITES) {
     ...manifest,
     host_permissions: [...patterns, ...(manifest.host_permissions || [])],
     content_scripts: [
-      { ...contentScript, matches: patterns, js: [...siteParserFiles(sites), ...contentScript.js] },
+      ...sites.map((site) => ({
+        ...contentScript,
+        matches: siteMatchPatterns([site]),
+        js: [...siteParserFiles([site]), ...contentScript.js]
+      })),
       ...otherScripts
     ]
   };
+}
+
+/** Match the same hostname boundary as the generated manifest. */
+export function siteForUrl(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:"].includes(url.protocol)) return null;
+    return SITES.find((site) => site.hosts.some((host) =>
+      url.hostname === host || (site.subdomains !== false && url.hostname.endsWith("." + host)))) || null;
+  } catch {
+    return null;
+  }
 }

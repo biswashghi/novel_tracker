@@ -1,3 +1,4 @@
+import { API_ROUTES } from "./lib/api-version.js";
 import {
   autoUpdateNovelProgress,
   deleteNovel,
@@ -14,7 +15,7 @@ import {
   upsertNovel
 } from "./lib/storage.js";
 import { getExtensionApi } from "./lib/extension-api.js";
-import { PARSER_FILES } from "./lib/site-parser-files.js";
+import { readTabMetadata } from "./lib/site-parser-files.js";
 import {
   cancelPendingAccount,
   confirmPendingAccount,
@@ -22,7 +23,7 @@ import {
   signIn,
   signOut
 } from "./lib/auth.js";
-import { createQueuedTask, createSerialQueue, deleteAccount, getSyncStatus, libraryWrites, syncNow } from "./lib/sync-service.js";
+import { createApiClient, createQueuedTask, createSerialQueue, deleteAccount, getSyncStatus, libraryWrites, syncNow } from "./lib/sync-service.js";
 import { reportLastTracked } from "./lib/last-tracked.js";
 import { addReadingTime, READING_TIME_KEY } from "./lib/reading-time.js";
 import { chaptersToAnnounce, checkNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
@@ -166,8 +167,6 @@ extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
 const NEW_CHAPTERS_ALARM = "novel-tracker:new-chapters";
 
-// One pass at a time; the library page also asks for one when it opens,
-// which is the only reliable trigger on Safari for iOS.
 const NOTIFICATION_PREFIX = "novel-tracker:new-chapters:";
 const MAX_NOTIFICATIONS = 3;
 
@@ -202,12 +201,26 @@ const checkForNewChapters = createQueuedTask(async () => {
   const stored = await storage.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY]);
   if (stored[NEW_CHAPTER_SETTINGS_KEY]?.enabled === false) return;
   const novels = await getNovels();
-  const next = await checkNewChapters({ novels, cache: stored[NEW_CHAPTERS_KEY], fetchImpl: globalThis.fetch.bind(globalThis) });
+  const lookup = stored[NEW_CHAPTER_SETTINGS_KEY]?.catalog === true
+    ? (works) => createApiClient().request(API_ROUTES.chapterCatalog + "?adaptive=1", {
+      method: "POST", body: JSON.stringify({ works }), signal: AbortSignal.timeout(8000)
+    })
+    : undefined;
+  const next = await checkNewChapters({ novels, lookup, cache: stored[NEW_CHAPTERS_KEY], fetchImpl: globalThis.fetch.bind(globalThis) });
   // Turned off while the pass was running: drop what it fetched.
   const settings = (await storage.get(NEW_CHAPTER_SETTINGS_KEY))[NEW_CHAPTER_SETTINGS_KEY];
   if (settings?.enabled === false) return;
+  const alerts = settings?.notify ? chaptersToAnnounce(novels, stored[NEW_CHAPTERS_KEY], next) : [];
+  // Keep the announced destination across worker restarts and silent refreshes.
+  const targets = stored[NEW_CHAPTERS_KEY]?.notificationUrls || {};
+  for (const novel of novels) {
+    if (settings?.notify && targets[novel.id]) (next.notificationUrls ||= {})[novel.id] = targets[novel.id];
+  }
+  if (alerts.length <= MAX_NOTIFICATIONS) {
+    for (const { novel, latest } of alerts) (next.notificationUrls ||= {})[novel.id] = latest.url;
+  }
   await storage.set({ [NEW_CHAPTERS_KEY]: next });
-  if (settings?.notify) await announce(chaptersToAnnounce(novels, stored[NEW_CHAPTERS_KEY], next)).catch(() => {});
+  if (alerts.length) await announce(alerts).catch(() => {});
 });
 
 async function refreshNewChapterBadge() {
@@ -229,8 +242,9 @@ extensionApi.notifications?.onClicked?.addListener(async (notificationId) => {
   if (!notificationId.startsWith(NOTIFICATION_PREFIX)) return;
   extensionApi.notifications.clear(notificationId);
   const novelId = notificationId.slice(NOTIFICATION_PREFIX.length);
-  const latest = (await extensionApi.storage.local.get(NEW_CHAPTERS_KEY))[NEW_CHAPTERS_KEY]?.novels?.[novelId]?.latest;
-  await extensionApi.tabs.create({ url: latest?.url || extensionApi.runtime.getURL("options.html") });
+  const cache = (await extensionApi.storage.local.get(NEW_CHAPTERS_KEY))[NEW_CHAPTERS_KEY];
+  const url = cache?.notificationUrls?.[novelId];
+  await extensionApi.tabs.create({ url: url || extensionApi.runtime.getURL("options.html") });
 });
 
 extensionApi.runtime.onStartup?.addListener(() => {
@@ -258,15 +272,6 @@ const SAVE_COMMAND = "save-chapter";
 const SAVE_MENU_ID = "novel-tracker:save-chapter";
 const BADGE_MS = 4000;
 
-async function readTabMetadata(tabId) {
-  await extensionApi.scripting.executeScript({ target: { tabId }, files: [...PARSER_FILES] });
-  const [result] = await extensionApi.scripting.executeScript({
-    target: { tabId },
-    func: () => globalThis.NovelTrackerPageMetadata.extractPageMetadata()
-  });
-  return result?.result;
-}
-
 async function showSaveResult(tabId, ok, title) {
   const action = extensionApi.action;
   if (!action?.setBadgeText) return;
@@ -291,7 +296,7 @@ async function saveChapterFromTab(tab) {
     return null;
   }
   try {
-    const metadata = await readTabMetadata(tab.id);
+    const metadata = await readTabMetadata(extensionApi.scripting, tab);
     if (!metadata?.lastReadChapterUrl) throw new Error("No chapter information on this page");
     const saved = await runLibraryWrite(saveChapterFromPage, metadata);
     reportLastTracked(saved, "manual");

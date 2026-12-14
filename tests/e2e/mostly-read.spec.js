@@ -7,7 +7,7 @@ function chapterHtml(number) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Chapter ${number}: Part ${number}</title>
     <meta property="og:title" content="Test Fiction"><link rel="canonical" href="${HOME_URL}"></head>
     <body><h1 class="fic-title">Test Fiction</h1><h1 class="chapter-title">Chapter ${number}: Part ${number}</h1>
-    <div class="chapter-content">${story}</div></body></html>`;
+    <div class="chapter-content">${story}</div><footer>${story}</footer></body></html>`;
 }
 
 test('with "count once mostly read" on, the bookmark moves at the end of the chapter, not when it opens', async ({
@@ -35,6 +35,6 @@ test('with "count once mostly read" on, the bookmark moves at the end of the cha
   await sitePage.waitForTimeout(2000);
   expect(await library()).not.toContain('/test-fiction/8');
 
-  await sitePage.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await sitePage.evaluate(() => document.querySelector(".chapter-content").scrollIntoView({ block: "end" }));
   await expect.poll(library, { timeout: 20_000 }).toContain('/test-fiction/8');
 });
