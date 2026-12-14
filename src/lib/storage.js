@@ -34,8 +34,26 @@ export function isLibraryStorageKey(key) {
 
 // Each novel as last read or written here, so a save writes only the novels
 // that changed. Sound because the background is the only writer and reads
-// before every write (see background.js).
-let storedNovelJson = new Map();
+// before every write (see background.js). Local writes change novels in place
+// and name them in `touched`; any other state is compared field by field.
+let storedNovels = new Map();
+const touched = new WeakMap();
+// Novels exactly as a read returned them. One saved without being named in
+// `touched` may have been edited in place, so it is always written.
+const readNovels = new WeakSet();
+
+function markTouched(state, novelId) {
+  if (!touched.has(state.novels)) touched.set(state.novels, new Set());
+  touched.get(state.novels).add(novelId);
+}
+
+/** Applies a mutation this device authored to a state it just read, and queues it for sync. */
+export function recordLocalMutation(state, mutation) {
+  applyMutationInPlace(state, mutation);
+  state.pendingMutations.push(mutation);
+  markTouched(state, mutation.novelId);
+  return state;
+}
 
 function getStorageArea() {
   const storage = getStorageLocal();
@@ -80,13 +98,14 @@ export function toEvent(entry, novelId, index, deviceId) {
 async function readLibrary(storage, { novelIds = [], ...index }) {
   const stored = novelIds.length ? await storage.get(novelIds.map(novelKey)) : {};
   const novels = {};
-  storedNovelJson = new Map();
+  storedNovels = new Map();
   for (const id of novelIds) {
     const novel = stored[novelKey(id)];
     // A reader can land between the writer's set and its removal of a novel.
     if (!novel) continue;
     novels[id] = novel;
-    storedNovelJson.set(id, JSON.stringify(novel));
+    readNovels.add(novel);
+    storedNovels.set(id, { novel, json: "" });
   }
   return { ...index, novels };
 }
@@ -103,7 +122,7 @@ export async function getSyncState() {
     return withoutExpiredTombstones(await readLibrary(storage, index));
   }
 
-  storedNovelJson = new Map();
+  storedNovels = new Map();
   const result = await storage.get([SYNC_STORAGE_KEY, STORAGE_KEY]);
   const migrated = async (state) => {
     await saveSyncState(state);
@@ -151,18 +170,31 @@ export async function getSyncState() {
   return migrated(state);
 }
 
+function hasChanged(baseline, id, novel, changedIds) {
+  const stored = baseline.get(id);
+  if (!stored) return true;
+  if (changedIds) return changedIds.has(id);
+  if (readNovels.has(novel)) return true;
+  stored.json ||= JSON.stringify(stored.novel);
+  return stored.json !== JSON.stringify(novel);
+}
+
 export async function saveSyncState(state) {
   const storage = getStorageArea();
   const { novels = {}, ...index } = state;
-  const written = new Map(Object.entries(novels).map(([id, novel]) => [id, JSON.stringify(novel)]));
-  const changes = { [LIBRARY_INDEX_KEY]: { ...index, novelIds: [...written.keys()] } };
-  for (const [id, json] of written) {
-    if (storedNovelJson.get(id) !== json) changes[novelKey(id)] = novels[id];
+  const baseline = storedNovels;
+  const changedIds = touched.get(novels);
+  const ids = Object.keys(novels);
+  const changes = { [LIBRARY_INDEX_KEY]: { ...index, novelIds: ids } };
+  for (const id of ids) {
+    if (hasChanged(baseline, id, novels[id], changedIds)) changes[novelKey(id)] = novels[id];
   }
-  const removed = [...storedNovelJson.keys()].filter((id) => !written.has(id)).map(novelKey);
+  const removed = [...baseline.keys()].filter((id) => !Object.hasOwn(novels, id)).map(novelKey);
   // Index and changed novels in one set, so the writer never reads a mix.
   await storage.set(changes);
-  storedNovelJson = written;
+  // What was just written is the new baseline; it must not change in place untracked.
+  storedNovels = new Map(ids.map((id) => [id, changes[novelKey(id)] ? { novel: structuredClone(novels[id]), json: "" } : baseline.get(id)]));
+  touched.delete(novels);
   if (removed.length) await storage.remove?.(removed);
 }
 
@@ -184,6 +216,7 @@ export async function prepareSyncForAccount(subject) {
   state.syncAccountSubject = subject;
   state.cursor = known?.cursor || "";
   if (known?.checksum === libraryChecksum(state)) {
+    touched.set(state.novels, new Set());
     await saveSyncState(state);
     return state;
   }
@@ -276,6 +309,7 @@ export async function hasLocalLibraryData() {
 export async function disconnectSyncAccount() {
   const state = await getSyncState();
   const next = { ...state, cursor: "", syncAccountSubject: "" };
+  touched.set(next.novels, new Set());
   await saveSyncState(next);
   return next;
 }
@@ -312,10 +346,7 @@ function rawNovel(state, id) {
 // Every state here was just read from storage and is owned by its caller, so
 // mutations apply in place instead of copying the whole library each time.
 function enqueue(state, draft) {
-  const mutation = createLocalMutation(state, draft);
-  applyMutationInPlace(state, mutation);
-  state.pendingMutations.push(mutation);
-  return state;
+  return recordLocalMutation(state, createLocalMutation(state, draft));
 }
 
 function enqueueCheckpoint(state, novelId, event) {
@@ -433,7 +464,7 @@ export async function upsertNovel(input) {
   }
   await saveSyncState(state);
   notifyPendingSync();
-  return materializeNovels(state).find((novel) => novel.id === novelId);
+  return materializeNovel(rawNovel(state, novelId));
 }
 
 export async function autoUpdateNovelProgress(input) {
@@ -477,7 +508,7 @@ export async function autoUpdateNovelProgress(input) {
   state = enqueueCheckpoint(state, existing.id, event);
   await saveSyncState(state);
   notifyPendingSync();
-  const updatedNovel = materializeNovels(state).find((novel) => novel.id === existing.id);
+  const updatedNovel = materializeNovel(rawNovel(state, existing.id));
   return { updated: true, reason: "progress-updated", novel: updatedNovel };
 }
 
@@ -520,8 +551,15 @@ function readingPositionFrom(input, url) {
   };
 }
 
+// Only each novel's head read is compared, without materializing the library.
 function novelReadingAt(state, url) {
-  return url ? materializeNovels(state).find((novel) => normalizeUrl(novel.lastReadChapterUrl) === url) : null;
+  if (!url) return null;
+  for (const raw of Object.values(state.novels)) {
+    if (raw.lifecycle === "deleted") continue;
+    const head = raw.chapterHistory?.[raw.headCheckpointId]?.url || raw.fields?.lastReadChapterUrl?.value;
+    if (head && normalizeUrl(head) === url) return materializeNovel(raw);
+  }
+  return null;
 }
 
 export async function saveReadingPosition(input) {

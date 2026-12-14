@@ -1,5 +1,4 @@
 import {
-  applyMutationInPlace,
   HISTORY_FLOOR_FIELD,
   materializeNovel,
   materializeNovels,
@@ -16,6 +15,7 @@ import {
   normalizeRating,
   normalizeTags,
   notifyPendingSync,
+  recordLocalMutation,
   saveSyncState,
   toEvent
 } from "./storage.js";
@@ -86,11 +86,9 @@ export async function importNovelsJson(text) {
     const wallMs = Date.parse(readAt || "");
     return Number.isFinite(wallMs) && wallMs > 0 ? { wallMs, logical: 0, actorId: state.deviceId } : localClock();
   };
-  const record = (novelId, generation, type, clock, payload) => {
-    const mutation = { mutationId: globalThis.crypto.randomUUID(), deviceId: state.deviceId, novelId, generation, clock, type, payload };
-    applyMutationInPlace(state, mutation);
-    state.pendingMutations.push(mutation);
-  };
+  const record = (novelId, generation, type, clock, payload) => recordLocalMutation(state, {
+    mutationId: globalThis.crypto.randomUUID(), deviceId: state.deviceId, novelId, generation, clock, type, payload
+  });
 
   for (const item of items) {
     if (!hasIdentity(item)) continue;
