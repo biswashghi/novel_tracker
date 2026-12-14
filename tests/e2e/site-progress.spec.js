@@ -13,7 +13,7 @@ for (const site of SITES) {
     const chapter = (n) => origin + path.replaceAll("{n}", n);
     await context.route(origin + "/**", async (route) => {
       const url = route.request().url();
-      const n = url === chapter(1) ? 1 : url === chapter(2) ? 2 : 0;
+      const n = url === chapter(1).split("#")[0] ? 1 : url === chapter(2).split("#")[0] ? 2 : 0;
       const heading = header.replaceAll("{n}", n);
       const rendered = n === 2 && fixture.delayed ? fixture.delayed(heading) : heading;
       const body = n ? `<title>Test Book | Chapter ${n}</title>${rendered}
@@ -34,7 +34,7 @@ for (const site of SITES) {
     }, tab.id);
     await expect.poll(loaded).toEqual([site.id]);
     await popup.goto(extensionUrl(extensionId, "popup.html"));
-    await expect(popup.locator("#title")).toHaveValue(post ? "Chapter 1" : "Test Book", { timeout: 4000 });
+    await expect(popup.locator("#title")).toHaveValue(post ? "Chapter 1" : fixture.title || "Test Book", { timeout: 4000 });
     expect(await loaded()).toEqual([site.id]);
     await popup.locator("#save-button").click();
     await expect(popup.locator("#status-message")).toContainText(/Added to your library|Bookmark updated/i);

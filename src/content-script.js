@@ -275,7 +275,7 @@
   // Only at the top of the page: a reader who has already scrolled, or came
   // through a link to an anchor, keeps their place.
   async function restorePosition() {
-    if (window.scrollY > 50 || window.location.hash || metadata.extractPageMetadata().isChapterPage === false) return;
+    if (window.scrollY > 50 || (window.location.hash && !adapter?.chapterAnchor) || metadata.extractPageMetadata().isChapterPage === false) return;
     const position = await sendMessage("novel-tracker:reading-position", { url: window.location.href });
     if (!position?.url || position.fraction < 0.02 || position.fraction > 0.98) return;
     for (let attempt = 0; attempt < 10; attempt += 1) {

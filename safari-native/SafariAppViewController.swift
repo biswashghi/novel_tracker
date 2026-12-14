@@ -49,7 +49,18 @@ private let autoTrackedSites: [(name: String, domain: String)] = [
     ("Creative Novels", "creativenovels.com"),
     ("Light Novels Translations", "lightnovelstranslations.com"),
     ("Shin Translations", "shintranslations.com"),
-    ("Chikari", "chikari.moe")
+    ("Chikari", "chikari.moe"),
+    ("Honeyfeed", "www.honeyfeed.fm"),
+    ("Re:Library", "re-library.com"),
+    ("Konkon", "konkon.ink"),
+    ("FanFiction.net", "www.fanfiction.net"),
+    ("FanFiction.net", "m.fanfiction.net"),
+    ("Tapas", "tapas.io"),
+    ("SpaceBattles", "forums.spacebattles.com"),
+    ("Sufficient Velocity", "forums.sufficientvelocity.com"),
+    ("The Wandering Inn", "wanderinginn.com"),
+    ("Syosetu", "ncode.syosetu.com"),
+    ("Kakuyomu", "kakuyomu.jp")
 ]
 
 /// Written by the extension (SafariWebExtensionHandler's LastTrackedStore)
@@ -708,7 +719,8 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         } else {
             lastTrackedKicker.text = "NOTHING TRACKED YET"
             lastTrackedTitle.text = "Try it on a chapter"
-            let names = autoTrackedSites.map(\.name)
+            var seen = Set<String>()
+            let names = autoTrackedSites.map(\.name).filter { seen.insert($0).inserted }
             lastTrackedDetail.text = "Novel Tracker follows you chapter to chapter on \(ListFormatter.localizedString(byJoining: names)). On other sites, save each chapter from the popup."
             lastTrackedButton.configuration?.title = "Try It in Safari"
         }

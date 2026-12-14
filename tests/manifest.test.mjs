@@ -8,7 +8,7 @@ const manifest = withSiteEntries(JSON.parse(await readFile(new URL("../src/manif
 
 test("manifest limits automatic host access to supported novel sites", () => {
   const patterns = siteMatchPatterns();
-  assert.deepEqual(manifest.host_permissions, [...patterns, "https://api.novel.bghimire.com/*", "https://auth.novel.bghimire.com/*"]);
+  assert.deepEqual(manifest.host_permissions, [...patterns, ...SITES.filter((site) => site.sourceHost).map((site) => `https://${site.sourceHost}/*`), "https://api.novel.bghimire.com/*", "https://auth.novel.bghimire.com/*"]);
   assert.deepEqual(manifest.content_scripts.flatMap((script) => script.matches), patterns);
   // One named site per pattern: never a wildcard host or plain http.
   for (const pattern of patterns) assert.match(pattern, /^https:\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\/\*$/);
@@ -32,7 +32,7 @@ test("content scripts load the same parsers, in the same order, as the popup inj
   assert.equal(manifest.content_scripts.length, SITES.length);
   for (const site of SITES) {
     const script = manifest.content_scripts.find((entry) => entry.matches.includes(siteMatchPatterns([site])[0]));
-    const files = ["lib/parser-core.js", `sites/${site.id}/parser.js`, "lib/page-metadata.js"];
+    const files = ["lib/parser-core.js", ...(site.parserHelper ? [site.parserHelper] : []), `sites/${site.id}/parser.js`, "lib/page-metadata.js"];
     assert.deepEqual(script.js, [...files, "content-script.js"]);
     assert.equal(script.run_at, "document_idle");
     for (const host of site.hosts) {

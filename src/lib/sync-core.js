@@ -1,4 +1,4 @@
-import { sameSiteWork } from "../sites/identity.js";
+import { sameSiteWork, stripPageAnchor } from "../sites/identity.js";
 import { parseChapterOrdinal } from "./chapter-ordinal.js";
 
 export const SYNC_STATE_VERSION = 1;
@@ -483,7 +483,7 @@ function normalizeIdentityUrl(value) {
   if (!value) return "";
   try {
     const url = new URL(value);
-    url.hash = "";
+    stripPageAnchor(url);
     return url.toString();
   } catch {
     return String(value).trim();

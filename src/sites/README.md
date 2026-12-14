@@ -17,6 +17,11 @@ parser, the metadata extractor and the progress script. The popup, save shortcut
 and context menu select that same parser by tab URL. Unsupported web pages use
 only the generic extractor and core on explicit manual saves.
 
+For a parser shared across related sites, set `parserHelper` to load its
+classic script before the matching parser. A separate public API hostname
+belongs in `sourceHost`. It gets fetch permission only and never matches
+a reader page. Snapshot links must point to the reader host.
+
 The background, library and API use the complete registry of ES modules
 because they handle multiple works across sites. They do not execute reader
 DOM scripts. Only the selected source fetches a public list for an eligible

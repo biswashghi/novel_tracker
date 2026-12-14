@@ -30,3 +30,10 @@ export function classifyPage(record) {
   if (site.identity.chapter(url) || site.identity.oneShot?.(url)) return "chapter";
   return url === record.novelHomeUrl ? "novel" : "unknown";
 }
+
+// Forum posts on the same thread page have distinct bookmarks.
+export function stripPageAnchor(url) {
+  if (!url.hash) return;
+  const identity = siteForUrl(url)?.identity;
+  if (!identity?.chapterAnchor || !identity.chapter(url)) url.hash = "";
+}

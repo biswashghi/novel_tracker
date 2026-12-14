@@ -4,7 +4,9 @@ Novel Tracker works without an account. When used locally, reading data remains
 in the browser's extension storage and is not sent to Novel Tracker servers.
 
 New chapter checks use public lists on Royal Road, Archive of Our Own, Wattpad,
-Wuxiaworld, Light Novels Translations and ReadNovelFull. By default the extension
+Wuxiaworld, Light Novels Translations, ReadNovelFull, Re:Library, Konkon, Tapas,
+SpaceBattles, Sufficient Velocity, The Wandering Inn, Syosetu and Kakuyomu.
+Syosetu checks use its public metadata API. By default the extension
 contacts these sites directly without cookies. Successful checks are normally
 six hours apart. Turning off **Check for new chapters** stops future checks
 and deletes the local results.

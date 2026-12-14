@@ -1,0 +1,18 @@
+import { defineSite } from "../defaults.js";
+import { pathId } from "../helpers.js";
+import { chapters } from "./chapters.js";
+
+const identity = {
+  work: pathId(/^\/read\/(?!chapter\/)([^/]+)\/?$/),
+  chapter: pathId(/^\/read\/chapter\/(\d+)\/[^/]+\/?$/)
+};
+
+export default defineSite({
+  id: "konkon",
+  name: "Konkon",
+  hosts: ["konkon.ink"],
+  subdomains: false,
+  identity,
+  newChapters: chapters,
+  policy: { minimumMinutes: 360, spacingSeconds: 90 }
+});

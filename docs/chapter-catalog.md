@@ -9,6 +9,28 @@
 5. Add an explicit device preference, off by default, for signed-in readers. Fetch a batch before direct checks. Fall back on cache misses, stale data, unavailable service, sign-out or unsupported sites. Preserve direct check limits and local-only behavior. Never announce the first observation. Server refresh does not imply push delivery while the app is closed.
 6. Test schema migration, deduplication, expiry, concurrent workers, failure isolation, validation, fresh versus stale results, settings, and compatibility with older servers. Run the existing build, lint, compatibility and test gates. Verify each enabled source from the deployment network before rollout. Ship server first, then clients. Disabling the worker and lookups must restore direct checks without a client downgrade.
 
+## Additional readers (December 14, 2026)
+
+Eight additional sources use the existing direct and shared checks. Each
+check requests one public resource per work. The backend defaults to a
+six-hour minimum interval and 90 seconds between requests per new site.
+
+- Re:Library and The Wandering Inn use the series index and web edition
+  table of contents, respectively.
+- SpaceBattles and Sufficient Velocity use main-story threadmarks. Open a
+  threadmark link with a `#post-…` fragment to track the selected post.
+  Ordinary replies and thread pages without a selected post are ignored.
+- Tapas uses the series RSS feed for novels. A bookmark outside the feed
+  window can leave the unread count unknown.
+- Konkon requires a complete single-page list and skips locked or unpublished
+  chapters. Kakuyomu requires the full public episode count.
+- Syosetu uses one [public API](https://dev.syosetu.com/man/api/) request
+  for the episode count of a serial and maps positions to numbered reader
+  links. Counts above 5,000 are unsupported.
+
+Honeyfeed and FanFiction.net support reading progress only. Public requests
+encountered access challenges. Neither site schedules discovery requests.
+
 ## Follow-up issues and acceptance criteria
 
 - P0. Review the nightly warnings for sources with no successful sample for a week. Distinguish access failures from layout changes before editing parsers.
@@ -96,7 +118,7 @@ update without a numeric count.
 ### Repeatable verification
 
 - `npm run build && npm run test:e2e -- tests/e2e/site-progress.spec.js`
-  exercises all 14 registry entries with locally routed synthetic pages.
+  exercises all registry entries with locally routed synthetic pages.
 - Set `CATALOG_TEST_DATABASE_URL` to a disposable PostgreSQL database for
   `node --test tests/chapter-catalog.test.mjs`. The test creates and drops a
   dedicated schema. PR validation supplies an isolated service.
@@ -105,6 +127,13 @@ update without a numeric count.
   It carries forward the last successful date and missed runs in a 30-day
   artifact. A workflow warning flags seven days without success, or seven
   missed runs when no previous success is known.
+
+### December 14 local verification
+
+All eight new public sources passed one live sample each. Eight new reader
+samples passed in Chromium. Honeyfeed and SpaceBattles returned access
+challenges, so their live reader layouts remain unverified. SpaceBattles
+threadmarks were accessible separately.
 
 ### December 13 local verification
 

@@ -1,0 +1,1 @@
+export default `<script id="__NEXT_DATA__">{"props":{"pageProps":{"__APOLLO_STATE__":{"Work:123":{"publicEpisodeCount":2,"tableOfContentsV2":[{"__ref":"group"}]},"group":{"episodeUnions":[{"__ref":"Episode:101"},{"__ref":"Episode:102"}]},"Episode:101":{"id":"101","title":"Chapter 1","publishedAt":""},"Episode:102":{"id":"102","title":"Chapter 2","publishedAt":""}}}}}</script>`;
