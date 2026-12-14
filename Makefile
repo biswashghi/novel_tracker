@@ -90,7 +90,7 @@ package-test:
 
 safari-test:
 	npm run package:safari
-	project="build/safari-xcode/Novel Tracker/Novel Tracker.xcodeproj"; \
+	set -e; project="build/safari-xcode/Novel Tracker/Novel Tracker.xcodeproj"; \
 	  xcodebuild -project "$$project" -scheme "Novel Tracker (macOS)" -configuration Debug CODE_SIGNING_ALLOWED=NO build; \
 	  xcodebuild -project "$$project" -scheme "Novel Tracker (iOS)" -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 

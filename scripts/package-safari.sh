@@ -2,6 +2,7 @@
 set -euo pipefail
 
 apple_team_id="3LQK7JJTX2"
+macos_minimum="12.0"
 
 root_dir="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -299,7 +300,7 @@ echo "Declared standard-encryption-only export compliance"
 #
 # - attach entitlement files
 # - enable outbound networking on macOS extension
-# - force macOS 11 minimum deployment target
+# - set the minimum deployment target for the macOS app and extension
 # - force automatic signing
 # - force Apple Developer team
 # ---------------------------------------------------------------------------
@@ -313,6 +314,8 @@ node --input-type=module -e '
   const teamID = process.argv[2];
   const marketingVersion = process.argv[3];
   const buildNumber = process.argv[4];
+  const macosMinimum = process.argv[5];
+  const macosTarget = `MACOSX_DEPLOYMENT_TARGET = ${macosMinimum};`;
 
   let project = await readFile(projectPath, "utf8");
 
@@ -409,7 +412,7 @@ node --input-type=module -e '
     /MACOSX_DEPLOYMENT_TARGET = [^;]+;/g,
     () => {
       deploymentTargetReplacements += 1;
-      return "MACOSX_DEPLOYMENT_TARGET = 11.0;";
+      return macosTarget;
     }
   );
 
@@ -475,7 +478,7 @@ node --input-type=module -e '
   }
 
   console.log(
-    `Set ${deploymentTargetReplacements} macOS deployment target entries to macOS 11.0`
+    `Set ${deploymentTargetReplacements} macOS deployment target entries to macOS ${macosMinimum}`
   );
 
   // -----------------------------------------------------------------------
@@ -522,9 +525,9 @@ node --input-type=module -e '
     );
   }
 
-  if (!project.includes("MACOSX_DEPLOYMENT_TARGET = 11.0;")) {
+  if (!project.includes(macosTarget)) {
     throw new Error(
-      "macOS 11 deployment target was not written to the Xcode project"
+      `Missing ${macosTarget} in the Xcode project`
     );
   }
 
@@ -551,12 +554,13 @@ node --input-type=module -e '
   "$xcode_project" \
   "$apple_team_id" \
   "$marketing_version" \
-  "$build_number"
+  "$build_number" \
+  "$macos_minimum"
 
 echo "Configured Xcode project:"
 echo "  Apple team:        $apple_team_id"
 echo "  Signing:           Automatic"
-echo "  macOS minimum:     11.0"
+echo "  macOS minimum:     $macos_minimum"
 echo "  macOS networking:  Enabled"
 echo "  App version:       $marketing_version"
 echo "  Build number:      $build_number"
@@ -623,7 +627,7 @@ echo
 echo "Configuration:"
 echo "  Team:                 $apple_team_id"
 echo "  Signing style:        Automatic"
-echo "  macOS deployment:     11.0"
+echo "  macOS deployment:     $macos_minimum"
 echo "  App Store category:   Productivity"
 
 # ---------------------------------------------------------------------------

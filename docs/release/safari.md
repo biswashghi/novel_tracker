@@ -1,6 +1,9 @@
 # Safari release
 
-Prepare and publish the Safari macOS / iOS / iPadOS release.
+The Safari app and extension require macOS 12.0 (Monterey) or later on Mac.
+The `macos_minimum` setting in `scripts/package-safari.sh` applies to both
+Debug and Release builds. The iOS and iPadOS deployment targets are separate.
+Run `make safari-test` to compile both Apple platforms without signing.
 
 Common preparation (run locally before packaging):
 

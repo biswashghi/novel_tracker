@@ -229,7 +229,7 @@ Before approving a public store release, confirm:
   reader chooses a sign-in provider.
 - Firefox declares synchronization data categories as optional and requests
   consent at the sign-in gesture.
-- Safari is packaged as a Safari Web Extension for macOS/iOS/iPadOS. Sign in
+- Safari supports macOS 12 or later, iOS and iPadOS. Sign in
   with Google or Apple from the containing app before using cloud sync on
   iOS/iPadOS. The app and extension share the session through the system
   Keychain.
