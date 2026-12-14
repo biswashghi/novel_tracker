@@ -32,25 +32,8 @@ private enum AppTheme {
 
 private let extensionBundleIdentifier = "app.noveltracker.extension.Extension"
 
-/// Sites the content script follows chapter to chapter, as readers know
-/// them. tests/safari-app-sites.test.mjs keeps the domains in step with the
-/// manifest's content_scripts.
-private let autoTrackedSites: [(name: String, domain: String)] = [
-    ("Royal Road", "royalroad.com"),
-    ("Webnovel", "webnovel.com"),
-    ("Scribble Hub", "scribblehub.com"),
-    ("Wuxiaworld", "wuxiaworld.com"),
-    ("Archive of Our Own", "archiveofourown.org"),
-    ("Wattpad", "wattpad.com"),
-    ("NovelBin", "novelbin.com"),
-    ("NovelFire", "novelfire.net"),
-    ("ReadNovelFull", "readnovelfull.com"),
-    ("Patreon", "patreon.com"),
-    ("Creative Novels", "creativenovels.com"),
-    ("Light Novels Translations", "lightnovelstranslations.com"),
-    ("Shin Translations", "shintranslations.com"),
-    ("Chikari", "chikari.moe")
-]
+// Filled from the site registry by scripts/safari-controller.mjs during packaging.
+private let autoTrackedSites: [String] = [] /* SITE_NAMES */
 
 /// Written by the extension (SafariWebExtensionHandler's LastTrackedStore)
 /// after each save or followed chapter.
@@ -708,8 +691,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         } else {
             lastTrackedKicker.text = "NOTHING TRACKED YET"
             lastTrackedTitle.text = "Try it on a chapter"
-            let names = autoTrackedSites.map(\.name)
-            lastTrackedDetail.text = "Novel Tracker follows you chapter to chapter on \(ListFormatter.localizedString(byJoining: names)). On other sites, save each chapter from the popup."
+            lastTrackedDetail.text = "Novel Tracker follows you chapter to chapter on \(ListFormatter.localizedString(byJoining: autoTrackedSites)). On other sites, save each chapter from the popup."
             lastTrackedButton.configuration?.title = "Try It in Safari"
         }
         // Re-apply with the new evidence, keeping what Safari last reported.

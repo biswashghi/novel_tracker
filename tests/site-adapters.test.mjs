@@ -12,7 +12,7 @@ import { createRoot, extractPageMetadataFromRoot } from "./sites/parser-harness.
 import { matchesNovelIdentity } from "../src/lib/sync-core.js";
 
 for (const site of SITES) {
-  const { home, path, prefix = "", post, index = home } = (await import(`./sites/${site.id}/reader.js`)).default;
+  const { home, path, singleWork, prefix = "", post, index = home } = (await import(`./sites/${site.id}/reader.js`)).default;
   const origin = "https://" + prefix + site.hosts[0];
   const chapter = (n) => origin + path.replaceAll("{n}", n);
   const novel = { id: "test", title: "Test Book", sourceSite: site.hosts[0], lastReadOrdinal: { chapter: 1 },
@@ -27,10 +27,15 @@ for (const site of SITES) {
     assert.ok(site.identity.chapter(chapter(1)));
     assert.notEqual(site.identity.chapter(chapter(1)), site.identity.chapter(chapter(2)));
     assert.equal(site.identity.chapter(origin + index), "");
-    assert.equal(site.identity.chapter(chapter(2) + "?tracking=1#p"), site.identity.chapter(chapter(2)));
+    const tracked = new URL(chapter(2));
+    tracked.searchParams.set("tracking", "1");
+    if (!tracked.hash) tracked.hash = "p";
+    assert.equal(site.identity.chapter(tracked.href), site.identity.chapter(chapter(2)));
     const other = { ...novel, lastReadChapterUrl: chapter(2), novelHomeUrl: post ? chapter(2) : origin + home + "?tab=1" };
     assert.equal(sameSiteWork(novel, other), post ? null : true);
-    if (!post) {
+    if (singleWork) {
+      assert.equal(matchesNovel(novel, { ...other, title: "Different chapter title" }), true);
+    } else if (!post) {
       const different = (value) => value.replace("test-book", "another-title").replace(/\d+/g, "888");
       assert.equal(matchesNovel(novel, { ...novel, novelHomeUrl: different(novel.novelHomeUrl),
         lastReadChapterUrl: different(chapter(1)) }), false);

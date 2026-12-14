@@ -23,7 +23,9 @@ const response = () => new Response(html, { headers: { etag: "tag" } });
 test("catalog inputs accept only supported identifiers and no private fields", async () => {
   assert.ok(validBatch({ works: [work] }));
   for (const site of SITES.filter((item) => item.newChapters)) {
-    assert.ok(validBatch({ works: [{ site: site.id, id: "123" }] }));
+    const [layout] = (await import(`./sites/${site.id}/live.js`)).default;
+    const workId = site.newChapters.workId(layout.novels[0]);
+    assert.ok(validBatch({ works: [{ site: site.id, id: workId }] }), site.name);
     for (const id of ["", "../private", "https://example.org", "x?q=1", null, 123, "a".repeat(161)]) {
       assert.equal(validBatch({ works: [{ site: site.id, id }] }), false);
     }

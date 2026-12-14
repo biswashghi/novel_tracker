@@ -39,9 +39,19 @@ Novel Tracker includes site-specific parsers for:
 - Webnovel
 - NovelFire
 - ReadNovelFull
+- Honeyfeed
+- Re:Library
+- Konkon
+- FanFiction.net
+- Tapas
+- SpaceBattles
+- Sufficient Velocity
+- The Wandering Inn
+- Syosetu
+- Kakuyomu
 
 Other sites fall back to generic page metadata and can still be saved manually.
-[Chapter discovery](docs/chapter-catalog.md) supports six public sources.
+[Chapter discovery](docs/chapter-catalog.md) supports fourteen public sources.
 Direct checks are the default. Signed-in readers can opt into shared
 checks in library settings. Unread counts are computed on the device.
 

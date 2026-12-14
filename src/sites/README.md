@@ -17,6 +17,11 @@ parser, the metadata extractor and the progress script. The popup, save shortcut
 and context menu select that same parser by tab URL. Unsupported web pages use
 only the generic extractor and core on explicit manual saves.
 
+For a parser shared across related sites, set `parserHelper` to load its
+classic script before the matching parser. A separate public API hostname
+belongs in `sourceHost`. It gets fetch permission only and never matches
+a reader page. Snapshot links must point to the reader host.
+
 The background, library and API use the complete registry of ES modules
 because they handle multiple works across sites. They do not execute reader
 DOM scripts. Only the selected source fetches a public list for an eligible
@@ -81,8 +86,13 @@ book. No website-specific lists belong in the manifest or scheduler.
    whole-page measurements. Resume searches by text hash before using index
    or scroll fraction so previously saved positions can still resolve.
 
-3. Register the site in `index.js`, then update the root README and the
-   supported sites in `safari-native/SafariAppViewController.swift`.
+   When the URL is a chapter but the reader has not finished loading, return
+   `{ autoProgressReady: false }` for a bounded retry. Return `null` for
+   navigation pages. Set `delayed: true` in the browser fixture to exercise
+   a header that appears after the first progress check.
+
+3. Register the site in `index.js` and update the root README. Safari packaging
+   generates the app’s site list from the same registry.
 
 4. Add `parser.test.mjs`, `reader.js` and `live.js` under `tests/sites/<id>/`.
    Use the shared parser harness, synthetic reader markup and public layout
@@ -102,7 +112,8 @@ Use `ordering: "publication"` when the feed can publish chapters out of
 sequence. The extension checks reading history for those sources. Limited
 feeds use the common ordinal and publication date fallback.
 
-Specify a policy with `minimumMinutes`, `spacingSeconds`, `timeoutSeconds`
+Use `slowIndexPolicy` for a six-hour minimum refresh and 90 seconds between
+requests, or specify a policy with `minimumMinutes`, `spacingSeconds`, `timeoutSeconds`
 and `conditional`. Shared limits require at least 60 minutes per successful
 refresh and 30 seconds between backend requests to the same site. Timeout is
 at most 25 seconds. Conditional requests default to enabled. Sources still

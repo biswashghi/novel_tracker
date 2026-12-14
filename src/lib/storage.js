@@ -1,4 +1,4 @@
-import { sameSiteWork, classifyPage } from "../sites/identity.js";
+import { sameSiteWork, classifyPage, stripPageAnchor } from "../sites/identity.js";
 import {
   applyMutation,
   applyMutationBatch,
@@ -599,7 +599,7 @@ export function normalizeUrl(url) {
     if (!new Set(["http:", "https:"]).has(parsed.protocol)) {
       return "";
     }
-    parsed.hash = "";
+    stripPageAnchor(parsed);
     return parsed.toString();
   } catch {
     return String(url).trim();

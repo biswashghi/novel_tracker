@@ -20,8 +20,20 @@ import webnovel from "./webnovel/site.js";
 import novelfire from "./novelfire/site.js";
 import readnovelfull from "./readnovelfull/site.js";
 
+import honeyfeed from "./honeyfeed/site.js";
+import relibrary from "./relibrary/site.js";
+import konkon from "./konkon/site.js";
+import fanfiction from "./fanfiction/site.js";
+import tapas from "./tapas/site.js";
+import spacebattles from "./spacebattles/site.js";
+import sufficientvelocity from "./sufficientvelocity/site.js";
+import wanderinginn from "./wanderinginn/site.js";
+import syosetu from "./syosetu/site.js";
+import kakuyomu from "./kakuyomu/site.js";
+
 export const SITES = Object.freeze([
-  royalroad, patreon, wuxiaworld, novelbin, scribblehub, creativenovels, lightnovelstranslations, shintranslations, chikari, archiveofourown, wattpad, webnovel, novelfire, readnovelfull
+  royalroad, patreon, wuxiaworld, novelbin, scribblehub, creativenovels, lightnovelstranslations, shintranslations, chikari, archiveofourown, wattpad, webnovel, novelfire, readnovelfull,
+  honeyfeed, relibrary, konkon, fanfiction, tapas, spacebattles, sufficientvelocity, wanderinginn, syosetu, kakuyomu
 ]);
 
 /** The manifest match pattern for each site: its hosts, and their subdomains unless a site opts out. */
@@ -31,7 +43,8 @@ export function siteMatchPatterns(sites = SITES) {
 
 /** Scripts that make up the page parser, in load order: the shared core, selected parsers, then the extractor. */
 export function siteParserFiles(sites = SITES) {
-  return ["lib/parser-core.js", ...sites.map((site) => `sites/${site.id}/parser.js`), "lib/page-metadata.js"];
+  const helpers = new Set(sites.map((site) => site.parserHelper).filter(Boolean));
+  return ["lib/parser-core.js", ...helpers, ...sites.map((site) => `sites/${site.id}/parser.js`), "lib/page-metadata.js"];
 }
 
 /**
@@ -44,7 +57,7 @@ export function withSiteEntries(manifest, sites = SITES) {
   const [contentScript, ...otherScripts] = manifest.content_scripts;
   return {
     ...manifest,
-    host_permissions: [...patterns, ...(manifest.host_permissions || [])],
+    host_permissions: [...patterns, ...sites.filter((site) => site.sourceHost).map((site) => `https://${site.sourceHost}/*`), ...(manifest.host_permissions || [])],
     content_scripts: [
       ...sites.map((site) => ({
         ...contentScript,

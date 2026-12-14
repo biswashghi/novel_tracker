@@ -1,5 +1,6 @@
 (function () {
   const extensionApi = globalThis.browser || globalThis.chrome;
+  let restoreUrl = window.location.href;
   let lastProcessedUrl = "";
   let excludedUrl = "";
   let debounceId = null;
@@ -140,8 +141,8 @@
 
     // A parser can recognise a site page that is not a chapter (AO3's
     // chapter index, kudos, bookmarks): never move a bookmark to it.
-    excludedUrl = payload?.isChapterPage === false ? currentUrl : "";
-    if (excludedUrl) {
+    excludedUrl = payload?.isChapterPage === false || payload?.autoProgressReady === false ? currentUrl : "";
+    if (payload?.isChapterPage === false) {
       held = null;
       lastProcessedUrl = currentUrl;
       return;
@@ -164,6 +165,8 @@
       return;
     }
 
+    if (restoreUrl === currentUrl) restorePosition();
+    restoreUrl = "";
     lastProcessedUrl = currentUrl;
     readinessUrl = "";
     readinessAttempts = 0;
@@ -262,7 +265,7 @@
       button{border:0;padding:0;background:none;color:#f0b48f;font:inherit;cursor:pointer;text-decoration:underline}
     </style><div role="status">Back where you left off <button type="button">Start of chapter</button></div>`;
     shadow.querySelector("button").addEventListener("click", () => {
-      window.scrollTo({ top: 0 });
+      window.scrollTo({ top: adapter?.chapterAnchor ? readingArea().start : 0 });
       host.remove();
     });
     document.documentElement.append(host);
@@ -272,14 +275,20 @@
     }, 5000);
   }
 
-  // Only at the top of the page: a reader who has already scrolled, or came
-  // through a link to an anchor, keeps their place.
+  // A browser fragment jump can place a forum post far below the page top.
+  function atChapterStart() {
+    if (!window.location.hash) return window.scrollY <= 50;
+    if (!adapter?.chapterAnchor) return false;
+    const anchor = document.getElementById(window.location.hash.slice(1));
+    return window.scrollY <= 50 || (anchor && Math.abs(anchor.getBoundingClientRect().top) <= 50);
+  }
+
   async function restorePosition() {
-    if (window.scrollY > 50 || window.location.hash || metadata.extractPageMetadata().isChapterPage === false) return;
+    if (!atChapterStart()) return;
     const position = await sendMessage("novel-tracker:reading-position", { url: window.location.href });
     if (!position?.url || position.fraction < 0.02 || position.fraction > 0.98) return;
     for (let attempt = 0; attempt < 10; attempt += 1) {
-      if (window.scrollY > 50 || window.location.href !== position.url) return;
+      if (!atChapterStart() || window.location.href !== position.url) return;
       const { root, start, range } = readingArea();
       const list = paragraphs(root);
       // Old bookmarks may count introductory paragraphs outside the reader.
@@ -340,5 +349,4 @@
   });
 
   scheduleProgressUpdate();
-  restorePosition();
 })();

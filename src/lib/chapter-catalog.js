@@ -23,7 +23,7 @@ export function validSnapshot(value, source, id) {
       !Array.isArray(recent) || recent.length !== Math.min(20, keys.length) ||
       !keys.every((key) => typeof key === "string" && key.length && key.length <= 300) ||
       new Set(keys).size !== keys.length) return false;
-  const host = new URL(source.publicUrl(id)).hostname.replace(/^www\./, "");
+  const host = source.host.replace(/^www\./, "");
   return recent.every((chapter, index) => {
     try {
       const { key, url, label, publishedAt } = chapter;
