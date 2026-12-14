@@ -6,6 +6,7 @@ import {
   pickKnownFields,
   tickClock
 } from "./sync-core.js";
+import { canLink } from "./linked-novels.js";
 import { findExistingNovelForSave, getHostname, normalizeUrl } from "./novel-matching.js";
 import {
   getNovels,
@@ -15,6 +16,7 @@ import {
   normalizeRating,
   normalizeTags,
   notifyPendingSync,
+  readingPositionFrom,
   recordLocalMutation,
   saveSyncState,
   toEvent
@@ -90,6 +92,8 @@ export async function importNovelsJson(text) {
     mutationId: globalThis.crypto.randomUUID(), deviceId: state.deviceId, novelId, generation, clock, type, payload
   });
 
+  const importedIds = new Map();
+  const links = new Map();
   for (const item of items) {
     if (!hasIdentity(item)) continue;
     const stated = statedFields(item);
@@ -103,6 +107,14 @@ export async function importNovelsJson(text) {
     const novelId = existing?.id ||
       (SAFE_ID.test(backupId) && !Object.hasOwn(state.novels, backupId) ? backupId : globalThis.crypto.randomUUID());
     const generation = state.novels[novelId]?.generation || 1;
+
+    // A backup ID may resolve to an existing local novel with another ID.
+    // An ambiguous ID cannot safely serve as a link target.
+    if (backupId) {
+      const prior = importedIds.get(backupId);
+      importedIds.set(backupId, prior === undefined || prior === novelId ? novelId : null);
+    }
+    if (typeof item.aliasOf === "string" && item.aliasOf) links.set(novelId, item.aliasOf);
 
     if (existing) {
       const changed = Object.fromEntries(Object.entries(stated).filter(([name, value]) =>
@@ -128,7 +140,7 @@ export async function importNovelsJson(text) {
     const readUrls = new Set(Object.values(raw.chapterHistory).map((event) => event.url));
     for (const [index, read] of backupReads(item).entries()) {
       const event = toEvent(read, novelId, index, state.deviceId);
-      if (!event.url || readUrls.has(event.url) || Object.hasOwn(raw.chapterHistory, event.id)) continue;
+      if (!event.url || (!read.id && readUrls.has(event.url)) || Object.hasOwn(raw.chapterHistory, event.id)) continue;
       readUrls.add(event.url);
       record(novelId, generation, "checkpoint.record", readClock(read.readAt), { event });
     }
@@ -142,8 +154,26 @@ export async function importNovelsJson(text) {
       : extra ? { at: current?.at || EPOCH_CLOCK, count: currentCount + extra } : null;
     if (floor) record(novelId, generation, "novel.patch", localClock(), { [HISTORY_FLOOR_FIELD]: floor });
 
+    // Ignore a stale position if the local bookmark has moved on.
+    const positionUrl = normalizeUrl(item.readingPosition?.url);
+    if (positionUrl && positionUrl === normalizeUrl(raw.chapterHistory[raw.headCheckpointId]?.url)) {
+      const position = readingPositionFrom(item.readingPosition, positionUrl);
+      if (JSON.stringify(position) !== JSON.stringify(raw.fields.readingPosition?.value)) {
+        record(novelId, generation, "novel.patch", localClock(), { readingPosition: position });
+      }
+    }
     const materialized = materializeNovel(raw);
     if (materialized) library.set(novelId, materialized);
+  }
+
+  // Resolve forward references only after matching the entire backup. Check
+  // each edge against previously accepted links so a cycle cannot slip in.
+  for (const [id, target] of links) {
+    const aliasOf = importedIds.get(target);
+    const novel = library.get(id);
+    if (!aliasOf || !novel || novel.aliasOf === aliasOf || !canLink(id, aliasOf, [...library.values()])) continue;
+    record(id, state.novels[id].generation, "novel.patch", localClock(), { aliasOf });
+    novel.aliasOf = aliasOf;
   }
 
   await saveSyncState(state);

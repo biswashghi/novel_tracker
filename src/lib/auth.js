@@ -322,6 +322,10 @@ export async function cancelPendingAccount() {
 const TOKEN_EXPIRY_SKEW_MS = 30_000;
 let refreshInFlight = null;
 
+function sameSession(left, right) {
+  return Boolean(left) && left.subject === right.subject && left.accessToken === right.accessToken && left.refreshToken === right.refreshToken;
+}
+
 /** `forceRefresh` is for a token the API refused before its stated expiry. */
 export async function getAccessToken({ forceRefresh = false } = {}) {
   const platform = getAuthPlatform();
@@ -334,13 +338,16 @@ export async function getAccessToken({ forceRefresh = false } = {}) {
     if (platform.kind === "safari-native") await platform.clearSharedSession();
     return "";
   }
-  // Single-flight: concurrent callers share one refresh exchange so parallel
-  // 401 retries can't thrash (or invalidate each other under rotation).
-  refreshInFlight ||= refreshTokens(auth.active.refreshToken, platform);
+  // Only callers using this exact session can share the exchange. A late
+  // completion from an old session must not clear a newer refresh.
+  if (sameSession(refreshInFlight?.session, auth.active)) return refreshInFlight.promise;
+  const session = { ...auth.active };
+  const flight = { session, promise: refreshTokens(session, platform) };
+  refreshInFlight = flight;
   try {
-    return await refreshInFlight;
+    return await flight.promise;
   } finally {
-    refreshInFlight = null;
+    if (refreshInFlight === flight) refreshInFlight = null;
   }
 }
 
@@ -354,19 +361,22 @@ async function sharedSessionWasEnded(tokens, platform) {
   }
 }
 
-async function refreshTokens(refreshToken, platform) {
-  const auth = await readAuth();
+async function refreshTokens(session, platform) {
+  const { refreshToken } = session;
   try {
     const refreshed = await exchangeToken({
       grant_type: "refresh_token",
       client_id: AUTH_CONFIG.clientId,
       refresh_token: refreshToken
     });
-    const next = tokenRecord(refreshed, auth.active || { refreshToken });
+    const next = tokenRecord(refreshed, session);
+    const ended = await sharedSessionWasEnded(next, platform);
+    const auth = await readAuth();
+    if (!sameSession(auth.active, session) || next.subject !== session.subject) return "";
     // If the app signed out while this refresh was in flight, writing the
     // new tokens back would put its session back in the keychain and sign
     // the app in again behind the reader's back.
-    if (await sharedSessionWasEnded(next, platform)) {
+    if (ended) {
       auth.active = null;
       auth.pending = null;
       await writeAuth(auth);
@@ -382,7 +392,7 @@ async function refreshTokens(refreshToken, platform) {
     return auth.active.accessToken;
   } catch (error) {
     const current = await readAuth();
-    if (current.active?.refreshToken === refreshToken) {
+    if (sameSession(current.active, session)) {
       current.active = null;
       await writeAuth(current);
       if (platform.kind === "safari-native") await platform.clearSharedSession();

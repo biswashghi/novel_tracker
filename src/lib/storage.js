@@ -370,7 +370,7 @@ export function normalizeChapterHistory(history) {
       continue;
     }
 
-    seen.set(url, {
+    seen.set(entry.id ? "id:" + entry.id : url, {
       // Keep an event's id so re-importing a backup does not duplicate it.
       ...(entry?.id ? { id: String(entry.id) } : {}),
       url,
@@ -540,7 +540,7 @@ export function findNovelByChapterUrl(url, novels) {
 // Where in the current chapter the reader stopped: the top visible paragraph's
 // index and text hash (which survive ads shifting the layout), and the scroll
 // fraction as a last resort. Only the novel's current chapter has one.
-function readingPositionFrom(input, url) {
+export function readingPositionFrom(input, url) {
   const fraction = Number(input?.fraction);
   const paragraph = Number(input?.paragraph);
   return {

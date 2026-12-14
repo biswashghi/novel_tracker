@@ -1502,3 +1502,40 @@ test("importing a backup keeps unsynced deletes and only applies the values it s
   assert.deepEqual((await getDeletedNovels()).map((item) => item.id), [gone.id]);
   assert.equal((await getNovels()).length, 1);
 });
+
+test("backup round-trip remaps forward links and preserves positions and distinct rereads", async () => {
+  globalThis.localStorage.clear();
+  const root = { title: "Root", sourceSite: "example.com", lastReadChapterUrl: "https://example.com/root/1" };
+  const other = { title: "Other", sourceSite: "example.org", lastReadChapterUrl: "https://example.org/other/2" };
+  const child = await upsertNovel(other);
+  const parent = await upsertNovel(root);
+  await linkNovel(child.id, parent.id);
+  const position = { url: other.lastReadChapterUrl, fraction: 0.456, paragraph: 17, hash: "abc" };
+  await saveReadingPosition(position);
+  const backup = JSON.parse(await exportNovelsJson());
+  const linked = backup.novels.find(novel => novel.id === child.id);
+  linked.chapterHistory.push({ ...linked.chapterHistory[0], id: "another-read", readAt: "2026-01-01T11:00:00Z" });
+  globalThis.localStorage.clear();
+  const local = await upsertNovel(root);
+  assert.notEqual(local.id, parent.id);
+  for (let repeat = 0; repeat < 2; repeat++) {
+    await importNovelsJson(JSON.stringify(backup));
+    const restored = (await getNovels()).find(novel => novel.id === child.id);
+    assert.equal(restored.aliasOf, local.id);
+    assert.deepEqual(await getReadingPosition(position), position);
+    assert.equal(restored.chapterHistory.length, 2);
+  }
+});
+
+test("backup links cannot create cycles or bind missing IDs and stale positions are ignored", async () => {
+  globalThis.localStorage.clear();
+  const row = (id, aliasOf) => ({
+    id, aliasOf, title: id, sourceSite: id + ".example", lastReadChapterUrl: `https://${id}.example/story/2`,
+    readingPosition: { url: `https://${id}.example/story/1`, fraction: 0.7 }
+  });
+  await importNovelsJson(JSON.stringify([row("one", "two"), row("two", "one"), row("three", "missing")]));
+  const novels = await getNovels();
+  assert.equal(novels.filter(novel => novel.aliasOf).length, 1);
+  assert.equal(novels.find(novel => novel.id === "three").aliasOf, undefined);
+  assert.ok(novels.every(novel => !novel.readingPosition));
+});

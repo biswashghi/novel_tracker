@@ -176,20 +176,24 @@ app.get(API_CONTRACTS.v1.endpoints.pullSync.path, async (request) => {
   const snapshot = parseSnapshotCursor(request.query?.cursor);
   if (!snapshot) {
     const cursor = Math.max(0, Number.parseInt(request.query?.cursor || "0", 10) || 0);
-    const changes = await database.query(
-      "SELECT sequence, mutation FROM sync_mutations WHERE subject = $1 AND sequence > $2 ORDER BY sequence ASC LIMIT $3",
+    // Read the page, high-water mark and truncation floor in one database
+    // snapshot. Otherwise a push between two SELECTs can advance an empty
+    // page's cursor past a mutation the reader never received.
+    const { rows } = await database.query(
+      `SELECT s.sequence AS latest, s.log_floor_sequence, page.sequence, page.mutation
+       FROM sync_states s
+       LEFT JOIN LATERAL (
+         SELECT sequence, mutation FROM sync_mutations
+         WHERE subject = s.subject AND sequence > $2 ORDER BY sequence LIMIT $3
+       ) page ON true
+       WHERE s.subject = $1 ORDER BY page.sequence`,
       [request.userSubject, cursor, SYNC_PAGE_SIZE]
     );
-    // Read after the rows, so a truncation that removed any of them shows here.
-    const latest = await database.query(
-      "SELECT sequence, log_floor_sequence FROM sync_states WHERE subject = $1",
-      [request.userSubject]
-    );
-    const latestSequence = Number(latest.rows[0]?.sequence || 0);
-    if (cursor >= Number(latest.rows[0]?.log_floor_sequence || 0)) {
-      const pageCursor = changes.rows.length ? Number(changes.rows.at(-1).sequence) : latestSequence;
+    const latestSequence = Number(rows[0]?.latest || 0);
+    if (cursor >= Number(rows[0]?.log_floor_sequence || 0)) {
+      const pageCursor = Number(rows.at(-1)?.sequence ?? latestSequence);
       return {
-        mutations: changes.rows.map((row) => row.mutation),
+        mutations: rows[0]?.sequence == null ? [] : rows.map((row) => row.mutation),
         cursor: String(pageCursor),
         hasMore: pageCursor < latestSequence
       };
