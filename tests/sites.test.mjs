@@ -35,7 +35,13 @@ for (const site of SITES) {
     assert.deepEqual(parser.hostnames, site.hosts);
 
     if (site.newChapters) {
-      for (const name of ["workId", "publicUrl", "feedUrl", "chapterKey", "parse"]) assert.equal(typeof site.newChapters[name], "function", name);
+      const source = site.newChapters;
+      const sample = SITE_LAYOUT_FIXTURES.find((layout) => layout.site === site.name).novels[0];
+      const url = new URL(source.publicUrl(source.workId(sample)));
+      assert.equal(url.protocol, "https:");
+      assert.ok(site.hosts.includes(url.hostname.replace(/^www\./, "")));
+      assert.ok(source.identity.chapter(sample.url));
+      assert.equal(typeof source.parse, "function");
       assert.ok(privacy.replace(/\s+/g, " ").includes(site.name), "the privacy policy names sites checked for new chapters");
     }
 

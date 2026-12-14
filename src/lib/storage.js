@@ -1,4 +1,4 @@
-import { sameSiteWork, isSiteChapter } from "../sites/identity.js";
+import { sameSiteWork, classifyPage } from "../sites/identity.js";
 import {
   applyMutation,
   applyMutationBatch,
@@ -456,7 +456,9 @@ function hasChapterSignal(url, label, novelHomeUrl = "") {
 }
 
 export function isLikelyChapterPage(input) {
-  return input?.isChapterPage !== false && (isSiteChapter(input?.lastReadChapterUrl) || hasChapterSignal(input?.lastReadChapterUrl, input?.lastReadChapterLabel, input?.novelHomeUrl));
+  const kind = classifyPage(input);
+  return kind === "chapter" || (kind === "unsupported" &&
+    hasChapterSignal(input?.lastReadChapterUrl, input?.lastReadChapterLabel, input?.novelHomeUrl));
 }
 
 function hasSameNovelHome(savedNovel, incoming) {
@@ -469,10 +471,10 @@ function matchesSavedChapterPattern(savedNovel, incoming) {
   const incomingChapter = getUrlParts(incoming.lastReadChapterUrl);
   const novelHome = getUrlParts(savedNovel.novelHomeUrl);
 
-  if (incoming.isChapterPage === false) return false;
+  if (!isLikelyChapterPage(incoming)) return false;
   const sameWork = sameSiteWork(savedNovel, incoming);
   if (sameWork === false) return false;
-  if (sameWork && isSiteChapter(incoming.lastReadChapterUrl) && isSiteChapter(savedNovel.lastReadChapterUrl)) {
+  if (sameWork && classifyPage(incoming) === "chapter" && classifyPage(savedNovel) === "chapter") {
     return true;
   }
   if (!savedChapter.hostname || savedChapter.hostname !== incomingChapter.hostname) {
@@ -523,21 +525,6 @@ function matchesSavedChapterPattern(savedNovel, incoming) {
   );
 }
 
-function findTrackedNovelForAutoUpdate(novels, incoming) {
-  const directMatch = novels.find((novel) => matchesNovel(novel, incoming));
-  if (directMatch) {
-    return directMatch;
-  }
-
-  return novels.find((novel) => {
-    return (
-      normalizeText(novel.sourceSite) === normalizeText(incoming.sourceSite) &&
-      !belongToDifferentNovels(novel, incoming) &&
-      matchesSavedChapterPattern(novel, incoming)
-    );
-  });
-}
-
 /**
  * The canonical "is this page already tracked?" answer: exact identity match,
  * then a chapter-pattern match gated on the page looking like a chapter.
@@ -547,7 +534,7 @@ function findTrackedNovelForAutoUpdate(novels, incoming) {
  * novel detected" right before the save merged into an existing entry.
  */
 export function findExistingNovelForSave(novels, incoming) {
-  const directMatch = novels.find((novel) => matchesNovel(novel, incoming));
+  const directMatch = novels.find((novel) => matchesNovelIdentity(novel, incoming));
   if (directMatch) {
     return directMatch;
   }
@@ -733,11 +720,7 @@ function mergeChapterHistories(left, right) {
   return normalizeChapterHistory([...(left || []), ...(right || [])]);
 }
 
-export function matchesNovel(existing, incoming) {
-  return sameSiteWork(existing, incoming) ?? matchesNovelIdentity(existing, incoming);
-}
-
-
+export { matchesNovelIdentity as matchesNovel };
 
 export async function upsertNovel(input) {
   let state = await getSyncState();
@@ -770,7 +753,7 @@ export async function upsertNovel(input) {
 export async function autoUpdateNovelProgress(input) {
   let state = await getSyncState();
   const novels = materializeNovels(state);
-  const existing = findTrackedNovelForAutoUpdate(novels, input);
+  const existing = findExistingNovelForSave(novels, input);
   if (!existing) {
     return { updated: false, reason: "not-tracked" };
   }

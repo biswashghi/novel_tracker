@@ -1,4 +1,5 @@
-import { registerCatalog, startCatalog } from "./chapter-catalog.js";
+import { catalogConfig, registerCatalog } from "./chapter-catalog.js";
+import { startCatalog } from "./chapter-worker.js";
 import Fastify from "fastify";
 import { readFile } from "node:fs/promises";
 import { createRemoteJWKSet, jwtVerify } from "jose";
@@ -211,8 +212,8 @@ async function canonicalNovelId(client, subject, state, mutation) {
   return canonicalId;
 }
 
-const catalogSites = (process.env.CHAPTER_CATALOG_SITES || "").split(",").map((site) => site.trim()).filter(Boolean);
-registerCatalog(app, database, catalogSites);
+const catalog = catalogConfig(process.env);
+registerCatalog(app, database, catalog.sites, catalog.capacity);
 
 app.post(API_CONTRACTS.v1.endpoints.pushMutations.path, async (request, reply) => {
   const mutations = Array.isArray(request.body?.mutations) ? request.body.mutations : null;
@@ -514,7 +515,7 @@ const cleanupTimer = setInterval(purgeExpiredServerTombstones, 24 * 60 * 60 * 10
 cleanupTimer.unref();
 purgeExpiredServerTombstones().catch((error) => app.log.error(error));
 
-const stopCatalog = startCatalog(database, catalogSites, app.log);
+const stopCatalog = startCatalog(database, catalog.sites, app.log);
 app.addHook("onClose", async () => {
   await stopCatalog();
   await database.end();

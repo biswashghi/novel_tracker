@@ -1452,3 +1452,33 @@ test("a save during an idle pull is pushed and confirmed before sync finishes", 
   assert.equal((await getSyncState()).syncAccounts.busy.cursor, "3");
   assert.equal((await getNovels())[0].title, "In flight");
 });
+
+test("non-chapter routes never advance a saved work, even with chapter-like slugs", async () => {
+  const { createRoot, extractPageMetadataFromRoot } = await import("./sites/parser-harness.js");
+  for (const [base, suffix] of [
+    ["https://www.royalroad.com/fiction/123/test-book", "chapter/101/chapter-1"],
+    ["https://www.wuxiaworld.com/novel/book-2", "chapter-1"],
+    ["https://novelbin.com/b/test-book", "chapter-1"]
+  ]) {
+    globalThis.localStorage.clear();
+    const page = (path) => extractPageMetadataFromRoot(createRoot({ title: "Test Book - Chapter 1" }), base + "/" + path);
+    await upsertNovel(page(suffix));
+    for (const path of ["reviews", "comments", "catalog", "author-notes", "reviews/123"]) {
+      assert.equal((await autoUpdateNovelProgress(page(path))).updated, false, base + "/" + path);
+    }
+    assert.equal((await getNovels())[0].lastReadChapterUrl, base + "/" + suffix);
+  }
+});
+
+test("canonical sync and local saves agree when a stable fiction ID changes slug", async () => {
+  globalThis.localStorage.clear();
+  const { findCanonicalNovelId } = await import("../src/lib/sync-core.js");
+  const record = (slug, n) => ({
+    title: slug, sourceSite: "royalroad.com", novelHomeUrl: "https://royalroad.com/fiction/123/" + slug,
+    lastReadChapterUrl: "https://royalroad.com/fiction/123/" + slug + "/chapter/" + n + "/title"
+  });
+  const first = await upsertNovel(record("old", 11));
+  const payload = record("new", 12);
+  assert.equal(findCanonicalNovelId(await getSyncState(), { novelId: "other", payload }), first.id);
+  assert.equal((await upsertNovel(payload)).id, first.id);
+});

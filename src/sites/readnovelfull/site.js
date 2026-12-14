@@ -1,10 +1,10 @@
 import { defineSite } from "../defaults.js";
-import { pathId } from "../helpers.js";
+import { chapterPath, pathId } from "../helpers.js";
 import { chapters } from "./chapters.js";
 
 const identity = {
   work: pathId(/^\/([^/]+?)(?:\.html$|\/[^/]+\.html$)/),
-  chapter: pathId(/^(\/[^/]+\/[^/]+\.html)\/?$/)
+  chapter: chapterPath(/^(\/[^/]+\/[^/]+\.html)\/?$/)
 };
 
 export default defineSite({

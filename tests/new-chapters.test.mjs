@@ -6,10 +6,10 @@ import {
   checkNewChapters,
   newChapters
 } from "../src/lib/new-chapters.js";
-import { parseChapterIndex as parseAo3Index } from "../src/sites/archiveofourown/site.js";
-import { parseFeed as parseRoyalRoadFeed } from "../src/sites/royalroad/site.js";
-import { parseParts as parseWattpadParts } from "../src/sites/wattpad/site.js";
-import { parseNovelPage as parseWuxiaworldNovel } from "../src/sites/wuxiaworld/site.js";
+import { parseChapterIndex as parseAo3Index } from "../src/sites/archiveofourown/chapters.js";
+import { parseFeed as parseRoyalRoadFeed } from "../src/sites/royalroad/chapters.js";
+import { parseParts as parseWattpadParts } from "../src/sites/wattpad/chapters.js";
+import { parseNovelPage as parseWuxiaworldNovel } from "../src/sites/wuxiaworld/chapters.js";
 
 // Trimmed from live responses (2026-12).
 const ROYAL_ROAD_FEED = `<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>Mother of Learning</title>
@@ -80,7 +80,7 @@ test("new chapters are counted from the bookmark's place, then its number, then 
 });
 
 function response(status, body = "", headers = {}) {
-  return { status, ok: status >= 200 && status < 300, text: async () => body, headers: { get: (name) => headers[name] ?? null } };
+  return new Response(status === 304 ? null : body, { status, headers });
 }
 
 const royalRoadNovels = Array.from({ length: 6 }, (_, index) => ({
@@ -147,4 +147,16 @@ test("only a newly published chapter past the bookmark is announced", () => {
   assert.deepEqual(chaptersToAnnounce([ao3Novel], after, after), []);
   const caughtUp = { ...ao3Novel, lastReadChapterUrl: chapters.at(-1).url };
   assert.deepEqual(chaptersToAnnounce([caughtUp], before, after), []);
+});
+
+test("an unread release inserted before the last feed item is announced once", () => {
+  const url = (n) => "https://www.royalroad.com/fiction/chapter/" + n;
+  const novel = { ...royalRoadNovels[0], lastReadChapterUrl: url(34), chapterHistory: [{ url: url(33) }] };
+  const cache = (...numbers) => {
+    const recent = numbers.map((n) => ({ key: String(n), url: url(n), label: "Chapter " + n }));
+    return { novels: { [novel.id]: { keys: numbers.map(String), recent, latest: recent.at(-1) } } };
+  };
+  const next = cache(33, 35, 34);
+  assert.equal(chaptersToAnnounce([novel], cache(33, 34), next)[0]?.latest.url, url(35));
+  assert.deepEqual(chaptersToAnnounce([novel], next, cache(33, 34, 35)), []);
 });

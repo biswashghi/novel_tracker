@@ -1,6 +1,7 @@
 import { SITES } from "../sites/index.js";
 
 export const CATALOG_BATCH = 12;
+export const MAX_SCHEDULE_MS = 7 * 24 * 3600000;
 export const MAX_AGE_MS = 6 * 3600000;
 
 export function catalogSource(site, id) {
@@ -29,12 +30,12 @@ export function validSnapshot(value, source, id) {
       const link = new URL(url);
       // Some sites use standalone part links. Where a work ID is present,
       // never accept a recommendation for a different work on the same site.
-      const work = source.workKey(url);
+      const work = source.identity.work(url);
       if (work && work !== id) return false;
       return typeof url === "string" && url.length <= 2048 && link.protocol === "https:" &&
         !link.username && !link.password && !link.port && link.hostname.replace(/^www\./, "") === host &&
         typeof label === "string" && label.length <= 512 && typeof publishedAt === "string" && publishedAt.length <= 64 &&
-        key === keys.at(index - recent.length) && source.chapterKey(url) === key;
+        key === keys.at(index - recent.length) && source.identity.chapter(url) === key;
     } catch {
       return false;
     }

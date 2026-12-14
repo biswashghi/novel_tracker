@@ -46,24 +46,38 @@ export function unreadSinceFirstRead({ keys, readKeys }) {
 
 // Only a public identifier crosses the catalog boundary. Both fetchers build
 // the same URL from a site-owned template, never from a submitted URL.
-export function publicFeed(extract, build, pattern = /^[1-9]\d{0,19}$/) {
-  const valid = (id) => typeof id === "string" && pattern.test(id);
+export function publicFeed(identity, { buildUrl, parse, homeOnly, ordering = "reading", idPattern = /^[1-9]\d{0,19}$/ }) {
+  if (!["reading", "publication"].includes(ordering)) throw new Error("Invalid chapter ordering");
+  const valid = (id) => typeof id === "string" && idPattern.test(id);
   const workId = (novel) => {
-    const id = extract(novel);
+    const id = identity.work(novel.novelHomeUrl) || (homeOnly ? "" : identity.work(novel.lastReadChapterUrl));
     return valid(id) ? id : "";
   };
-  const publicUrl = (id) => valid(id) ? build(id) : "";
-  return { workId, publicUrl, feedUrl: (novel) => publicUrl(workId(novel)) };
+  const publicUrl = (id) => valid(id) ? buildUrl(id) : "";
+  return { workId, publicUrl, parse, ordering };
 }
 
 export const PUBLIC_SLUG = /^[a-z0-9][a-z0-9_-]{0,159}$/i;
 
 // Never treat a recommended book or the "read first" button as latest.
 export function latestLink(html, feedUrl, marker, pathPrefix) {
-  const start = html.indexOf(marker);
+  const start = html.indexOf("<div " + marker + ">");
   if (start < 0) return [];
-  const link = html.slice(start, start + 1024).match(/<a\s+href="([^"]+)"[^>]*>([^<]+)<\/a>/i);
-  if (!link) return [];
+  // ReadNovelFull nests several divs inside the release box. Stop at its
+  // matching close even if the box is empty and a read-first link follows.
+  const box = html.slice(start, start + 8192);
+  let depth = 0;
+  let end = 0;
+  for (const tag of box.matchAll(/<\/?div\b[^>]*>/gi)) {
+    depth += tag[0][1] === "/" ? -1 : 1;
+    if (!depth) {
+      end = tag.index;
+      break;
+    }
+  }
+  const links = [...box.slice(0, end).matchAll(/<a\s+href="([^"]+)"[^>]*>([^<]+)<\/a>/gi)];
+  if (links.length !== 1) return [];
+  const [link] = links;
   const url = new URL(link[1], feedUrl);
   if (url.origin !== new URL(feedUrl).origin || !url.pathname.startsWith(pathPrefix)) return [];
   const key = url.pathname.replace(/\/$/, "");
@@ -81,6 +95,6 @@ export function chapterPath(pattern) {
   const extract = pathId(pattern);
   return (url) => {
     const key = extract(url);
-    return /(?:^|\/)(?:reviews|comments|catalog|chapters|index)$/i.test(key) ? "" : key;
+    return /(?:^|\/)(?:reviews?|comments?|catalog|chapters|index|author(?:-notes)?|login|forum|bookmarks|ratings|about|toc|settings|profile|discussion|updates|news|characters|details|subscribe|navigate)(?:\.html)?$/i.test(key) ? "" : key;
   };
 }

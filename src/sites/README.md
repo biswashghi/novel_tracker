@@ -7,7 +7,7 @@ folder in `tests/sites/<id>/`. Register it once in `SITES` in `index.js`.
 |---|---|
 | `site.js` | Site identity, URL keys, optional ordinal rules and backend policy |
 | `parser.js` | Page metadata, auto-progress eligibility, reader boundaries and readiness |
-| `chapters.js` | Optional public source URL, response parser, ordering and comparison |
+| `chapters.js` | Optional public source URL, response parser and ordering |
 
 ## Loading
 
@@ -48,15 +48,15 @@ book. No website-specific lists belong in the manifest or scheduler.
    exact-host match. The extension prefers strong work IDs when both records
    resolve. Ambiguous records retain the existing library heuristics.
    `identity.ordinal(label, url, parse)` can refine the shared ordinal parser.
-   Keep database identifiers out of chapter numbers. Existing v1 sync
-   canonicalization and saved URLs remain unchanged.
+   Keep database identifiers out of chapter numbers. Client and server share the
+   same identity matcher. Existing saved URLs and mapped IDs remain intact.
 
 2. Create `parser.js` as a classic script. Use `registerRuleSet` for selector
    and path rules, or `registerSiteParser` for a custom `parse(context)`.
    Return `isChapterPage: false` on indexes and locked previews. For dynamic
    layouts return `autoProgressReady: false` until the metadata is usable.
-   Set `readinessAttempts` for slower readers. Use `continuous: true` when
-   navigating between chapters can change only the URL.
+   Set `readinessAttempts` for slower readers. The content script checks for
+   URL-only navigation during its existing reading-time tick.
 
    ```js
    (function () {
@@ -98,8 +98,9 @@ Export `chapters` from `chapters.js` and pass it to `defineSite` as
 and `publishedAt`. The adapter derives the reader and feed keys from the same
 identity rules. Use `idPattern` for slugs and `homeOnly` when chapter URLs do
 not identify the work. Default ordering counts entries after the bookmark.
-Override `newKeys` for publication order and `compare` for special cases when
-the feed no longer contains the bookmark.
+Use `ordering: "publication"` when the feed can publish chapters out of
+sequence. The extension checks reading history for those sources. Limited
+feeds use the common ordinal and publication date fallback.
 
 Specify a policy with `minimumMinutes`, `spacingSeconds`, `timeoutSeconds`
 and `conditional`. Shared limits require at least 60 minutes per successful

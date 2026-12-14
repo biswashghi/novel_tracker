@@ -31,7 +31,10 @@ npm run test:e2e:live -- tests/e2e/live/chapter-sources.spec.js --grep 'Royal Ro
 Enable verified site IDs through the API environment variable
 `CHAPTER_CATALOG_SITES` (comma-separated, for example `royalroad,wattpad`).
 Recreate the API container after changing it. Check the hourly
-`Chapter catalog health` log for backlog, oldest verification and last success.
+`Chapter catalog health` log for backlog, oldest overdue interval and last
+success. The single worker holds one database connection during a bounded
+request. At a five-second tick a replica can start at most 720 checks per hour
+before latency or site cooldowns. Watch backlog before increasing capacity.
 The first lookup queues work and the device uses direct checks until a fresh
 result exists. Confirm a second client sees a hit for the same public work.
 Verify that disabling shared checks stops future lookups on that device.
@@ -43,7 +46,10 @@ and migration for previously installed clients.
 
 ### Operating limits
 
-- At most 5,000 distinct works in PostgreSQL, with no subscription records.
+- The default capacity is 5,000 distinct works, with no subscription records.
+  Set `CHAPTER_CATALOG_CAPACITY` to a positive integer to change it. Invalid
+  limits and site IDs without a public source fail startup. A lower limit
+  stops new admissions until the catalog falls below capacity.
   Eight days without a lookup ends demand. Cleanup runs hourly.
 - One worker tick every five seconds per API replica. A database advisory
   lock permits one active outbound fetch across the deployment. A site waits
@@ -57,8 +63,11 @@ and migration for previously installed clients.
   daily and weekly respectively. Undated indexes stay on six hours.
 - A failed request or unreadable layout retains the previous result. Retry
   after 15 minutes, doubling up to a day. A missing work waits a day without
-  penalizing unrelated books. The client accepts results less than six hours
-  old. Older snapshots trigger direct checks even for slow-release works.
+  penalizing unrelated books. A malformed page delays just that work.
+  Network failures and throttling delay the site. Adaptive lookups accept
+  successful snapshots until their scheduled refresh, up to seven days.
+  Failed refreshes and older clients retain the six-hour freshness limit.
+  Clients revisit the catalog at least every six hours while active.
 - The extension still needs to run to update badges and deliver notifications.
   Signing out or opting out stops new requests. It does not delete a shared
   public entry used by other readers. Database backups follow the existing
@@ -99,11 +108,12 @@ update without a numeric count.
 
 ### December 13 local verification
 
-The combined live run verified 29 of 36 chapter pages. NovelBin (two),
+The final live run verified 27 of 36 reader pages. Two Patreon samples were
+locked previews. The tests confirmed that these previews do not advance
+bookmarks and skipped them for reader verification. NovelBin (two),
 ScribbleHub (one), Creative Novels (one) and NovelFire (three) were
-unverified. The source probe passed all six separately. The combined run
-also exposed a borderline timeout on AO3, so the worker now allows 25
-seconds and cancels on shutdown. A subsequent source-only run passed all six.
+unverified. Five chapter sources passed. AO3 passed an earlier run but
+was unavailable in the last combined check and on a separate retry.
 
 The synthetic browser suite reproduced index overwrites on Royal Road,
 Wuxiaworld, NovelBin, Light Novels Translations and Chikari. All 14 flows

@@ -1,11 +1,11 @@
 import { defineSite } from "../defaults.js";
 import { pathId } from "../helpers.js";
 import { chapters } from "./chapters.js";
-export { parseChapterIndex } from "./chapters.js";
 
 const identity = {
   work: pathId(/\/works\/(\d+)(?:\/|$)/),
-  chapter: pathId(/\/chapters\/(\d+)/)
+  chapter: pathId(/\/works\/\d+\/chapters\/(\d+)\/?$/),
+  oneShot: pathId(/\/works\/(\d+)\/?$/)
 };
 
 export default defineSite({
@@ -15,5 +15,5 @@ export default defineSite({
   shortName: "AO3",
   newChapters: chapters,
   identity,
-  policy: { minimumMinutes: 180, spacingSeconds: 60, timeoutSeconds: 25 }
+  policy: { minimumMinutes: 180, spacingSeconds: 60 }
 });

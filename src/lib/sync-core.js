@@ -1,3 +1,4 @@
+import { sameSiteWork } from "../sites/identity.js";
 import { parseChapterOrdinal } from "./chapter-ordinal.js";
 
 export const SYNC_STATE_VERSION = 1;
@@ -578,6 +579,8 @@ export function belongToDifferentNovels(saved, incoming) {
  * server's canonical-id mapping, so sync cannot merge them either.
  */
 export function matchesNovelIdentity(existing, incoming) {
+  const sameWork = sameSiteWork(existing, incoming);
+  if (sameWork !== null) return sameWork;
   if (belongToDifferentNovels(existing, incoming)) return false;
   const existingHome = normalizeIdentityUrl(existing?.novelHomeUrl);
   const incomingHome = normalizeIdentityUrl(incoming?.novelHomeUrl);

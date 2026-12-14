@@ -1,7 +1,6 @@
 (function () {
   NovelTrackerParserCore.registerSiteParser({
     id: "webnovel",
-    continuous: true,
     reader(root, url) {
       const id = url.pathname.match(/(?:_|\/)(\d+)\/?$/)?.[1];
       if (!id) return null;

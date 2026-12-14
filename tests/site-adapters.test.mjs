@@ -2,12 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SITES, siteForUrl } from "../src/sites/index.js";
 import { defineSite } from "../src/sites/defaults.js";
-import { sameSiteWork } from "../src/sites/identity.js";
+import { classifyPage, sameSiteWork } from "../src/sites/identity.js";
 import { parseChapterOrdinal } from "../src/lib/chapter-ordinal.js";
 import { checkNewChapters, newChapters } from "../src/lib/new-chapters.js";
-import { discover, refreshDelay, validBatch } from "../server/chapter-catalog.js";
+import { discover, refreshDelay } from "../server/chapter-worker.js";
+import { validBatch } from "../server/chapter-catalog.js";
 import { matchesNovel } from "../src/lib/storage.js";
-import "./sites/parser-harness.js";
+import { createRoot, extractPageMetadataFromRoot } from "./sites/parser-harness.js";
+import { matchesNovelIdentity } from "../src/lib/sync-core.js";
 
 for (const site of SITES) {
   const { home, path, prefix = "", post, index = home } = (await import(`./sites/${site.id}/reader.js`)).default;
@@ -40,6 +42,22 @@ for (const site of SITES) {
     }
   });
 
+  test(`${site.name} protects bookmarks on navigation and access challenges`, () => {
+    const base = origin + home.replace(/\/$|\.html$/, "");
+    for (const route of ["reviews", "comments", "catalog", "author", "login", "reviews/123"]) {
+      const url = base + "/" + route;
+      const metadata = extractPageMetadataFromRoot(createRoot({ title: "Book 2 - Chapter 15" }), url);
+      assert.notEqual(classifyPage(metadata), "chapter", url);
+    }
+    for (const title of ["Sign in", "Just a moment...", "Access denied", "Chapter unavailable"]) {
+      const metadata = extractPageMetadataFromRoot(createRoot({ title }), chapter(2));
+      assert.equal(metadata.isChapterPage, false, title);
+    }
+    const legacy = { ...novel, novelHomeUrl: chapter(1) };
+    assert.equal(matchesNovel(legacy, novel), true);
+    assert.equal(matchesNovelIdentity(legacy, novel), true);
+  });
+
   test(`${site.name} enforces its backend policy and public source contract`, async () => {
     const { backend, newChapters: source } = site;
     const requests = [];
@@ -57,14 +75,13 @@ for (const site of SITES) {
     const id = source.workId(novel);
     assert.ok(id);
     assert.equal(id, site.identity.work(novel.novelHomeUrl));
-    assert.equal(source.policy, backend);
     const fetchImpl = async (url, options) => {
       requests.push({ url, options });
       return new Response(body);
     };
     const { outcome, data } = await discover({ site: site.id, work_id: id, etag: "stored" }, fetchImpl);
     assert.equal(outcome, "ok");
-    const cache = await checkNewChapters({ novels: [novel], fetchImpl });
+    const cache = await checkNewChapters({ novels: [novel], fetchImpl, lookup: async () => { throw new Error("offline"); } });
     assert.equal(requests.length, 2);
     for (const { url, options } of requests) {
       assert.equal(url, source.publicUrl(id));
@@ -76,6 +93,10 @@ for (const site of SITES) {
     assert.deepEqual(cache.novels.test.recent, data.recent);
     assert.equal(newChapters(novel, cache.novels.test).count, 1);
     assert.equal(newChapters({ ...novel, lastReadChapterUrl: chapter(2) }, cache.novels.test), null);
+    let direct = 0;
+    const lookup = () => ({ results: [{ site: site.id, id, ageMs: 86400000, lifetimeMs: 86400000, ...data }] });
+    await checkNewChapters({ novels: [novel], lookup, fetchImpl: () => { direct++; return new Response(body); } });
+    assert.equal(direct, 1, "expired snapshots fall back to the public source");
     const now = Date.now();
     const recent = [2, 1].map((n) => ({ publishedAt: new Date(now - n * 3600000).toISOString() }));
     assert.equal(refreshDelay({ recent }, now, backend), backend.minimumMinutes * 60000);

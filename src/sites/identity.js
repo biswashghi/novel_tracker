@@ -20,6 +20,13 @@ export function sameSiteWork(left, right) {
   return a.id === b.id;
 }
 
-export function isSiteChapter(url) {
-  return Boolean(siteForUrl(url)?.identity.chapter(url));
+// Generic heuristics are for unsupported hosts only. A rejected route on a
+// supported site must never become a chapter because of its title or slug.
+export function classifyPage(record) {
+  if (record?.isChapterPage === false || record?.autoProgressReady === false) return "navigation";
+  const url = record?.lastReadChapterUrl;
+  const site = siteForUrl(url);
+  if (!site) return "unsupported";
+  if (site.identity.chapter(url) || site.identity.oneShot?.(url)) return "chapter";
+  return url === record.novelHomeUrl ? "novel" : "unknown";
 }

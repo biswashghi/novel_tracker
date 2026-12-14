@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { discover } from "../../../server/chapter-catalog.js";
+import { discover } from "../../../server/chapter-worker.js";
 import { SITES } from "../../../src/sites/index.js";
 import { SITE_LAYOUT_FIXTURES } from "./site-layouts.fixtures.js";
 

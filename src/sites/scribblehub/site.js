@@ -3,7 +3,7 @@ import { pathId } from "../helpers.js";
 
 const identity = {
   work: pathId(/^\/(?:read|series)\/(\d+)(?:-|\/|$)/),
-  chapter: pathId(/\/chapter\/(\d+)/),
+  chapter: pathId(/\/chapter\/(\d+)\/?$/),
   ordinal(label, url, parse) {
     // A synthesized "Chapter <database id>" is not a published number.
     return label === "Chapter " + identity.chapter(url) ? null : parse(label, url);

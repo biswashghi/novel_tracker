@@ -72,13 +72,15 @@
     const fallback = createFallbackMetadata(context);
     const { parser, host } = parserFor(context.url);
     const specific = parser?.parse(context) || null;
+    const unavailable = /^(?:just a moment|access denied|sign in|log in|login|verify you are human|chapter unavailable|page not found)\b/i.test(context.root.title || "") ||
+      context.root.querySelector("#challenge-form, #cf-challenge-running, [data-cf-challenge]");
 
     return {
       ...fallback,
       ...specific,
       // Unmatched pages on a known site still support manual saves. A
       // chapter-like word in a series slug must not trigger auto-progress.
-      ...(parser && !specific ? { isChapterPage: false } : {}),
+      ...(parser && (!specific || unavailable) ? { isChapterPage: false } : {}),
       sourceSite: host || context.hostname,
       lastReadChapterUrl: context.pageUrl
     };

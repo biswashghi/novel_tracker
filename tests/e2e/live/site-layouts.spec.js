@@ -1,3 +1,4 @@
+import { classifyPage } from "../../../src/sites/identity.js";
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -97,7 +98,14 @@ for (const site of SITE_LAYOUT_FIXTURES) {
           return root !== document && root.getBoundingClientRect().height > 0 ? 'chapter' : 'document';
         });
         test.info().annotations.push({ type: 'reader', description: metadata.isChapterPage === false ? 'excluded' : scope });
-        if (metadata.isChapterPage !== false && scope === 'document') console.log('Reader uses page fallback', site.site);
+        if (await site.locked?.(page)) {
+          expect(metadata.isChapterPage, 'locked previews must preserve bookmarks').toBe(false);
+          expect(metadata.novelHomeUrl).toBe(novel.novelHomeUrl);
+          expect(metadata.title).toEqual(expectedValue(novel.title));
+          test.skip(true, 'locked preview');
+        }
+        expect(classifyPage(metadata), 'automatic progress eligibility').toBe('chapter');
+        if (scope === 'document') console.log('Reader uses page fallback', site.site);
 
         if (novel.unverified) {
           expect(metadata.novelHomeUrl).toBe(novel.novelHomeUrl);

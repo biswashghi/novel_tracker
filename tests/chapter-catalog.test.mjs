@@ -3,7 +3,8 @@ import test from "node:test";
 import Fastify from "fastify";
 import pg from "pg";
 import { runMigrations } from "../server/migrations.js";
-import { discover, lookupWorks, refreshDelay, refreshOne, registerCatalog, validBatch } from "../server/chapter-catalog.js";
+import { discover, refreshDelay, refreshOne } from "../server/chapter-worker.js";
+import { catalogConfig, lookupWorks, registerCatalog, validBatch } from "../server/chapter-catalog.js";
 import { API_ROUTES } from "../src/lib/api-version.js";
 import { checkNewChapters, newChapters } from "../src/lib/new-chapters.js";
 import { MAX_AGE_MS } from "../src/lib/chapter-catalog.js";
@@ -68,7 +69,8 @@ test("misses, old servers, outdated results and unsafe links fall back to the pu
     assert.equal(calls, 1);
     assert.equal(cache.novels.private.latest.label, "Chapter 3");
     const next = await checkNewChapters({ novels: [novel], cache, now: Date.now() + MAX_AGE_MS, fetchImpl: () => new Response("challenge") });
-    assert.deepEqual(next.novels.private, cache.novels.private);
+    assert.deepEqual(next.novels.private.latest, cache.novels.private.latest);
+    assert.ok(next.novels.private.retryAt > Date.now() + MAX_AGE_MS);
   }
 });
 
@@ -135,6 +137,16 @@ test("PostgreSQL deduplicates demand, coordinates workers, backs off and expires
     const cache = await checkNewChapters({ novels: [novel], lookup, fetchImpl: () => calls++ });
     assert.equal(cache.novels.private.latest.label, "Chapter 3");
     assert.equal(calls, 1);
+    await pool.query("UPDATE chapter_catalog SET verified_at=now()-interval '2 days', due_at=now()+interval '5 days'");
+    assert.deepEqual(await lookupWorks(pool, [work]), [], "legacy clients keep six-hour freshness");
+    const adaptive = await app.inject({ method: "POST", url: API_ROUTES.chapterCatalog + "?adaptive=1", payload: { works: [work] } });
+    const scheduled = adaptive.json();
+    assert.equal(scheduled.results[0].lifetimeMs, 7 * 86400000);
+    await checkNewChapters({ novels: [novel], lookup: () => scheduled, fetchImpl: () => calls++ });
+    assert.equal(calls, 1);
+    await lookupWorks(pool, [{ ...work, id: "second" }], { capacity: 1 });
+    assert.equal((await pool.query("SELECT * FROM chapter_catalog")).rowCount, 1);
+    await pool.query("UPDATE chapter_catalog SET verified_at=now()");
     await app.close();
     const limits = await pool.query("SELECT extract(epoch FROM retry_at - now()) AS seconds FROM chapter_site_limits");
     assert.ok(Number(limits.rows[0].seconds) > 50 && Number(limits.rows[0].seconds) <= 60);
@@ -144,6 +156,11 @@ test("PostgreSQL deduplicates demand, coordinates workers, backs off and expires
     await pool.query("UPDATE chapter_site_limits SET retry_at=now()");
     await refreshOne(pool, [work.site], () => new Response("challenge"));
     assert.equal((await lookupWorks(pool, [work]))[0].recent[0].label, "Chapter 3");
+    assert.equal((await pool.query("SELECT failures FROM chapter_site_limits")).rows[0].failures, 0);
+    assert.equal((await pool.query("SELECT * FROM chapter_catalog WHERE due_at >= now()+interval '14 minutes'")).rowCount, 1);
+    await pool.query("UPDATE chapter_catalog SET due_at=now()");
+    await pool.query("UPDATE chapter_site_limits SET retry_at=now()");
+    await refreshOne(pool, [work.site], () => new Response("", { status: 429 }));
     assert.equal((await pool.query("SELECT * FROM chapter_site_limits WHERE retry_at >= now()+interval '14 minutes'")).rowCount, 1);
     await pool.query("UPDATE chapter_catalog SET verified_at=now()-interval '7 hours'");
     assert.deepEqual(await lookupWorks(pool, [work]), []);
@@ -166,4 +183,36 @@ test("a same-host chapter for another work cannot enter a shared result", async 
   }] };
   const cache = await checkNewChapters({ novels: [novel], lookup: () => ({ results: [wrong] }), fetchImpl: response });
   assert.equal(cache.novels.private.latest.url, "https://readnovelfull.com/test-book/chapter-3.html");
+});
+
+test("an empty latest container cannot capture the following read-first link", async () => {
+  for (const [site, marker, url] of [
+    ["readnovelfull", "l-chapter", "/test-book/chapter-1.html"],
+    ["lightnovelstranslations", "latest_release_chapter", "/novel/test-book/chapter-1/"]
+  ]) {
+    const body = `<div class="${marker}"></div><section><a href="${url}">Read first</a></section>`;
+    assert.equal((await discover({ site, work_id: "test-book" }, () => new Response(body))).outcome, "layout");
+  }
+});
+
+test("catalog configuration rejects unsupported sources and invalid capacity", () => {
+  assert.deepEqual(catalogConfig({}), { sites: [], capacity: 5000 });
+  assert.throws(() => catalogConfig({ CHAPTER_CATALOG_SITES: "patreon" }), /Unsupported/);
+  assert.throws(() => catalogConfig({ CHAPTER_CATALOG_CAPACITY: "-10" }), /CAPACITY/);
+});
+
+test("an oversized device response delays only that work and preserves its last result", async () => {
+  const other = { ...novel, id: "other", novelHomeUrl: "https://readnovelfull.com/second.html" };
+  const cache = await checkNewChapters({ novels: [novel], fetchImpl: response });
+  const now = Date.now() + MAX_AGE_MS;
+  const next = await checkNewChapters({
+    novels: [novel, other], cache, now, wait: async () => {},
+    fetchImpl: (url) => url.includes("second")
+      ? new Response(html.replaceAll("test-book", "second"))
+      : new Response(html + "x".repeat(2100000))
+  });
+  assert.equal(next.novels.private.retryAt, now + 900000);
+  assert.deepEqual(next.novels.private.latest, cache.novels.private.latest);
+  assert.equal(next.novels.other.latest.url, "https://readnovelfull.com/second/chapter-3.html");
+  assert.deepEqual(next.hosts["readnovelfull.com"], {});
 });

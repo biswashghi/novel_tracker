@@ -3,7 +3,7 @@ import { chapterPath, pathId } from "../helpers.js";
 
 const identity = {
   work: pathId(/^\/(\d+)(?:\/|$)/),
-  chapter: chapterPath(/^\/\d+\/([^/]+)/)
+  chapter: chapterPath(/^\/\d+\/([^/]+)\/?$/)
 };
 
 export default defineSite({

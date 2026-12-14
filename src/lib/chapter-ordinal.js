@@ -65,6 +65,6 @@ function defaultOrdinal(label, url) {
 }
 
 export function parseChapterOrdinal(label, url) {
-  const site = siteForUrl(url);
-  return site ? site.identity.ordinal(label, url, defaultOrdinal) : defaultOrdinal(label, url);
+  const ordinal = siteForUrl(url)?.identity.ordinal;
+  return ordinal ? ordinal(label, url, defaultOrdinal) : defaultOrdinal(label, url);
 }

@@ -19,7 +19,7 @@ export function summarize(tests, previous = {}, now = Date.now()) {
       row.skipped++;
       const detail = test.annotations.find((item) => item.type === "skip")?.description || "";
       // Don't echo arbitrary page titles, URLs or navigation errors into Markdown.
-      const reason = detail.match(/HTTP \d{3}|bot challenge|navigation failed|blocked|network|http\b/i)?.[0] || "unavailable";
+      const reason = detail.match(/HTTP \d{3}|bot challenge|locked preview|navigation failed|blocked|network|http\b/i)?.[0] || "unavailable";
       if (!row.reasons.includes(reason)) row.reasons.push(reason);
     } else row.failed++;
   }

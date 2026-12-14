@@ -85,6 +85,8 @@
   }
 
   window.setInterval(() => {
+    // Page-world history changes can bypass isolated script hooks and DOM observers.
+    if (window.location.href !== lastProcessedUrl && !debounceId) scheduleProgressUpdate();
     if (document.visibilityState !== "visible" || Date.now() - lastActivityAt > ACTIVE_WINDOW_MS) return;
     if (unsentUrl !== window.location.href) {
       flushReadingTime();
@@ -325,17 +327,6 @@
 
   window.addEventListener("popstate", scheduleProgressUpdate);
   window.addEventListener("hashchange", scheduleProgressUpdate);
-
-  // Page-world history replacements can bypass an isolated content script's
-  // history hooks. Continuous readers can swap URLs with no child mutation.
-  if (adapter?.continuous) {
-    let observed = window.location.href;
-    window.setInterval(() => {
-      if (observed === window.location.href) return;
-      observed = window.location.href;
-      scheduleProgressUpdate();
-    }, 500);
-  }
 
   const observer = new MutationObserver(() => {
     if (window.location.href !== lastProcessedUrl && !debounceId) {
