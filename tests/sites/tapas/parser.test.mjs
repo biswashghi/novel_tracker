@@ -26,3 +26,15 @@ test("tapas rejects an RSS channel for a different series", () => {
   assert.equal(chapters.parse(source, url).length, 2);
   assert.deepEqual(chapters.parse(source.replace("266411", "266412"), url), []);
 });
+
+test("Tapas waits while metadata still belongs to the previous episode", () => {
+  const root = createRoot({
+    selectors: {
+      'meta[name="twitter:app:url:iphone"]': "tapastic://series/266411/episodes/101",
+      'meta[property="og:title"]': "Read Test Book :: Chapter 1 | Tapas Community",
+      "#episode-102 article.main__body--book": {}
+    }
+  });
+  assert.equal(extractPageMetadataFromRoot(root, "https://tapas.io/episode/102").autoProgressReady, false);
+  assert.deepEqual(chapters.parse(source.replace("</rss>", ""), chapters.buildUrl("266411")), []);
+});

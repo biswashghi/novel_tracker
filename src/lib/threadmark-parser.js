@@ -1,7 +1,8 @@
 // XenForo puts several chapters and reader replies on the same page.
 globalThis.NovelTrackerThreadmarks = function (id, host) {
+  const postHash = /^#post-(\d+)$/;
   function post(root, url) {
-    const number = url.hash.match(/^#post-(\d+)$/)?.[1];
+    const number = url.hash.match(postHash)?.[1];
     return number && root.querySelector("#js-post-" + number + ".threadmark-category-1");
   }
   NovelTrackerParserCore.registerSiteParser({
@@ -15,11 +16,13 @@ globalThis.NovelTrackerThreadmarks = function (id, host) {
     parse({ core, root, url }) {
       const thread = url.pathname.match(/^\/threads\/((?:[^/]+\.)?\d+)\/(?:(?:1\/)?reader\/)?(?:page-\d+\/?)?$/);
       const item = post(root, url);
-      if (!thread || !item) return null;
+      if (!thread || !postHash.test(url.hash)) return null;
+      if (!item) return root.querySelector("#js-" + url.hash.slice(1)) ? null : { autoProgressReady: false };
       const label = core.firstText(item, [".threadmark-text", ".threadmarkLabel"]);
-      if (!label || !item.querySelector(".message-body .bbWrapper")) return null;
+      const title = core.firstText(root, ["h1.p-title-value"]);
+      if (!title || !label || !item.querySelector(".message-body .bbWrapper")) return { autoProgressReady: false };
       return {
-        title: core.firstText(root, ["h1.p-title-value"]),
+        title,
         novelHomeUrl: url.origin + "/threads/" + thread[1] + "/",
         lastReadChapterLabel: label
       };

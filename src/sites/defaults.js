@@ -1,5 +1,7 @@
 import { publicFeed } from "./helpers.js";
 
+export const slowIndexPolicy = Object.freeze({ minimumMinutes: 360, spacingSeconds: 90 });
+
 // Adapters can slow a source down. The shared scheduler sets the lower
 // bounds on spacing and refresh time, and the upper bound on request time.
 function policyFor(source, policy) {

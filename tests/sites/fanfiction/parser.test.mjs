@@ -1,3 +1,4 @@
+import { parseChapterOrdinal } from "../../../src/lib/chapter-ordinal.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRoot, extractPageMetadataFromRoot } from "../parser-harness.js";
@@ -20,4 +21,17 @@ test("FanFiction.net identifies the selected chapter and excludes its index", ()
   assert.equal(page.novelHomeUrl, home);
   assert.equal(page.lastReadChapterLabel, "Chapter 1");
   assert.equal(extractPageMetadataFromRoot(root, home).isChapterPage, false);
+});
+
+test("FanFiction.net keeps the route number when a chapter has a name", () => {
+  const url = "https://m.fanfiction.net/s/123/2/Test-Book";
+  const root = createRoot({
+    selectors: {
+      "#storytext, #storycontent": {},
+      "#chap_select option:checked": "2. Arrival"
+    }
+  });
+  const page = extractPageMetadataFromRoot(root, url);
+  assert.equal(page.lastReadChapterLabel, "Arrival");
+  assert.deepEqual(parseChapterOrdinal(page.lastReadChapterLabel, url), { chapter: 2 });
 });

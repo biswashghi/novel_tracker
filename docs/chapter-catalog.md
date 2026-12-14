@@ -132,8 +132,9 @@ update without a numeric count.
 
 All eight new public sources passed one live sample each. Eight new reader
 samples passed in Chromium. Honeyfeed and SpaceBattles returned access
-challenges, so their live reader layouts remain unverified. SpaceBattles
-threadmarks were accessible separately.
+challenges on direct browser navigation. The public SpaceBattles HTML
+also passed a separate Chromium check with page scripts disabled. Honeyfeed
+remains unverified. Its adapter skips ambiguous book links.
 
 ### December 13 local verification
 

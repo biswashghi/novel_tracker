@@ -5,12 +5,13 @@
     subdomains: false,
     reader: ".elementor-widget-theme-post-content",
     parse({ core, root, url }) {
+      if (!/^\/20\d\d\/\d\d\/\d\d\/[^/]+\/?$/.test(url.pathname)) return null;
       if (
-        !/^\/20\d\d\/\d\d\/\d\d\/[^/]+\/?$/.test(url.pathname) ||
         !root.querySelector(".eyebrow-chapter-label") ||
         !root.querySelector(".elementor-widget-theme-post-content")
-      )
-        return null;
+      ) {
+        return { autoProgressReady: false };
+      }
       return {
         title: "The Wandering Inn",
         novelHomeUrl: url.origin + "/table-of-contents/",

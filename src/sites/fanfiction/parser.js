@@ -6,10 +6,11 @@
     reader: "#storytext, #storycontent",
     parse({ core, root, segments, url }) {
       const match = url.pathname.match(/^\/s\/(\d+)\/(\d+)(?:\/[^/]+)?\/?$/);
-      if (!match || !root.querySelector("#storytext, #storycontent")) return null;
+      if (!match) return null;
+      if (!root.querySelector("#storytext, #storycontent")) return { autoProgressReady: false };
       const label = core.firstText(root, ["#chap_select option:checked", "select[name=chapter] option:checked"]);
       return {
-        title: core.firstText(root, ["#profile_top b", "#content b"]) || core.titleCaseFromSlug(segments[3]),
+        title: core.firstText(root, ["#profile_top b", "#content b"]) || core.titleCaseFromSlug(segments[3] || ""),
         novelHomeUrl: "https://www.fanfiction.net/s/" + match[1] + "/",
         lastReadChapterLabel: label.replace(/^\d+\.\s*/, "") || "Chapter " + match[2]
       };

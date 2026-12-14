@@ -2,6 +2,10 @@ import { defineSite } from "../defaults.js";
 import { pathId } from "../helpers.js";
 
 const identity = {
+  ordinal(label, url, parse) {
+    const number = identity.chapter(url);
+    return number ? parse("Chapter " + number, url) : parse(label, url);
+  },
   work: pathId(/^\/s\/(\d+)(?:\/|$)/),
   chapter: pathId(/^\/s\/\d+\/(\d+)(?:\/[^/]+)?\/?$/)
 };

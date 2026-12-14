@@ -140,9 +140,7 @@ cp \
 
 app_controller_path="$generated_app_dir/Shared (App)/ViewController.swift"
 
-cp \
-  "$root_dir/safari-native/SafariAppViewController.swift" \
-  "$app_controller_path"
+node "$root_dir/scripts/safari-controller.mjs" > "$app_controller_path"
 
 echo "Installed Safari native authentication and session bridge"
 

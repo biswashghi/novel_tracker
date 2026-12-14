@@ -8,11 +8,12 @@
       if (!/^\/n\d{4}[a-z]{1,2}\/\d+\/?$/i.test(url.pathname)) return null;
       const home = "/" + segments[0].toLowerCase() + "/";
       const title = core.firstText(root, ['.c-announce a[href="' + home + '"]']);
-      if (!title || !root.querySelector(".p-novel__body")) return null;
+      const label = core.firstText(root, ["h1.p-novel__title"]);
+      if (!title || !label || !root.querySelector(".p-novel__body")) return { autoProgressReady: false };
       return {
         title,
         novelHomeUrl: url.origin + home,
-        lastReadChapterLabel: core.firstText(root, ["h1.p-novel__title"])
+        lastReadChapterLabel: label
       };
     }
   });

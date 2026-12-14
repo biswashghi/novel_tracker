@@ -1,12 +1,10 @@
-import { defineSite } from "../defaults.js";
+import { defineSite, slowIndexPolicy } from "../defaults.js";
 import { pathId } from "../helpers.js";
-import { chapters } from "./chapters.js";
+import { chapters, chapterKey } from "./chapters.js";
 
 const identity = {
   work: pathId(/^\/translations\/([^/]+)/),
-  chapter: pathId(
-    /^(\/translations\/[^/]+\/(?:[^/]+\/)*(?:chapter|episode|prologue|epilogue|interlude|extra|side-story)(?:-[^/]+)?)\/?$/i
-  )
+  chapter: chapterKey
 };
 
 export default defineSite({
@@ -16,5 +14,5 @@ export default defineSite({
   subdomains: false,
   identity,
   newChapters: chapters,
-  policy: { minimumMinutes: 360, spacingSeconds: 90 }
+  policy: slowIndexPolicy
 });

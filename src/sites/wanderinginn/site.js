@@ -1,11 +1,12 @@
-import { defineSite } from "../defaults.js";
+import { defineSite, slowIndexPolicy } from "../defaults.js";
 import { pathId } from "../helpers.js";
-import { chapters } from "./chapters.js";
+import { chapters, chapterKey } from "./chapters.js";
 
-const bookPage = pathId(/^\/(table-of-contents|20\d\d\/\d\d\/\d\d\/[^/]+)\/?$/);
+// Only the parser can distinguish chapters from dated news posts.
+const bookPage = pathId(/^\/(table-of-contents)\/?$/);
 const identity = {
   work: (url) => (bookPage(url) ? "inn" : ""),
-  chapter: pathId(/^(\/20\d\d\/\d\d\/\d\d\/[^/]+)\/?$/)
+  chapter: chapterKey
 };
 
 export default defineSite({
@@ -15,5 +16,5 @@ export default defineSite({
   subdomains: false,
   identity,
   newChapters: chapters,
-  policy: { minimumMinutes: 360, spacingSeconds: 90 }
+  policy: slowIndexPolicy
 });

@@ -6,7 +6,7 @@ export const chapters = {
   buildUrl: (id) => "https://tapas.io/rss/series/" + id,
   parse(xml, feedUrl) {
     const id = feedUrl.split("/").at(-1);
-    if (!xml.includes("<link>https://tapas.io/series/" + id + "</link>")) return [];
+    if (!xml.includes("</rss>") || !xml.includes("<link>https://tapas.io/series/" + id + "</link>")) return [];
     const entries = [];
     for (const [, item] of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
       const url = item.match(/<link>([^<]+)<\/link>/)?.[1];
@@ -15,6 +15,6 @@ export const chapters = {
       if (!episode(url) || !label || !Number.isFinite(date)) return [];
       entries.push({ key: episode(url), url, label, publishedAt: new Date(date).toISOString() });
     }
-    return entries.sort(byDate);
+    return entries.length === xml.match(/<item\b/g)?.length ? entries.sort(byDate) : [];
   }
 };
