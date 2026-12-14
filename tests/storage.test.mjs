@@ -24,19 +24,18 @@ globalThis.localStorage = createLocalStorage();
 
 const storageModule = await import("../src/lib/storage.js");
 const { chaptersRead } = await import("../src/lib/library-sort.js");
+const { exportNovelsJson, importNovelsJson } = await import("../src/lib/backup.js");
+const { normalizeUrl } = await import("../src/lib/novel-matching.js");
 const {
   autoUpdateNovelProgress,
   deleteNovel,
-  exportNovelsJson,
   getDeletedNovels,
   getNovels,
   getReadingPosition,
   getSyncState,
-  importNovelsJson,
   linkNovel,
   normalizeRating,
   normalizeTags,
-  normalizeUrl,
   markAccountSynced,
   mergeSyncResult,
   prepareSyncForAccount,
@@ -1481,4 +1480,25 @@ test("canonical sync and local saves agree when a stable fiction ID changes slug
   const payload = record("new", 12);
   assert.equal(findCanonicalNovelId(await getSyncState(), { novelId: "other", payload }), first.id);
   assert.equal((await upsertNovel(payload)).id, first.id);
+});
+
+test("importing a backup keeps unsynced deletes and only applies the values it states", async () => {
+  globalThis.localStorage.clear();
+  const kept = await upsertNovel({ title: "Kept", sourceSite: "royalroad.com", novelHomeUrl: "https://www.royalroad.com/fiction/111/kept", lastReadChapterUrl: "https://www.royalroad.com/fiction/111/kept/chapter/5/five", lastReadChapterLabel: "Chapter 5" });
+  await updateNovel(kept.id, { status: "completed", notes: "Finished it." });
+  const gone = await upsertNovel({ title: "Gone", sourceSite: "royalroad.com", novelHomeUrl: "https://www.royalroad.com/fiction/222/gone", lastReadChapterUrl: "https://www.royalroad.com/fiction/222/gone/chapter/9/nine", lastReadChapterLabel: "Chapter 9" });
+  await deleteNovel(gone.id);
+  const notesClock = (await getSyncState()).novels[kept.id].fields.notes.clock;
+
+  await importNovelsJson(JSON.stringify([
+    { id: gone.id, title: "Kept", novelHomeUrl: "https://www.royalroad.com/fiction/111/kept", lastReadChapterUrl: "https://www.royalroad.com/fiction/111/kept/chapter/5/five", notes: "Finished it." }
+  ]));
+
+  const state = await getSyncState();
+  const novel = (await getNovels()).find((item) => item.id === kept.id);
+  assert.equal(novel.status, "completed", "a backup without a status leaves it alone");
+  assert.deepEqual(state.novels[kept.id].fields.notes.clock, notesClock, "an unchanged value is not re-stamped over newer edits elsewhere");
+  assert.ok(state.pendingMutations.some((item) => item.type === "novel.delete" && item.novelId === gone.id), "the unsynced delete is still queued");
+  assert.deepEqual((await getDeletedNovels()).map((item) => item.id), [gone.id]);
+  assert.equal((await getNovels()).length, 1);
 });

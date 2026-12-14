@@ -7,6 +7,7 @@
   let extensionAvailable = true;
   let readinessUrl = "";
   let readinessAttempts = 0;
+  let observer = null;
   const metadata = globalThis.NovelTrackerPageMetadata;
   const adapter = metadata.parserFor(new URL(window.location.href)).parser;
   const MAX_READINESS_ATTEMPTS = adapter?.readinessAttempts ?? 12;
@@ -85,9 +86,21 @@
     }
   }
 
-  window.setInterval(() => {
-    // Page-world history changes can bypass isolated script hooks and DOM observers.
+  const timers = [];
+  let scrolledSinceCapture = false;
+  let rememberedPosition = null;
+  window.addEventListener("scroll", () => {
+    scrolledSinceCapture = true;
+  }, { passive: true });
+
+  timers.push(window.setInterval(() => {
+    // The page's own history calls never reach this isolated world, so a
+    // single-page chapter change shows up here (or in the observer) instead.
     if (window.location.href !== lastProcessedUrl && !debounceId) scheduleProgressUpdate();
+    if (scrolledSinceCapture && window.location.href === lastProcessedUrl && lastProcessedUrl !== excludedUrl) {
+      scrolledSinceCapture = false;
+      rememberedPosition = capturePosition();
+    }
     if (document.visibilityState !== "visible" || Date.now() - lastActivityAt > ACTIVE_WINDOW_MS) return;
     if (unsentUrl !== window.location.href) {
       flushReadingTime();
@@ -96,7 +109,7 @@
     if (unsentUrl === excludedUrl || !readingArea().visible) return;
     unsentSeconds += 1;
     if (unsentSeconds >= 60) flushReadingTime();
-  }, 1000);
+  }, 1000));
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") flushReadingTime();
@@ -104,11 +117,18 @@
   window.addEventListener("pagehide", flushReadingTime);
 
   window.addEventListener("scroll", releaseIfMostlyRead, { passive: true });
-  window.setInterval(() => {
+  timers.push(window.setInterval(() => {
     if (!held || document.visibilityState !== "visible") return;
     if (readingArea().visible) held.visibleMs += 1000;
     releaseIfMostlyRead();
-  }, 1000);
+  }, 1000));
+
+  // After an extension update or reload this copy can never reach it again.
+  function invalidate() {
+    extensionAvailable = false;
+    for (const timer of timers) window.clearInterval(timer);
+    observer?.disconnect();
+  }
 
   function canUseExtensionRuntime() {
     if (!extensionAvailable) {
@@ -116,10 +136,12 @@
     }
 
     try {
-      return Boolean(extensionApi?.runtime?.id);
+      if (extensionApi?.runtime?.id) return true;
+      invalidate();
+      return false;
     } catch (error) {
       if (String(error?.message || error).includes("Extension context invalidated")) {
-        extensionAvailable = false;
+        invalidate();
         return false;
       }
 
@@ -129,6 +151,10 @@
 
   function sendProgressUpdate() {
     const currentUrl = window.location.href;
+    if (rememberedPosition && rememberedPosition.url !== currentUrl) {
+      if (rememberedPosition.url !== excludedUrl) sendPosition(rememberedPosition);
+      rememberedPosition = null;
+    }
     if (!currentUrl.startsWith("http") || currentUrl === lastProcessedUrl) {
       return;
     }
@@ -186,13 +212,11 @@
         type: "novel-tracker:auto-progress",
         payload
       })).catch((error) => {
-        if (String(error?.message || error).includes("Extension context invalidated")) {
-          extensionAvailable = false;
-        }
+        if (String(error?.message || error).includes("Extension context invalidated")) invalidate();
       });
     } catch (error) {
       if (String(error?.message || error).includes("Extension context invalidated")) {
-        extensionAvailable = false;
+        invalidate();
         return;
       }
 
@@ -236,23 +260,27 @@
     if (!canUseExtensionRuntime()) return Promise.resolve(null);
     try {
       return Promise.resolve(extensionApi.runtime.sendMessage({ type, payload })).catch((error) => {
-        if (String(error?.message || error).includes("Extension context invalidated")) extensionAvailable = false;
+        if (String(error?.message || error).includes("Extension context invalidated")) invalidate();
         return null;
       });
     } catch (error) {
-      if (String(error?.message || error).includes("Extension context invalidated")) extensionAvailable = false;
+      if (String(error?.message || error).includes("Extension context invalidated")) invalidate();
       return Promise.resolve(null);
     }
   }
 
   // Sent when the page is left or hidden, not while scrolling: one synced
   // change per sitting rather than a stream of them.
-  function savePosition() {
-    if (!window.location.href.startsWith("http") || window.location.href === excludedUrl) return;
-    const position = capturePosition();
+  function sendPosition(position) {
     if (lastSentPosition?.url === position.url && Math.abs(lastSentPosition.fraction - position.fraction) < 0.01) return;
     lastSentPosition = position;
     sendMessage("novel-tracker:reading-position-save", position);
+  }
+
+  function savePosition() {
+    if (!window.location.href.startsWith("http") || window.location.href === excludedUrl) return;
+    rememberedPosition = null;
+    sendPosition(capturePosition());
   }
 
   function showResumedNote() {
@@ -318,26 +346,10 @@
     }, 350);
   }
 
-  const originalPushState = history.pushState;
-  history.pushState = function pushState(...args) {
-    // Single-page sites change chapter without a pagehide.
-    savePosition();
-    const result = originalPushState.apply(this, args);
-    scheduleProgressUpdate();
-    return result;
-  };
-
-  const originalReplaceState = history.replaceState;
-  history.replaceState = function replaceState(...args) {
-    const result = originalReplaceState.apply(this, args);
-    scheduleProgressUpdate();
-    return result;
-  };
-
   window.addEventListener("popstate", scheduleProgressUpdate);
   window.addEventListener("hashchange", scheduleProgressUpdate);
 
-  const observer = new MutationObserver(() => {
+  observer = new MutationObserver(() => {
     if (window.location.href !== lastProcessedUrl && !debounceId) {
       scheduleProgressUpdate();
     }

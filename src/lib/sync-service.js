@@ -88,6 +88,10 @@ export async function syncLibrary(client, subject) {
   if (!base.pendingMutations.length) return [];
 
   const pushed = await client.push(base);
+  if (pushed.current) {
+    await commit(base, pushed.state, pushed.novelIdMappings, markAccountSynced);
+    return pushed.rejected;
+  }
   const saved = await commit(base, pushed.state, pushed.novelIdMappings, saveSyncState);
   await commit(saved, (await client.pull(saved)).state, [], markAccountSynced);
   return pushed.rejected || [];

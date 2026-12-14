@@ -6,7 +6,7 @@ import {
   getNovels,
   getReadingPosition,
   hasLocalLibraryData,
-  importNovelsJson,
+  isLibraryStorageKey,
   linkNovel,
   restoreNovel,
   saveChapterFromPage,
@@ -14,6 +14,7 @@ import {
   updateNovel,
   upsertNovel
 } from "./lib/storage.js";
+import { importNovelsJson } from "./lib/backup.js";
 import { getExtensionApi } from "./lib/extension-api.js";
 import { readTabMetadata } from "./lib/site-parser-files.js";
 import {
@@ -56,17 +57,74 @@ const LIBRARY_WRITES = new Map([
   ["novel-tracker:library-link", (payload) => linkNovel(payload?.id, payload?.aliasOf)]
 ]);
 
+// Content scripts run inside the sites' own pages, so they may report reading
+// but never manage the library or the account.
+const PAGE_MESSAGES = new Set([
+  "novel-tracker:auto-progress",
+  "novel-tracker:reading-time",
+  "novel-tracker:reading-position",
+  "novel-tracker:reading-position-save"
+]);
+
+function fromExtensionPage(sender) {
+  return sender?.url ? sender.url.startsWith(extensionApi.runtime.getURL("")) : !sender?.tab;
+}
+
+// One sync for a burst of writes: leaving a chapter saves its position, and
+// the next one records progress a moment later.
+const SYNC_DELAY_MS = 3000;
+let syncTimer = null;
+
+function scheduleSync() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => {
+    syncTimer = null;
+    syncNow().catch((error) => console.warn("Novel Tracker automatic sync deferred", error));
+  }, SYNC_DELAY_MS);
+}
+
+// Background reads that only look things up (badge, reading time) share one
+// copy of the library until it changes.
+let novelsCache = null;
+
+let storageFull = false;
+let warnedStorageFull = false;
+
 async function runLibraryWrite(write, payload) {
-  const result = await libraryWrites(() => write(payload));
+  let result;
+  try {
+    result = await libraryWrites(() => write(payload));
+  } catch (error) {
+    if (/quota/i.test(String(error?.message || error))) {
+      storageFull = true;
+      refreshNewChapterBadge().catch(() => {});
+    }
+    throw error;
+  }
+  const recovered = storageFull;
+  storageFull = false;
+  // storage.onChanged arrives later than the badge refresh below.
+  novelsCache = null;
   // storage.js announces pending work with a runtime message, which a service
-  // worker never receives from itself — kick the sync explicitly here instead.
+  // worker never receives from itself — schedule the sync here instead.
   // `updated: false` is autoUpdateNovelProgress reporting a no-op.
   if (result?.updated !== false) {
-    syncNow().catch((error) => console.warn("Novel Tracker automatic sync deferred", error));
+    scheduleSync();
     // Reading a new chapter lowers the count.
+    refreshNewChapterBadge().catch(() => {});
+  } else if (recovered) {
     refreshNewChapterBadge().catch(() => {});
   }
   return result ?? { ok: true };
+}
+
+
+function cachedNovels() {
+  novelsCache ||= getNovels().catch((error) => {
+    novelsCache = null;
+    throw error;
+  });
+  return novelsCache;
 }
 
 // The Safari app shows the most recent chapter as "Last tracked"; tell it
@@ -86,7 +144,7 @@ const readingTimeWrites = createSerialQueue();
 
 function recordReadingTime(payload) {
   return readingTimeWrites(async () => {
-    const novel = await findNovelByChapterUrl(payload?.url);
+    const novel = findNovelByChapterUrl(payload?.url, await cachedNovels());
     if (!novel) return { recorded: false };
     const storage = extensionApi.storage.local;
     const current = (await storage.get(READING_TIME_KEY))[READING_TIME_KEY];
@@ -143,15 +201,19 @@ async function handleMessage(message) {
     case "novel-tracker:reading-position":
       return (await getReadingPosition(message.payload)) || { position: null };
     case "novel-tracker:sync-pending":
-      syncNow().catch((error) => console.warn("Novel Tracker background sync deferred", error));
+      scheduleSync();
       return { accepted: true };
     default:
       return undefined;
   }
 }
 
-extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message?.type?.startsWith("novel-tracker:")) return false;
+  if (!PAGE_MESSAGES.has(message.type) && !fromExtensionPage(sender)) {
+    sendResponse({ error: "Not allowed from a web page" });
+    return false;
+  }
   handleMessage(message)
     .then((result) => sendResponse(result))
     .catch((error) => {
@@ -227,14 +289,26 @@ async function refreshNewChapterBadge() {
   const action = extensionApi.action;
   if (!action?.setBadgeText) return;
   const stored = await extensionApi.storage.local.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY]);
+  if (storageFull) {
+    await action.setBadgeBackgroundColor?.({ color: "#aa4e46" });
+    await action.setBadgeText({ text: "!" });
+    await action.setTitle?.({ title: "Novel Tracker can't save: this browser's extension storage is full" });
+    warnedStorageFull = true;
+    return;
+  }
   const checked = stored[NEW_CHAPTER_SETTINGS_KEY]?.enabled === false ? {} : stored[NEW_CHAPTERS_KEY]?.novels || {};
-  const count = (await getNovels()).filter((novel) => newChapters(novel, checked[novel.id])).length;
+  const count = (await cachedNovels()).filter((novel) => newChapters(novel, checked[novel.id])).length;
   await action.setBadgeBackgroundColor?.({ color: "#1b6065" });
   await action.setBadgeText({ text: count ? String(count) : "" });
+  if (warnedStorageFull) {
+    warnedStorageFull = false;
+    await action.setTitle?.({ title: "" });
+  }
 }
 
 extensionApi.storage.onChanged?.addListener((changes, areaName) => {
   if (areaName !== "local") return;
+  if (Object.keys(changes).some(isLibraryStorageKey)) novelsCache = null;
   if (NEW_CHAPTERS_KEY in changes || NEW_CHAPTER_SETTINGS_KEY in changes) refreshNewChapterBadge().catch(() => {});
 });
 
@@ -247,13 +321,25 @@ extensionApi.notifications?.onClicked?.addListener(async (notificationId) => {
   await extensionApi.tabs.create({ url: url || extensionApi.runtime.getURL("options.html") });
 });
 
+// Checked on every worker start, not only on install: browsers may drop
+// alarms when they restart or update the extension.
+const ALARM_MINUTES = { "novel-tracker:sync": 15, [NEW_CHAPTERS_ALARM]: 30 };
+
+async function ensureAlarms() {
+  const alarms = extensionApi.alarms;
+  if (!alarms) return;
+  for (const [name, periodInMinutes] of Object.entries(ALARM_MINUTES)) {
+    if (!(await alarms.get(name))) await alarms.create(name, { periodInMinutes });
+  }
+}
+
+ensureAlarms().catch((error) => console.warn("Novel Tracker could not schedule background checks", error));
+
 extensionApi.runtime.onStartup?.addListener(() => {
   syncNow().catch(() => {});
   refreshNewChapterBadge().catch(() => {});
 });
 extensionApi.runtime.onInstalled?.addListener(() => {
-  extensionApi.alarms?.create("novel-tracker:sync", { periodInMinutes: 15 });
-  extensionApi.alarms?.create(NEW_CHAPTERS_ALARM, { periodInMinutes: 30 });
   syncNow().catch(() => {});
 });
 extensionApi.alarms?.onAlarm.addListener((alarm) => {

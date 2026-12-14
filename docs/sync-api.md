@@ -98,8 +98,19 @@ wedging that account permanently.
 `index` is the mutation's position in the submitted array and is the field
 clients should match on — the one mutation an id cannot identify is the one
 rejected for having no usable id. Current reasons are `invalid-mutation`,
-`payload-too-large`, `too-many-fields` (see schema evolution below) and
-`invalid-history-floor` (see history floor below).
+`payload-too-large`, `too-many-fields` (see schema evolution below),
+`invalid-history-floor` (see history floor below) and `too-many-novels` (a
+mutation that would add a novel to an account already holding
+`MAX_NOVELS_PER_ACCOUNT`, 20,000, tombstones included). Clients treat every
+reason alike, so a new one needs no protocol version.
+
+### Novel identity
+
+The server picks a pushed novel's canonical id with `matchesNovelIdentity`,
+which uses the site rules in `src/sites/` it was deployed with, and records the
+choice per device. Changing a site's identity rules therefore changes merges
+for every installed client. `tests/identity-pins.test.mjs` pins the current
+decisions; regenerate it only for an intended change.
 
 ### Schema evolution
 
@@ -169,7 +180,10 @@ count can drop to the remaining history.
 `state` is the full canonical blob and is **omitted** when a batch applied no
 changes (a duplicate replay or an all-rejected batch), so steady-state polling
 stays small. Clients must still adopt `novelIdMappings` from a response that
-carries no `state`.
+carries no `state`, but not its `cursor`: that is the account's latest
+sequence, which can include other devices' changes the response doesn't carry,
+so the client pulls them instead. After a response that does carry `state`, the
+client needs no further pull.
 
 The blob never contains `appliedMutations`. `sync_mutation_receipts` is the
 server's durable dedup record, so keeping the map in the JSONB state only made

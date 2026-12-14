@@ -322,11 +322,12 @@ export async function cancelPendingAccount() {
 const TOKEN_EXPIRY_SKEW_MS = 30_000;
 let refreshInFlight = null;
 
-export async function getAccessToken() {
+/** `forceRefresh` is for a token the API refused before its stated expiry. */
+export async function getAccessToken({ forceRefresh = false } = {}) {
   const platform = getAuthPlatform();
   const auth = await syncSafariSession(await readAuth(), platform);
   if (!auth.active?.accessToken) return "";
-  if (auth.active.expiresAt > Date.now() + TOKEN_EXPIRY_SKEW_MS) return auth.active.accessToken;
+  if (!forceRefresh && auth.active.expiresAt > Date.now() + TOKEN_EXPIRY_SKEW_MS) return auth.active.accessToken;
   if (!auth.active.refreshToken) {
     auth.active = null;
     await writeAuth(auth);

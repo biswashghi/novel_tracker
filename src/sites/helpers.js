@@ -9,11 +9,14 @@ export function pathMatch(url, pattern) {
   }
 }
 
+// One malformed reference must not fail the whole feed.
+const codePoint = (value) => (Number.isInteger(value) && value <= 0x10ffff ? String.fromCodePoint(value) : "\uFFFD");
+
 export function decodeEntities(text) {
   return String(text || "")
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => codePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, code) => codePoint(Number(code)))
     .replace(/&quot;/g, "\"")
     .replace(/&apos;|&#39;/g, "'")
     .replace(/&lt;/g, "<")

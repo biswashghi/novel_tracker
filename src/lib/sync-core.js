@@ -597,7 +597,8 @@ export function matchesNovelIdentity(existing, incoming) {
   );
 }
 
-export function findCanonicalNovelId(state, mutation) {
+/** `novels` lets a caller that applies many mutations reuse its materialized library. */
+export function findCanonicalNovelId(state, mutation, novels = materializeNovels(state)) {
   if (state.novels?.[mutation.novelId]) return mutation.novelId;
   const event = mutation.payload?.event;
   const candidate = {
@@ -605,5 +606,8 @@ export function findCanonicalNovelId(state, mutation) {
     lastReadChapterUrl: event?.url || mutation.payload?.lastReadChapterUrl || "",
     lastReadChapterLabel: event?.label || mutation.payload?.lastReadChapterLabel || ""
   };
-  return materializeNovels(state).find((novel) => matchesNovelIdentity(novel, candidate))?.id || mutation.novelId;
+  for (const novel of novels) {
+    if (novel && matchesNovelIdentity(novel, candidate)) return novel.id;
+  }
+  return mutation.novelId;
 }

@@ -4,18 +4,8 @@ import Fastify from "fastify";
 import { readFile } from "node:fs/promises";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import pg from "pg";
-import {
-  acceptsHistoryFloor,
-  applyMutationInPlace,
-  createSyncState,
-  fieldCountAfter,
-  findCanonicalNovelId,
-  isKnownMutationType,
-  MAX_FIELDS_PER_NOVEL,
-  purgeExpiredTombstonesInPlace,
-  TOMBSTONE_RETENTION_MS
-} from "../src/lib/sync-core.js";
-import { clampMutationClock } from "../src/lib/sync-policy.js";
+import { TOMBSTONE_RETENTION_MS } from "../src/lib/sync-core.js";
+import { MAX_MUTATION_JSON_BYTES, MAX_MUTATIONS_PER_BATCH, purgeLockedTombstones, pushMutations } from "./sync-push.js";
 import { parseSnapshotCursor, snapshotPage } from "./snapshot-pull.js";
 import {
   API_CLIENT_PLATFORM_HEADER,
@@ -55,11 +45,6 @@ const jwksUrl = process.env.KEYCLOAK_JWKS_URL || (issuer ? `${issuer}/protocol/o
 const jwks = jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : null;
 const appleConfig = readAppleConfig();
 const identityAdminConfig = readIdentityAdminConfig();
-const MAX_MUTATIONS_PER_BATCH = 500;
-// A single legal mutation stays well under this: notes cap at 4,000 chars and
-// tags at 20 x 40 (see src/lib/storage.js). Anything larger is rejected with an
-// explicit reason (never silently skipped — see the validation loop below).
-const MAX_MUTATION_JSON_BYTES = 8 * 1024;
 // Derived from the two limits above so a worst-case *legal* batch can never be
 // killed by an opaque body-size error before per-item validation runs. The
 // slack covers the JSON envelope around the array.
@@ -166,52 +151,6 @@ app.addHook("preHandler", async (request, reply) => {
   }
 });
 
-async function lockedState(client, subject) {
-  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [subject]);
-  const row = await client.query("SELECT state, sequence FROM sync_states WHERE subject = $1 FOR UPDATE", [subject]);
-  if (row.rowCount) {
-    const state = row.rows[0].state;
-    return { state, sequence: Number(row.rows[0].sequence) };
-  }
-  const state = createSyncState();
-  delete state.appliedMutations;
-  await client.query("INSERT INTO sync_states (subject, state) VALUES ($1, $2)", [subject, state]);
-  return { state, sequence: 0 };
-}
-
-// Both push and scheduled cleanup hold the state row lock. Record permanent
-// exclusions before processing any offline mutations in the same transaction.
-async function purgeLockedTombstones(client, subject, state) {
-  const ids = purgeExpiredTombstonesInPlace(state);
-  if (!ids.length) return false;
-  await client.query(
-    `INSERT INTO purged_novel_ids (subject, canonical_novel_id)
-     SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING`,
-    [subject, ids]
-  );
-  await client.query(
-    "DELETE FROM sync_mutations WHERE subject = $1 AND mutation->>'novelId' = ANY($2::text[])",
-    [subject, ids]
-  );
-  return true;
-}
-
-async function canonicalNovelId(client, subject, state, mutation) {
-  const mapped = await client.query(
-    "SELECT canonical_novel_id FROM novel_id_mappings WHERE subject = $1 AND device_id = $2 AND local_novel_id = $3",
-    [subject, mutation.deviceId, mutation.novelId]
-  );
-  if (mapped.rowCount) return mapped.rows[0].canonical_novel_id;
-  const canonicalId = findCanonicalNovelId(state, mutation);
-  await client.query(
-    `INSERT INTO novel_id_mappings (subject, device_id, local_novel_id, canonical_novel_id)
-     VALUES ($1, $2, $3, $4)
-     ON CONFLICT (subject, device_id, local_novel_id) DO NOTHING`,
-    [subject, mutation.deviceId, mutation.novelId, canonicalId]
-  );
-  return canonicalId;
-}
-
 const catalog = catalogConfig(process.env);
 registerCatalog(app, database, catalog.sites, catalog.capacity);
 
@@ -222,109 +161,9 @@ app.post(API_CONTRACTS.v1.endpoints.pushMutations.path, async (request, reply) =
   const client = await database.connect();
   try {
     await client.query("BEGIN");
-    let { state, sequence } = await lockedState(client, request.userSubject);
-    const legacyReceipts = Object.hasOwn(state, "appliedMutations");
-    const cleaned = await purgeLockedTombstones(client, request.userSubject, state);
-    const acknowledgedMutationIds = [];
-    const rejectedMutations = [];
-    const novelIdMappings = [];
-    let appliedCount = 0;
-    for (const [index, original] of mutations.entries()) {
-      // Structurally invalid mutations are reported, never silently skipped.
-      // A silent skip would leave the mutation in the client's pending queue
-      // forever (the client drops only acknowledged ids), wedging that
-      // account's sync on every future batch. The position is reported
-      // alongside the id because the one mutation an id cannot identify is the
-      // one rejected for having no usable id.
-      const reject = (reason) =>
-        rejectedMutations.push({ index, mutationId: String(original?.mutationId || ""), reason });
-      if (
-        !original?.mutationId || String(original.mutationId).length > 200 ||
-        !original?.deviceId || String(original.deviceId).length > 200 ||
-        !original?.novelId || String(original.novelId).length > 200 ||
-        !isKnownMutationType(original?.type) || !original?.clock ||
-        !Number.isInteger(Number(original.generation)) || Number(original.generation) < 1 ||
-        typeof original.payload !== "object" || original.payload === null
-      ) {
-        reject("invalid-mutation");
-        continue;
-      }
-      if (Buffer.byteLength(JSON.stringify(original), "utf8") > MAX_MUTATION_JSON_BYTES) {
-        reject("payload-too-large");
-        continue;
-      }
-      const canonicalId = await canonicalNovelId(client, request.userSubject, state, original);
-      novelIdMappings.push({ localNovelId: original.novelId, canonicalNovelId: canonicalId });
-      const existing = await client.query(
-        "SELECT 1 FROM sync_mutation_receipts WHERE subject = $1 AND mutation_id = $2",
-        [request.userSubject, original.mutationId]
-      );
-      if (existing.rowCount) {
-        acknowledgedMutationIds.push(original.mutationId);
-        continue;
-      }
-      // Enforced here, not in sync-core: the server's order is the one every replica sees.
-      if (fieldCountAfter(state.novels?.[canonicalId], original) > MAX_FIELDS_PER_NOVEL) {
-        reject("too-many-fields");
-        continue;
-      }
-      if (!acceptsHistoryFloor(state.novels?.[canonicalId], original.payload)) {
-        reject("invalid-history-floor");
-        continue;
-      }
-      await client.query(
-        "INSERT INTO sync_mutation_receipts (subject, mutation_id) VALUES ($1, $2)",
-        [request.userSubject, original.mutationId]
-      );
-      const purged = await client.query(
-        "SELECT 1 FROM purged_novel_ids WHERE subject = $1 AND canonical_novel_id = $2",
-        [request.userSubject, canonicalId]
-      );
-      if (purged.rowCount) {
-        acknowledgedMutationIds.push(original.mutationId);
-        continue;
-      }
-      sequence += 1;
-      const currentNovel = state.novels?.[canonicalId];
-      const mutation = clampMutationClock({
-        ...original,
-        novelId: canonicalId,
-        generation: currentNovel?.lifecycle === "active" ? currentNovel.generation : original.generation,
-        serverSequence: sequence
-      });
-      applyMutationInPlace(state, mutation);
-      appliedCount += 1;
-      await client.query(
-        "INSERT INTO sync_mutations (subject, mutation_id, sequence, mutation) VALUES ($1, $2, $3, $4)",
-        [request.userSubject, mutation.mutationId, sequence, mutation]
-      );
-      acknowledgedMutationIds.push(mutation.mutationId);
-    }
-    // sync_mutation_receipts is the durable dedup record; keeping every
-    // applied id in the JSONB state as well made sync_states grow without
-    // bound and get rewritten on every batch. Strip it before persisting —
-    // replay safety comes from receipts plus structurally idempotent
-    // re-application (see docs/sync-api.md).
-    if (appliedCount || cleaned || legacyReceipts) {
-      delete state.appliedMutations;
-      await client.query(
-        "UPDATE sync_states SET state = $2, sequence = $3, updated_at = now() WHERE subject = $1",
-        [request.userSubject, state, sequence]
-      );
-    }
+    const response = await pushMutations(client, request.userSubject, mutations);
     await client.query("COMMIT");
-    return {
-      acknowledgedMutationIds,
-      rejectedMutations,
-      novelIdMappings,
-      // The full canonical blob only rides along when something actually
-      // changed; steady-state duplicate/heartbeat batches stay tiny. Clients
-      // already fall back to applying an empty batch locally when state is
-      // absent (adoptCanonicalState).
-      ...(appliedCount > 0 ? { state } : {}),
-      mutations: [],
-      cursor: String(sequence)
-    };
+    return response;
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
