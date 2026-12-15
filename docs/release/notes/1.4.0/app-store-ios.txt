@@ -1,0 +1,5 @@
+Safari now follows your reading across 24 sites. New additions include FanFiction.net, Tapas, Kakuyomu, Syosetu, Honeyfeed, Re:Library, Konkon and The Wandering Inn. On SpaceBattles and Sufficient Velocity, open a main-story threadmark to pick up where you left off in a post.
+
+New chapter checks now cover 14 sites. If you’re signed in, turn on “Use shared chapter checks” in Settings to reuse public chapter lists. Only the site and public book ID are needed for the lookup. Direct checks remain the default.
+
+Backup restores preserve more of your library data. When you switch accounts, you can see how your local books will be handled before you continue.

@@ -1,0 +1,4 @@
+• Automatic bookmarks now work on 24 sites. The ten additions are FanFiction.net, Honeyfeed, Kakuyomu, Konkon, Re:Library, SpaceBattles, Sufficient Velocity, Syosetu, Tapas and The Wandering Inn.
+• On SpaceBattles and Sufficient Velocity, open a main-story threadmark to track a chapter. Replies won’t move your bookmark.
+• Check for new chapters on 14 sites. Signed-in readers can turn on “Use shared chapter checks” in Settings to reuse public chapter lists. This sends the site and public book ID to Novel Tracker. Direct checks remain the default.
+• Chapter pages load only the parser for that site. Restoring a backup preserves more of your library data, and switching accounts explains what will happen to your local books.
