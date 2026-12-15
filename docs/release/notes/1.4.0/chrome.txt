@@ -1,0 +1,5 @@
+What’s new in 1.4.0
+• Automatic bookmarks on 24 sites, including FanFiction.net, Tapas, Kakuyomu and The Wandering Inn.
+• Open a main-story threadmark on SpaceBattles or Sufficient Velocity to save your place within a post.
+• New chapter checks on 14 sites. Signed-in readers can opt into shared checks in Settings. Direct checks remain the default.
+• More reliable backup restores and clearer choices when switching accounts.
