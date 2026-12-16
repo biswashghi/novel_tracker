@@ -27,7 +27,7 @@ import {
 import { createApiClient, createQueuedTask, createSerialQueue, deleteAccount, getSyncStatus, libraryWrites, syncNow } from "./lib/sync-service.js";
 import { reportLastTracked } from "./lib/last-tracked.js";
 import { addReadingTime, READING_TIME_KEY } from "./lib/reading-time.js";
-import { chaptersToAnnounce, checkNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
+import { chaptersToAnnounce, checkNewChapters, countCardsWithNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
 
 const extensionApi = getExtensionApi();
 
@@ -297,7 +297,7 @@ async function refreshNewChapterBadge() {
     return;
   }
   const checked = stored[NEW_CHAPTER_SETTINGS_KEY]?.enabled === false ? {} : stored[NEW_CHAPTERS_KEY]?.novels || {};
-  const count = (await cachedNovels()).filter((novel) => newChapters(novel, checked[novel.id])).length;
+  const count = countCardsWithNewChapters(await cachedNovels(), (novel) => newChapters(novel, checked[novel.id]));
   await action.setBadgeBackgroundColor?.({ color: "#1b6065" });
   await action.setBadgeText({ text: count ? String(count) : "" });
   if (warnedStorageFull) {

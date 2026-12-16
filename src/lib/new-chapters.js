@@ -1,6 +1,7 @@
 import { fetchChapters, retryDelay } from "./chapter-fetch.js";
 import { CATALOG_BATCH, MAX_AGE_MS, MAX_SCHEDULE_MS, validSnapshot } from "./chapter-catalog.js";
 import { parseChapterOrdinal } from "./chapter-ordinal.js";
+import { groupLinkedNovels, linkRoot } from "./linked-novels.js";
 import { SITES, siteForUrl } from "../sites/index.js";
 import { afterBookmark, unreadSinceFirstRead } from "../sites/helpers.js";
 
@@ -66,8 +67,58 @@ export function newChapters(novel, entry, previous) {
   return compareOrdinals(novel.lastReadOrdinal, parseChapterOrdinal(latest.label, latest.url), latest, novel.updatedAt);
 }
 
-function isFollowed(novel) {
-  return novel.status !== "completed" && novel.status !== "dropped";
+// A linked record follows its card: dropping the work stops every site's checks.
+function followedBy(novels) {
+  const byId = new Map(novels.map((novel) => [novel.id, novel]));
+  return (novel) => {
+    const { status } = byId.get(linkRoot(novel.id, byId)) || novel;
+    return status !== "completed" && status !== "dropped";
+  };
+}
+
+const ordinalOf = (latest) => (latest ? parseChapterOrdinal(latest.label, latest.url) : null);
+
+// Sites agree on chapter numbers only within the same volume. Null when
+// nothing compares, so callers decide what an unknown means.
+function isPastAll(ordinal, others) {
+  if (!ordinal) return null;
+  const comparable = others.filter((other) => other && (other.volume ?? null) === (ordinal.volume ?? null));
+  if (!comparable.length) return null;
+  return comparable.every((other) => ordinal.chapter > other.chapter ||
+    (ordinal.chapter === other.chapter && (ordinal.part ?? 0) > (other.part ?? 0)));
+}
+
+/**
+ * The new-chapter status for one card: its records, root first, read on
+ * different sites. The root keeps its own status. A linked site's release
+ * counts only past the furthest chapter read on any of them, because its
+ * bookmark is usually stale. The highest release wins, then the earliest.
+ */
+export function groupNewChapters(group, resultFor) {
+  const [root] = group;
+  const read = group.map((novel) => novel.lastReadOrdinal);
+  let best = null;
+  for (const novel of group) {
+    const found = resultFor(novel);
+    if (!found) continue;
+    const ordinal = ordinalOf(found.latest);
+    if (novel !== root && isPastAll(ordinal, read) !== true) continue;
+    const candidate = novel === root ? { ...found, ordinal } : { count: null, latest: found.latest, ordinal, source: novel };
+    if (!best) {
+      best = candidate;
+      continue;
+    }
+    const ahead = isPastAll(ordinal, [best.ordinal]);
+    const tie = ahead === false && isPastAll(best.ordinal, [ordinal]) === false;
+    const earlier = Date.parse(found.latest.publishedAt) < Date.parse(best.latest.publishedAt);
+    if (ahead || (tie && earlier)) best = candidate;
+  }
+  return best;
+}
+
+/** Cards in the library with new chapters: a linked group counts once. */
+export function countCardsWithNewChapters(novels, resultFor) {
+  return groupLinkedNovels(novels).filter(({ linked, ...root }) => groupNewChapters([root, ...linked], resultFor)).length;
 }
 
 /**
@@ -81,6 +132,7 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
     novels: Object.fromEntries(Object.entries(cache.novels || {}).filter(([id]) => library.has(id))),
     hosts: { ...cache.hosts }
   };
+  const isFollowed = followedBy(novels);
   const due = novels
     .filter(isFollowed)
     .map((novel) => {
@@ -165,13 +217,21 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
  * A novel's first check announces nothing, or turning checks on would flood.
  */
 export function chaptersToAnnounce(novels, previous = {}, next = {}) {
-  return novels
-    .map((novel) => {
-      const before = previous.novels?.[novel.id];
-      const after = next.novels?.[novel.id];
-      if (!before?.latest || !after?.latest) return null;
-      const found = newChapters(novel, after, before);
-      return found ? { novel, ...found } : null;
+  return groupLinkedNovels(novels)
+    .map(({ linked, ...root }) => {
+      const group = [root, ...linked];
+      const found = new Map();
+      for (const novel of group) {
+        const before = previous.novels?.[novel.id];
+        const after = next.novels?.[novel.id];
+        if (!before?.latest || !after?.latest) continue;
+        const result = newChapters(novel, after, before);
+        // Another site in the group already had this chapter last pass.
+        const known = group.filter((other) => other !== novel).map((other) => ordinalOf(previous.novels?.[other.id]?.latest));
+        if (result && isPastAll(ordinalOf(result.latest), known) !== false) found.set(novel, result);
+      }
+      const best = groupNewChapters(group, (novel) => found.get(novel));
+      return best && { novel: best.source || root, count: best.count, latest: best.latest };
     })
     .filter(Boolean);
 }
