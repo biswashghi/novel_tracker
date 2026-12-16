@@ -93,6 +93,11 @@ export function pathId(pattern) {
   return (url) => pathMatch(url, pattern)?.[1] || "";
 }
 
+/** A query parameter, for sites that keep IDs out of the path, on a path that matches. */
+export function queryId(pattern, name) {
+  return (url) => (pathMatch(url, pattern) ? new URL(url).searchParams.get(name) || "" : "");
+}
+
 // Sites with arbitrary chapter slugs also put navigation pages at this depth.
 export function chapterPath(pattern) {
   const extract = pathId(pattern);

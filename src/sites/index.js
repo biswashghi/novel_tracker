@@ -30,10 +30,11 @@ import sufficientvelocity from "./sufficientvelocity/site.js";
 import wanderinginn from "./wanderinginn/site.js";
 import syosetu from "./syosetu/site.js";
 import kakuyomu from "./kakuyomu/site.js";
+import webtoons from "./webtoons/site.js";
 
 export const SITES = Object.freeze([
   royalroad, patreon, wuxiaworld, novelbin, scribblehub, creativenovels, lightnovelstranslations, shintranslations, chikari, archiveofourown, wattpad, webnovel, novelfire, readnovelfull,
-  honeyfeed, relibrary, konkon, fanfiction, tapas, spacebattles, sufficientvelocity, wanderinginn, syosetu, kakuyomu
+  honeyfeed, relibrary, konkon, fanfiction, tapas, spacebattles, sufficientvelocity, wanderinginn, syosetu, kakuyomu, webtoons
 ]);
 
 /** The manifest match pattern for each site: its hosts, and their subdomains unless a site opts out. */
