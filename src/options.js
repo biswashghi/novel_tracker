@@ -9,9 +9,10 @@ import { computeReadingHeatmap, computeReadingStats } from "./lib/reading-stats.
 import { novelsToCsv } from "./lib/csv.js";
 import { chaptersRead as countChaptersRead, SORT_MODES, sortNovels } from "./lib/library-sort.js";
 import { groupLinkedNovels } from "./lib/linked-novels.js";
+import { siteForUrl } from "./sites/index.js";
 
 import { getExtensionApi, getStorageLocal } from "./lib/extension-api.js";
-import { NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTER_SITE_NAMES, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
+import { groupNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTER_SITE_NAMES, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
 import { estimateMinutes, formatMinutes, READING_TIME_KEY, readingSecondsThisWeek } from "./lib/reading-time.js";
 import { requireFirefoxSyncDataConsent } from "./lib/firefox-data-consent.js";
 
@@ -783,7 +784,9 @@ function showUndoToast(novel) {
 ========================================================= */
 
 function render() {
-  const cards = groupLinkedNovels(novels).filter((novel) => matchesFilters(novel) || novel.linked.some(matchesFilters));
+  const cards = groupLinkedNovels(novels)
+    .filter((novel) => matchesFilters(novel) || novel.linked.some(matchesFilters))
+    .map((novel) => ({ ...novel, newChapters: groupNewChapters([novel, ...novel.linked], (record) => record.newChapters) }));
   const filtered = sortNovels(cards, sortSelect.value);
   // A re-render can come from storage changing underneath the page, not only
   // from the reader; don't fold away a history they had opened.
@@ -812,14 +815,16 @@ function render() {
   animateEntrance = false;
 }
 
-function createNewChaptersPill({ count, latest }, novelId) {
+function createNewChaptersPill({ count, latest, ordinal, source }, novelId) {
   const pill = element("a", "new-chapters-pill");
   pill.href = latest.url;
   pill.target = "_blank";
   pill.rel = "noopener noreferrer";
   pill.title = `Latest: ${latest.label || latest.url}`;
   const minutes = estimateMinutes(readingTime, novelId, count);
-  const text = count == null ? "New chapter" : `${count} new${minutes ? ` · about ${formatMinutes(minutes)}` : ""}`;
+  const site = source && (siteForUrl(source.lastReadChapterUrl)?.name || source.sourceSite);
+  const text = site ? `${ordinal ? `Ch. ${ordinal.chapter}` : "New"} on ${site}`
+    : count == null ? "New chapter" : `${count} new${minutes ? ` · about ${formatMinutes(minutes)}` : ""}`;
   pill.append(icon("spark"), document.createTextNode(text));
   return pill;
 }
