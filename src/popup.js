@@ -4,6 +4,7 @@ import { buildSaveCandidate, findExistingNovelForSave, getHostname } from "./lib
 import { getExtensionApi, getStorageLocal, isSafariExtension } from "./lib/extension-api.js";
 import { readTabMetadata } from "./lib/site-parser-files.js";
 import { isAutoTrackedUrl } from "./lib/supported-sites.js";
+import { siteRequestUrl } from "./lib/requests.js";
 
 const extensionApi = getExtensionApi();
 
@@ -107,9 +108,18 @@ async function getActiveTab() {
    UI HELPERS
 ========================================================= */
 
-function setStatus(message, type = "") {
+function setStatus(message, type = "", link) {
   statusMessage.textContent = message;
   statusMessage.className = `status${type ? ` ${type}` : ""}`;
+  if (link) {
+    const anchor = document.createElement("a");
+    anchor.className = "status-link";
+    anchor.href = link.url;
+    anchor.target = "_blank";
+    anchor.rel = "noopener noreferrer";
+    anchor.textContent = link.text;
+    statusMessage.append(anchor);
+  }
 }
 
 function setSitePill(text, state = "") {
@@ -189,7 +199,8 @@ async function savedMessage(chapterUrl, wasExisting) {
   if (autoTracked === false) {
     return {
       text: `${saved} ${site} isn't followed automatically, so save here again when you move on to a new chapter.`,
-      type: "manual"
+      type: "manual",
+      link: { text: `Request automatic tracking for ${site}`, url: siteRequestUrl(chapterUrl) }
     };
   }
 
@@ -486,7 +497,7 @@ form.addEventListener("submit", async (event) => {
     existingNovel = saved?.id ? saved : existingNovel;
 
     const message = await savedMessage(chapterUrl, wasExisting);
-    setStatus(message.text, message.type);
+    setStatus(message.text, message.type, message.link);
 
     setSaveButton({
       text: "Saved",

@@ -10,6 +10,12 @@ questions, report problems, and request help.
   [github.com/biswashghi/novel_tracker/issues](https://github.com/biswashghi/novel_tracker/issues).
   This is the fastest route and does not require any personal information beyond
   a GitHub account.
+- **Request a site:** use the
+  [site request form](https://github.com/biswashghi/novel_tracker/issues/new?template=site-request.yml).
+  The extension links to it after a manual save on a site it doesn't follow, and
+  from **Settings → Requests** in the library.
+- **Suggest a feature:** use the
+  [feature request form](https://github.com/biswashghi/novel_tracker/issues/new?template=feature-request.yml).
 - **Email:** novel-tracker@bghimire.com
 
 Expect a reply within a few business days. When reporting a problem, it helps to

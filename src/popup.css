@@ -509,6 +509,15 @@ body.existing-novel .current-page-icon {
   background: var(--warn-soft);
 }
 
+.status-link {
+  display: block;
+  margin-top: 6px;
+
+  color: var(--copper-ink);
+
+  font-weight: 650;
+}
+
 /* Save */
 .save-button {
   height: 42px;

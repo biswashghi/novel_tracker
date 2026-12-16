@@ -1,0 +1,48 @@
+name: Request a site
+description: Ask for a reading site to be followed automatically.
+title: "Site request: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please don't paste chapter links from your reading history unless you want them public. The site's address is enough.
+  - type: input
+    id: site
+    attributes:
+      label: Site
+      description: The site's address.
+      placeholder: example.com
+    validations:
+      required: true
+  - type: input
+    id: example
+    attributes:
+      label: Example chapter (optional)
+      description: A public chapter page, so we can test against it.
+      placeholder: https://example.com/novel/123/chapter-1
+  - type: checkboxes
+    id: wanted
+    attributes:
+      label: What would you like?
+      options:
+        - label: Follow my place automatically as I read
+        - label: Check for new chapters
+  - type: dropdown
+    id: access
+    attributes:
+      label: How are chapters read on this site?
+      options:
+        - Free, no account needed
+        - Free with an account
+        - Some or all chapters are paid
+        - Not sure
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      placeholder: English
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else?

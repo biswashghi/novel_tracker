@@ -328,6 +328,10 @@ svg {
   cursor: pointer;
 }
 
+a.data-menu-item {
+  text-decoration: none;
+}
+
 .data-menu-item:hover,
 .data-menu-item:focus-visible {
   background: var(--sheet-hover);
