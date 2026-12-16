@@ -111,11 +111,24 @@ bundle exec ruby -e '
   require "xcodeproj"
 
   project_path = ARGV[0]
+  # Xcode 27 writes a named destination which xcodeproj drops when Fastlane
+  # updates signing. Preserve PlugIns so the archive contains a single app.
+  pbx = File.join(project_path, "project.pbxproj")
+  source = File.read(pbx)
+  plugins = Xcodeproj::Constants::COPY_FILES_BUILD_PHASE_DESTINATIONS.fetch(:plug_ins)
+  if source.gsub!(/dstSubfolder = "?PlugIns"?;/, "dstSubfolderSpec = #{plugins};")
+    File.write(pbx, source)
+  end
   project = Xcodeproj::Project.open(project_path)
 
   ["Novel Tracker (macOS)", "Novel Tracker (iOS)"].each do |target_name|
     target = project.targets.find { |t| t.name == target_name }
     raise "Target not found: #{target_name}" unless target
+    embedded = target.copy_files_build_phases.any? do |phase|
+      phase.symbol_dst_subfolder_spec == :plug_ins &&
+        phase.files_references.any? { |file| file.path.end_with?(".appex") }
+    end
+    raise "#{target_name} must embed its Safari extension under PlugIns" unless embedded
 
     scheme = Xcodeproj::XCScheme.new
     scheme.add_build_target(target)

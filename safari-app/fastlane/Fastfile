@@ -251,7 +251,7 @@ platform :mac do
     build_app(
       project: PROJECT,
       scheme: MAC_SCHEME,
-      export_method: "app-store",
+      export_method: "app-store-connect",
       export_options: {
         signingStyle: "manual",
         signingCertificate: "Apple Distribution",
@@ -296,7 +296,7 @@ platform :ios do
     build_app(
       project: PROJECT,
       scheme: IOS_SCHEME,
-      export_method: "app-store",
+      export_method: "app-store-connect",
       export_options: {
         signingStyle: "manual",
         signingCertificate: "Apple Distribution",
