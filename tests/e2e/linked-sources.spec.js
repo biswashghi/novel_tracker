@@ -23,3 +23,28 @@ test('linking a novel shows it on the other card, and unlinking brings it back',
   await cards.locator('.also-on-unlink').click();
   await expect(cards).toHaveCount(2);
 });
+
+test('a linked site that publishes first shows on the card, counted once in the badge', async ({ context, extensionId, serviceWorker }) => {
+  const page = await context.newPage();
+  await page.goto(extensionUrl(extensionId, 'options.html'));
+  const save = (payload) => page.evaluate((novel) => chrome.runtime.sendMessage({ type: 'novel-tracker:library-upsert', payload: novel }), payload);
+  const royalRoad = (n) => `https://www.royalroad.com/fiction/21220/mother-of-learning/chapter/${n}/chapter-${n}`;
+  const wattpad = (n) => `https://www.wattpad.com/${700000 + n}-mother-of-learning-chapter-${n}`;
+  const root = await save({ title: 'Mother of Learning', sourceSite: 'royalroad.com', novelHomeUrl: 'https://www.royalroad.com/fiction/21220/mother-of-learning', lastReadChapterUrl: royalRoad(50), lastReadChapterLabel: 'Chapter 50' });
+  const linked = await save({ title: 'Mother of Learning', sourceSite: 'wattpad.com', novelHomeUrl: 'https://www.wattpad.com/story/9000-mother-of-learning', lastReadChapterUrl: wattpad(10), lastReadChapterLabel: 'Chapter 10' });
+  await page.evaluate((payload) => chrome.runtime.sendMessage({ type: 'novel-tracker:library-link', payload }), { id: linked.id, aliasOf: root.id });
+
+  const entry = (url, from, to) => {
+    const recent = Array.from({ length: to - from + 1 }, (_, i) => ({ key: String(from + i), url: url(from + i), label: `Chapter ${from + i}`, publishedAt: '' }));
+    return { checkedAt: Date.now(), keys: recent.map(({ key }) => key), recent, latest: recent.at(-1) };
+  };
+  await page.evaluate((novels) => chrome.storage.local.set({ 'novel-tracker:new-chapters': { novels, hosts: {} } }), {
+    [root.id]: entry(royalRoad, 48, 50),
+    [linked.id]: entry(wattpad, 48, 51)
+  });
+
+  const pill = page.locator('.card .new-chapters-pill');
+  await expect(pill).toHaveText('Ch. 51 on Wattpad');
+  await expect(pill).toHaveAttribute('href', wattpad(51));
+  await expect.poll(() => serviceWorker.evaluate(() => chrome.action.getBadgeText({}))).toBe('1');
+});
