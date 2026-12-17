@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Keycloak 26.1.5 uses the Apple provider release compatible with 25.0.0 < KC < 26.2.3.
+# Keycloak 26.7+ requires Apple provider 1.18.0 or later.
 # Pin both the release URL and the independently recorded SHA-512 digest; a
 # mutable GitHub release asset cannot silently change the code Keycloak loads.
-VERSION=1.14.0
+VERSION=1.18.0
 JAR="apple-identity-provider-${VERSION}.jar"
-EXPECTED_SHA512=478afce951c5c6596cbb224b15d01b823b41f787a046a9e6b11d7aae103a766b7006f6f250c0ed2e44e104799254299068c891b41d8bb81c90086153810a3101
+EXPECTED_SHA512=a81b51235d82fe2da945f4bdb5152fb918d4b6b1e4c9fd2aae083521fb20a35fe190ee8772331ca4b1a8fe07d51e6b5efac103c0401caa43326d487ee6e67302
 SOURCE="https://github.com/klausbetz/apple-identity-provider-keycloak/releases/download/${VERSION}/${JAR}"
 DEST_DIR="${1:?Usage: install-keycloak-apple-provider.sh DEST_DIR}"
 DEST="${DEST_DIR}/${JAR}"

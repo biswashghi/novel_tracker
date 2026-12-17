@@ -3,6 +3,8 @@ services:
     volumes:
       - novel-staging-postgres:/var/lib/postgresql/data
   keycloak:
+    environment:
+      NOVEL_UNPACKED_ID: ${NOVEL_UNPACKED_ID:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
     ports:
       - "127.0.0.1:${NOVEL_AUTH_STAGING_PORT:-8793}:8080"
     volumes:
