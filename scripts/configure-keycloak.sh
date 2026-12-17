@@ -46,6 +46,13 @@ if [ -z "$CHROME_REDIRECT_EXISTS" ]; then
   "$KCADM" update "clients/$CLIENT_UUID" -r "$REALM" -s 'redirectUris+="https://meciopmpdehijfmbgbagndgknlmbmjoa.chromiumapp.org/oauth2"'
 fi
 
+# Token requests originate from the extension, not its redirect URL.
+CHROME_ORIGIN=chrome-extension://meciopmpdehijfmbgbagndgknlmbmjoa
+ORIGINS=$("$KCADM" get "clients/$CLIENT_UUID" -r "$REALM" --fields webOrigins --format csv --noquotes)
+if ! printf "%s\n" "$ORIGINS" | grep -Fq "$CHROME_ORIGIN"; then
+  "$KCADM" update "clients/$CLIENT_UUID" -r "$REALM" -s "webOrigins+=\"$CHROME_ORIGIN\""
+fi
+
 FIREFOX_REDIRECT=http://127.0.0.1/mozoauth2/*
 REDIRECT_EXISTS=$("$KCADM" get "clients/$CLIENT_UUID" -r "$REALM" --fields redirectUris --format csv --noquotes | grep -F "$FIREFOX_REDIRECT" || true)
 if [ -z "$REDIRECT_EXISTS" ]; then

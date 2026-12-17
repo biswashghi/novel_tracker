@@ -3,6 +3,7 @@
 // up or down for e2e testing. See docs/testing-locally.md.
 import { spawn } from "node:child_process";
 import path from "node:path";
+import { unpackedId } from "./unpacked-id.mjs";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -15,6 +16,7 @@ const composeArgs = [
 
 const composeEnvironment = {
   ...process.env,
+  NOVEL_UNPACKED_ID: unpackedId,
   POSTGRES_PASSWORD: process.env.POSTGRES_PASSWORD || "novel-tracker-e2e-password",
   KEYCLOAK_ADMIN: process.env.KEYCLOAK_ADMIN || "admin",
   KEYCLOAK_ADMIN_PASSWORD: process.env.KEYCLOAK_ADMIN_PASSWORD || "novel-tracker-e2e-admin-password",

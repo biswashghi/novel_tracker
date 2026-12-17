@@ -31,7 +31,8 @@
         "*"
       ],
       "webOrigins": [
-        "+"
+        "+",
+        "chrome-extension://${NOVEL_UNPACKED_ID}"
       ],
       "protocolMappers": [
         {

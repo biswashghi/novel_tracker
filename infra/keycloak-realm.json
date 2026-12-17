@@ -29,7 +29,7 @@
         "https://meciopmpdehijfmbgbagndgknlmbmjoa.chromiumapp.org/oauth2",
         "https://*.chromiumapp.org/*"
       ],
-      "webOrigins": ["+"],
+      "webOrigins": ["+", "chrome-extension://meciopmpdehijfmbgbagndgknlmbmjoa"],
       "protocolMappers": [
         {
           "name": "novel-tracker-api-audience",
