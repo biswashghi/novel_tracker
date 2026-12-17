@@ -4,6 +4,8 @@
 // about verifying the Keycloak login form selectors against your version.
 import { test, expect, extensionUrl, mockSitePage, stubActiveTab, assertLocalStackConfig } from './fixtures/extension.js';
 
+import { adminAccessToken } from '../../server/identity-admin.js';
+
 test.beforeAll(assertLocalStackConfig);
 
 // This spec deletes its user for real (App Store guideline 5.1.1(v) — the
@@ -49,7 +51,7 @@ async function signIn(context, optionsPage) {
  * Direct-grant password login, used only to ask Keycloak whether the account
  * still exists. `novel-tracker-extension` enables it in the e2e realm.
  */
-async function passwordGrantStatus() {
+async function passwordGrant() {
   const response = await fetch(`${REALM_URL}/protocol/openid-connect/token`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -61,7 +63,21 @@ async function passwordGrantStatus() {
       password: E2E_PASSWORD
     }).toString()
   });
-  return response.status;
+  return { status: response.status, error: (await response.json()).error };
+}
+
+// A rejected login alone cannot distinguish a deleted user from a disabled one.
+async function matchingAccounts() {
+  const baseUrl = new URL(REALM_URL).origin;
+  const token = await adminAccessToken({
+    baseUrl, realm: 'novel-tracker', clientId: 'novel-tracker-admin',
+    clientSecret: 'novel-tracker-e2e-admin-client-secret'
+  });
+  const response = await fetch(`${baseUrl}/admin/realms/novel-tracker/users?username=${E2E_USERNAME}&exact=true`, {
+    redirect: 'error', headers: { authorization: `Bearer ${token}` }
+  });
+  expect(response.status).toBe(200);
+  return (await response.json()).map(user => user.username);
 }
 
 test('deleting the account removes the identity while the local library survives', async ({
@@ -70,7 +86,8 @@ test('deleting the account removes the identity while the local library survives
   serviceWorker
 }) => {
   // The account must exist before the test claims to have deleted it.
-  expect(await passwordGrantStatus()).toBe(200);
+  expect((await passwordGrant()).status).toBe(200);
+  expect(await matchingAccounts()).toEqual([E2E_USERNAME]);
 
   const sitePage = await context.newPage();
   await mockSitePage(context, CHAPTER_URL, CHAPTER_HTML);
@@ -99,7 +116,6 @@ test('deleting the account removes the identity while the local library survives
   // docs/operations.md it must NOT touch the local library.
   await expect(optionsPage.locator('.card', { hasText: 'Test Fiction' })).toBeVisible();
 
-  // The point of the change: the identity is gone, not merely disconnected.
-  // Keycloak answers 401 once the user no longer exists.
-  await expect.poll(passwordGrantStatus, { timeout: 20_000 }).toBe(401);
+  await expect.poll(matchingAccounts, { timeout: 20_000 }).toEqual([]);
+  expect(await passwordGrant()).toEqual({ status: 400, error: 'invalid_grant' });
 });
