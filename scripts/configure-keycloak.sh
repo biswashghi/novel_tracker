@@ -5,10 +5,13 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${NOVEL_ENV_FILE:-/etc/novel-tracker/app.env}"
 COMPOSE=(sudo docker compose --project-name novel-tracker --env-file "${ENV_FILE}" -f "${ROOT_DIR}/compose.yml" -f "${ROOT_DIR}/compose.production.yml")
 
+ADMIN_CLIENT=$("${COMPOSE[@]}" exec -T api printenv KEYCLOAK_ADMIN_CLIENT_ID)
+: "${ADMIN_CLIENT:?Missing API service account client ID}"
+
 # This entire program runs inside Keycloak's container. Its variables and
 # nested quote escapes must be evaluated there, not by this host shell.
 # shellcheck disable=SC2016,SC2026
-"${COMPOSE[@]}" exec -T keycloak sh -ec '
+"${COMPOSE[@]}" exec -T -e "ADMIN_CLIENT=$ADMIN_CLIENT" keycloak sh -ec '
 KCADM=/opt/keycloak/bin/kcadm.sh
 REALM=novel-tracker
 CLIENT=novel-tracker-extension
@@ -19,6 +22,13 @@ MAPPER=novel-tracker-api-audience
   --realm master \
   --user "$KEYCLOAK_ADMIN" \
   --password "$KEYCLOAK_ADMIN_PASSWORD" >/dev/null
+
+# Keycloak 26.8 checks both the Admin REST scope and its audience. Assign
+# the built-in scope only to the API service client, including on upgrades.
+ADMIN_UUID=$("$KCADM" get clients -r "$REALM" -q "clientId=$ADMIN_CLIENT" --fields id --format csv --noquotes)
+ADMIN_SCOPE=$("$KCADM" get client-scopes -r "$REALM" --fields name,id --format csv --noquotes | grep "^kc-admin-api,")
+: "${ADMIN_UUID:?Missing API service client}"
+"$KCADM" update "clients/$ADMIN_UUID/default-client-scopes/${ADMIN_SCOPE#*,}" -r "$REALM" -n
 
 CLIENT_UUID=$("$KCADM" get clients -r "$REALM" -q clientId="$CLIENT" --fields id --format csv --noquotes | head -n 1)
 if [ -z "$CLIENT_UUID" ]; then

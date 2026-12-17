@@ -66,6 +66,7 @@
       "protocol": "openid-connect",
       "publicClient": false,
       "secret": "novel-tracker-e2e-admin-client-secret",
+      "defaultClientScopes": ["web-origins", "acr", "profile", "roles", "basic", "email", "kc-admin-api"],
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false

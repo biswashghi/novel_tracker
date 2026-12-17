@@ -43,6 +43,29 @@ digests. Production reads the label from the tested API image and sets
 the previous Compose files and the legacy provider JAR for rollback across
 the first optimized deployment. Apple credentials stay in the API runtime.
 
+For the upgrade from 26.1.5 to 26.8.3, check the running version with
+`docker compose exec -T keycloak /opt/keycloak/bin/kc.sh --version` using the
+production Compose project and environment. Check **Forgot password** in
+each realm, including `master`. The repository's realm import does not tell
+you the current setting on an existing database. Disable self-service resets
+on affected installations until patched and review reset and login events
+for [CVE-2026-18963](https://github.com/keycloak/keycloak/security/advisories/GHSA-6qm4-x97f-55fh).
+
+Before deployment, rehearse the upgrade on a restored database and verify
+the pre-upgrade backup. Keycloak can migrate its schema on startup. The
+deploy script's automatic image rollback does **not** restore PostgreSQL.
+If a downgrade is necessary after migration, stop writes and follow the
+[Keycloak rollback guidance](https://www.keycloak.org/docs/latest/upgrading/index.html)
+with the matching backup. The database also contains library data, so
+account for writes since the backup before restoring it.
+
+During deployment, `scripts/configure-keycloak.sh` assigns the built-in
+`kc-admin-api` default scope to the existing service client identified by
+`KEYCLOAK_ADMIN_CLIENT_ID` before Apple provisioning. This adds the scope
+and audience required by the Admin REST API. Keep the scope off the public
+extension client. If provisioning returns HTTP 401, verify that assignment
+and obtain a fresh service token.
+
 For a local build run `make keycloak-image`. The ephemeral staging tests
 generate a throwaway ES256 key, create and refresh the Apple provider and
 submit an invalid callback. A 400 response and an invalid-state log entry
@@ -202,8 +225,8 @@ validation and permissions, including the required email address.
 Keycloak's generic OIDC broker only accepts a GET callback, but Apple sends a
 cross-site POST when `name` or `email` is requested. Production therefore
 uses the version-pinned, checksum-verified
-[`klausbetz/apple-identity-provider-keycloak` 1.14.0](https://github.com/klausbetz/apple-identity-provider-keycloak/releases/tag/1.14.0)
-JAR. The image build adds it to Keycloak 26.1.5 before running `kc.sh build`.
+[`klausbetz/apple-identity-provider-keycloak` 1.18.0](https://github.com/klausbetz/apple-identity-provider-keycloak/releases/tag/1.18.0)
+JAR. The image build adds it to Keycloak 26.8.3 before running `kc.sh build`.
 Keep provider mounts out of Compose. `rotate-apple-secret.mjs` refuses to configure
 Apple until Keycloak exposes the `apple` provider factory. The JAR uses internal
 Keycloak SPIs, so any Keycloak upgrade must be paired with a compatible Apple
@@ -226,7 +249,7 @@ than a fixed string, and when it lapses every Apple sign-in fails in a way that
 looks like a Keycloak broker fault rather than an expiry.
 Production deployment runs `scripts/rotate-apple-secret.mjs` once immediately:
 the first run creates the `apple` identity provider, while later deployments
-refresh its client secret. Keycloak 26.1.5 cannot change an existing identity
+refresh its client secret. Keycloak 26.1.5 could not change an existing identity
 provider's type via PUT, so the first deployment with the JAR deletes and
 recreates the generic-OIDC `apple` instance under the same alias. This is a
 complete migration: the old generic configuration and provider mappers are
