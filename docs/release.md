@@ -155,6 +155,14 @@ Store approvals and automatic updates lag behind the server deployment. Treat
 the version currently available in each public store as a supported production
 client, even after newer source has reached `main`.
 
+Changes to shared chapter checks can require an API deployment even when
+`server/` has no changes. The server reads the site registry in `src/sites/`
+and rejects an entire batch if any work is unknown. For example, before
+approving the 1.5.0 store release with WEBTOON support, wait for the merged
+commit to pass the **Novel Tracker API** workflow, deploy it from `main`,
+and check that [readiness](https://api.novel.bghimire.com/ready) reports the
+expected commit. Approving **Store release** does not deploy the API.
+
 For a change that affects both the API and an extension:
 
 1. Deploy an additive, backward-compatible server change first. It must still
