@@ -5,8 +5,9 @@ in the browser's extension storage and is not sent to Novel Tracker servers.
 
 New chapter checks use public lists on Royal Road, Archive of Our Own, Wattpad,
 Wuxiaworld, Light Novels Translations, ReadNovelFull, Re:Library, Konkon, Tapas,
-SpaceBattles, Sufficient Velocity, The Wandering Inn, Syosetu and Kakuyomu.
-Syosetu checks use its public metadata API. By default the extension
+SpaceBattles, Sufficient Velocity, The Wandering Inn, Syosetu, Kakuyomu and
+WEBTOON. Syosetu checks use its public metadata API, and WEBTOON checks use the
+public episode list of its mobile site. By default the extension
 contacts these sites directly without cookies. Successful checks are normally
 six hours apart. Turning off **Check for new chapters** stops future checks
 and deletes the local results.
