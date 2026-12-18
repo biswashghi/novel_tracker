@@ -53,6 +53,8 @@ test('the library shows new chapters, and turning checks off forgets them', asyn
     expect(badgeBox.y + badgeBox.height).toBeGreaterThan(cover.y + cover.height);
     await first.locator('.card-toggle').click();
     await expect(pill.locator('span')).toBeVisible();
+    const arrowColor = await first.locator('[data-action="open"]').evaluate(el => getComputedStyle(el).backgroundColor);
+    await expect(pill).toHaveCSS('background-color', arrowColor);
     await first.locator('.card-toggle').click();
   }
 
@@ -73,7 +75,7 @@ test('the library shows new chapters, and turning checks off forgets them', asyn
   expect(stored['novel-tracker:new-chapters']).toBeUndefined();
 });
 
-test('chapter badges follow the accent and retain text contrast in both modes', async ({ context, extensionId }) => {
+test('chapter badges match the resume arrow and retain text contrast in both modes', async ({ context, extensionId }) => {
   const page = await context.newPage();
   await page.goto(extensionUrl(extensionId, 'options.html'));
   await page.locator('#settings-menu summary').click();
@@ -101,6 +103,7 @@ test('chapter badges follow the accent and retain text contrast in both modes', 
         const b = luminance(style.color);
         return { background: style.backgroundColor, contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) };
       });
+      await expect(preview.locator('[data-action="open"]')).toHaveCSS('background-color', background);
       expect(contrast, colorScheme + ' ' + accent).toBeGreaterThanOrEqual(4.5);
       colors.add(background);
     }

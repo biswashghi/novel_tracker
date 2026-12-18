@@ -1225,8 +1225,8 @@ a.top-action {
 
   border-radius: var(--radius-sm);
 
-  background: var(--chapter-tint);
-  color: var(--chapter-badge);
+  background: var(--fill);
+  color: var(--on-fill);
 
   font-size: 0.76rem;
   font-weight: 650;
@@ -2139,8 +2139,6 @@ a.top-action {
   min-height: 24px;
   padding: 2px 5px;
   border: 2px solid var(--badge-border, var(--paper));
-  background: var(--chapter-badge);
-  color: var(--sheet);
   font-size: 11px;
   white-space: nowrap;
 }

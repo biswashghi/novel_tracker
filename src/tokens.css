@@ -47,10 +47,6 @@
   --warn: #8a5a0c;
   --warn-soft: #f8ecd3;
   --info: #1b6065;
-  /* Copper pairs with teal. Other accents override only chapter updates. */
-  --chapter-badge: var(--info);
-  --badge-lightness: 27%;
-  --chapter-tint: var(--info-soft);
   --info-soft: #e1efed;
   --quiet: #5e646a;
   --quiet-soft: #eeebe6;
@@ -125,9 +121,6 @@
     --warn: #e3b660;
     --warn-soft: #2f2718;
     --info: #8fb5e3;
-    --chapter-badge: var(--info);
-    --badge-lightness: 77%;
-    --chapter-tint: var(--info-soft);
     --info-soft: #1c2635;
     --quiet: #a3a8ad;
     --quiet-soft: #24282d;
@@ -180,9 +173,6 @@
   --warn: #e3b660;
   --warn-soft: #2f2718;
   --info: #8fb5e3;
-  --chapter-badge: var(--info);
-  --badge-lightness: 77%;
-  --chapter-tint: var(--info-soft);
   --info-soft: #1c2635;
   --quiet: #a3a8ad;
   --quiet-soft: #24282d;
@@ -205,19 +195,16 @@
 ========================================================= */
 
 :root[data-accent="jade"], #appearance-dialog[data-accent="jade"] {
-  --chapter-badge: #94375e;
   --copper: #2f7a62; --copper-hover: #256350; --copper-ink: #1f5a47;
   --copper-soft: #dcefe7; --copper-wash: rgba(47, 122, 98, 0.07); --copper-faint: #eef7f2;
   --fill: var(--copper); --fill-hover: var(--copper-hover);
 }
 :root[data-accent="indigo"], #appearance-dialog[data-accent="indigo"] {
-  --chapter-badge: #815008;
   --copper: #4453a8; --copper-hover: #36438c; --copper-ink: #2f3b7d;
   --copper-soft: #e2e5f6; --copper-wash: rgba(68, 83, 168, 0.07); --copper-faint: #f0f1fa;
   --fill: var(--copper); --fill-hover: var(--copper-hover);
 }
 :root[data-accent="plum"], #appearance-dialog[data-accent="plum"] {
-  --chapter-badge: #26633f;
   --copper: #8a3d78; --copper-hover: #723163; --copper-ink: #6a2c5c;
   --copper-soft: #f2e0ec; --copper-wash: rgba(138, 61, 120, 0.07); --copper-faint: #f8eef5;
   --fill: var(--copper); --fill-hover: var(--copper-hover);
@@ -225,19 +212,16 @@
 
 @media (prefers-color-scheme: dark) {
   :root[data-accent="jade"]:not([data-theme="light"]), :root:not([data-theme="light"]) #appearance-dialog[data-accent="jade"] {
-    --chapter-badge: #f4a6c6;
     --copper: #6fcca9; --copper-hover: #8fdbbf; --copper-ink: #a6e6cd;
     --copper-soft: #1c3229; --copper-wash: rgba(111, 204, 169, 0.1); --copper-faint: #16231e;
     --fill: #6fcca9; --fill-hover: #8fdbbf;
   }
   :root[data-accent="indigo"]:not([data-theme="light"]), :root:not([data-theme="light"]) #appearance-dialog[data-accent="indigo"] {
-    --chapter-badge: #f6c367;
     --copper: #9aa8f2; --copper-hover: #b3bef7; --copper-ink: #c5cdfa;
     --copper-soft: #232842; --copper-wash: rgba(154, 168, 242, 0.1); --copper-faint: #191c2c;
     --fill: #9aa8f2; --fill-hover: #b3bef7;
   }
   :root[data-accent="plum"]:not([data-theme="light"]), :root:not([data-theme="light"]) #appearance-dialog[data-accent="plum"] {
-    --chapter-badge: #88d5a6;
     --copper: #e09acb; --copper-hover: #ecb3db; --copper-ink: #f2c5e4;
     --copper-soft: #3a2333; --copper-wash: rgba(224, 154, 203, 0.1); --copper-faint: #241820;
     --fill: #e09acb; --fill-hover: #ecb3db;
@@ -245,19 +229,16 @@
 }
 
 :root[data-theme="dark"][data-accent="jade"], :root[data-theme="dark"] #appearance-dialog[data-accent="jade"] {
-  --chapter-badge: #f4a6c6;
   --copper: #6fcca9; --copper-hover: #8fdbbf; --copper-ink: #a6e6cd;
   --copper-soft: #1c3229; --copper-wash: rgba(111, 204, 169, 0.1); --copper-faint: #16231e;
   --fill: #6fcca9; --fill-hover: #8fdbbf;
 }
 :root[data-theme="dark"][data-accent="indigo"], :root[data-theme="dark"] #appearance-dialog[data-accent="indigo"] {
-  --chapter-badge: #f6c367;
   --copper: #9aa8f2; --copper-hover: #b3bef7; --copper-ink: #c5cdfa;
   --copper-soft: #232842; --copper-wash: rgba(154, 168, 242, 0.1); --copper-faint: #191c2c;
   --fill: #9aa8f2; --fill-hover: #b3bef7;
 }
 :root[data-theme="dark"][data-accent="plum"], :root[data-theme="dark"] #appearance-dialog[data-accent="plum"] {
-  --chapter-badge: #88d5a6;
   --copper: #e09acb; --copper-hover: #ecb3db; --copper-ink: #f2c5e4;
   --copper-soft: #3a2333; --copper-wash: rgba(224, 154, 203, 0.1); --copper-faint: #241820;
   --fill: #e09acb; --fill-hover: #ecb3db;
@@ -294,13 +275,5 @@
 }
 
 :root[data-accent], #appearance-dialog[data-accent] {
-  --chapter-tint: color-mix(in srgb, var(--chapter-badge) 10%, var(--sheet));
   --focus-ring: 0 0 0 3px color-mix(in srgb, var(--fill) 30%, transparent);
-}
-
-/* Rotate custom colors by half a turn at a legible lightness. */
-@supports (color: hsl(from red h s l)) {
-  :root[data-accent="custom"], #appearance-dialog[data-accent="custom"] {
-    --chapter-badge: hsl(from var(--copper) calc(h + 180) 48% var(--badge-lightness));
-  }
 }
