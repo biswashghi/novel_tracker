@@ -74,6 +74,9 @@ class ListingScreenshotsTest < Minitest::Test
     staging = AppStoreRelease.stage_screenshots("en-US", sources)
     images = Dir.glob(File.join(staging, "en-US", "*.jpg")).sort
     assert_equal 26, images.size
+    phones = images.select { |file| Deliver::AppScreenshot.calculate_display_type(file) == "APP_IPHONE_65" }
+    assert_equal 8, phones.size
+    assert_equal %w[ios-01-save.jpg ios-02-resume.jpg ios-03-updates.jpg], phones.first(3).map { |file| File.basename(file) }
     duo = images.select { |file| Deliver::AppScreenshot.calculate_display_type(file) == "APP_IPHONE_DUO" }
     assert_equal 10, duo.size
     assert_equal 5, duo.count { |file| file.include?("duo-outer") }

@@ -70,8 +70,13 @@ What the script handles (don't re-solve these):
 
 - **Fresh simulators every run** use unique names and only this run's UUIDs
   for boot, capture and cleanup. Use `--keep-devices` for inspection.
-- **iPhone slot 02** shows the real library settings panel. The iPhone Safari
-  popup is a separate system sheet and is never simulated in a listing image.
+- **iPhone slots 01–03** show Save, Continue, then new chapters. The capture
+  harness loads the shipping popup in a bottom sheet over a sample chapter.
+  Safari's sheet presentation is simulated. Compare it with the extension
+  on an iPhone before submission. The library uses separate before/after
+  samples so the new chapter badge appears only in the third panel.
+  `scripts/iphone-gallery.mjs` frames these captures in Chromium. If the
+  library layout changes, check the button and badge crops at full size.
 - **One Safari tab**: `openurl` opens a new tab per call, so it opens
   `seed.html` once and every page polls `/__shot` to follow the script.
 - **Safari's first-run tip** is hidden with the global default

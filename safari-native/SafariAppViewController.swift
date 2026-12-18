@@ -16,6 +16,47 @@ typealias PlatformViewController = NSViewController
 #endif
 
 #if os(iOS)
+/// A detail from a Safari screenshot, with an outline drawn separately so
+/// the stroke stays legible at every screen width. Coordinates are in the
+/// original simulator points, including the part outside the visible crop.
+private final class SafariGuideImage: UIView {
+    private let outline = UIView()
+    private let target: CGRect
+    private let sourceWidth: CGFloat
+
+    init(_ name: String, width: CGFloat, visible: ClosedRange<CGFloat>, highlight: CGRect) {
+        sourceWidth = width
+        target = highlight.offsetBy(dx: 0, dy: -visible.lowerBound)
+        super.init(frame: .zero)
+        guard let image = UIImage(named: name)?.cgImage else {
+            assertionFailure("Missing guide image: \(name)")
+            isHidden = true
+            return
+        }
+        let height = visible.upperBound - visible.lowerBound
+        let fullHeight = width * CGFloat(image.height) / CGFloat(image.width)
+        layer.contents = image
+        layer.contentsRect = CGRect(x: 0, y: visible.lowerBound / fullHeight, width: 1, height: height / fullHeight)
+        heightAnchor.constraint(equalTo: widthAnchor, multiplier: height / width).isActive = true
+        clipsToBounds = true
+        layer.cornerRadius = 12
+        outline.layer.borderWidth = 3
+        outline.layer.borderColor = UIColor(red: 0.88, green: 0.18, blue: 0.06, alpha: 1).cgColor
+        addSubview(outline)
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("Use init with a guide image") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let scale = bounds.width / sourceWidth
+        outline.frame = target.applying(CGAffineTransform(scaleX: scale, y: scale))
+        outline.layer.cornerRadius = outline.bounds.height / 2
+    }
+}
+
 // Matches the light paper-and-copper palette in src/tokens.css.
 private enum AppTheme {
     static let paper = UIColor(red: 246/255, green: 243/255, blue: 238/255, alpha: 1)
@@ -166,13 +207,15 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     private let lastTrackedTitle = UILabel()
     private let lastTrackedDetail = UILabel()
     private let lastTrackedButton = UIButton(type: .system)
+    private let sitesButton = UIButton(type: .system)
     private var lastTracked: LastTracked?
     private var extensionEnabled: Bool?
     private let statusCard = UIView()
     private let statusIconView = UIImageView()
     private let statusTitleLabel = UILabel()
     private let statusDetailLabel = UILabel()
-    private let setupTitleLabel = UILabel()
+    private let guideButton = UIButton(type: .system)
+    private var guideExpanded: Bool?
     private let setupStack = UIStackView()
     private let signInStack = UIStackView()
     private var signInButtons: [UIButton] = []
@@ -411,73 +454,11 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         providerNoteLabel.numberOfLines = 0
         signInStack.addArrangedSubview(providerNoteLabel)
 
-        // MARK: - Safari setup
-
-        setupTitleLabel.text = "Set up in Safari"
-        setupTitleLabel.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: UIFont(name: "Georgia-Bold", size: 20) ?? .preferredFont(forTextStyle: .title2))
-        setupTitleLabel.adjustsFontForContentSizeCategory = true
-        setupTitleLabel.numberOfLines = 0
-        setupTitleLabel.textColor = AppTheme.ink
-
-        setupStack.axis = .vertical
-        setupStack.spacing = 14
-
-        // Novel Tracker's reading features live in the Safari extension, so a
-        // reader who stops at this screen never reaches them. Each step names
-        // what to tap, in the order Safari shows it. The Manage Extensions
-        // route from the page menu is shorter than Settings and leads
-        // straight into the permission prompt, and the last step reaches the
-        // library, which App Review needed to find.
-        let enableRow = makeSetupRow(
-            number: "1",
-            title: "Turn on Novel Tracker",
-            detail: "In Safari, tap the page menu button in the address bar, choose Manage Extensions, and switch on Novel Tracker."
-        )
-        enableStepBadge = enableRow.badge
-        setupStack.addArrangedSubview(enableRow.view)
-
-        setupStack.addArrangedSubview(
-            makeSetupRow(
-                number: "2",
-                title: "Always allow it on your reading sites",
-                detail: "Tap Novel Tracker in that menu, then Always Allow, then Always Allow on Every Website. It only reads the novel sites it supports. \u{201C}Allow for One Day\u{201D} stops tracking tomorrow."
-            ).view
-        )
-
-        setupStack.addArrangedSubview(
-            makeSetupRow(
-                number: "3",
-                title: "Save your first chapter",
-                detail: "On a chapter, open Novel Tracker from the page menu and tap Save bookmark. From then on it follows you from chapter to chapter by itself."
-            ).view
-        )
-
-        setupStack.addArrangedSubview(
-            makeSetupRow(
-                number: "4",
-                title: "Open your library",
-                detail: "Tap the library button at the top of the Novel Tracker popup to see everything you\u{2019}re reading, search it, and export a backup."
-            ).view
-        )
-
-        let setupHeader = UIStackView(arrangedSubviews: [setupTitleLabel])
-        setupHeader.axis = .horizontal
-        setupHeader.alignment = .center
-
-        let setupContainer = UIStackView(arrangedSubviews: [
-            setupHeader,
-            setupStack
-        ])
-        setupContainer.axis = .vertical
-        setupContainer.spacing = 16
-
-        contentStack.addArrangedSubview(setupContainer)
-
         // MARK: - Optional sync
 
         let accountTitleLabel = UILabel()
         accountTitleLabel.text = "Sync across devices"
-        accountTitleLabel.font = setupTitleLabel.font
+        accountTitleLabel.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: UIFont(name: "Georgia-Bold", size: 20) ?? .preferredFont(forTextStyle: .title2))
         accountTitleLabel.adjustsFontForContentSizeCategory = true
         accountTitleLabel.numberOfLines = 0
         accountTitleLabel.textColor = AppTheme.ink
@@ -561,7 +542,8 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         row.spacing = 14
         row.alignment = .center
 
-        let stack = UIStackView(arrangedSubviews: [row, extensionActionButton])
+        configureGuide()
+        let stack = UIStackView(arrangedSubviews: [row, guideButton, setupStack])
         stack.axis = .vertical
         stack.spacing = 16
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -608,24 +590,24 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
             extensionIconView.image = UIImage(systemName: "checkmark.circle.fill")
             extensionIconView.tintColor = AppTheme.success
             extensionTitleLabel.text = "Novel Tracker is on in Safari"
-            extensionDetailLabel.text = "Open a chapter on a supported novel site, tap the page menu button in the address bar, then Novel Tracker."
+            extensionDetailLabel.text = "You’re ready to try a chapter."
             extensionActionButton.isHidden = true
         case false?:
             extensionIconView.image = UIImage(systemName: "exclamationmark.circle.fill")
             extensionIconView.tintColor = AppTheme.copper
             extensionTitleLabel.text = "Novel Tracker is off in Safari"
-            extensionDetailLabel.text = "It\u{2019}s installed but switched off, so nothing is being tracked yet. Turn it on, then allow it on your reading sites."
+            extensionDetailLabel.text = "Turn it on once, then allow access on each reading site."
             extensionActionButton.isHidden = false
         case nil:
             extensionIconView.image = UIImage(systemName: "safari")
             extensionIconView.tintColor = AppTheme.muted
             extensionTitleLabel.text = "Turn on Novel Tracker in Safari"
-            extensionDetailLabel.text = "Follow the steps below once. Safari keeps it on after that."
-            // Before iOS 26.2 the only settings link lands on the top of the
-            // Settings app, which is a dead end; the steps give the Safari route.
-            extensionActionButton.isHidden = true
+            extensionDetailLabel.text = "Open the Safari guide for setup and your first bookmark."
+            if #available(iOS 26.2, *) { extensionActionButton.isHidden = false }
+            else { extensionActionButton.isHidden = true }
         }
 
+        updateGuide()
         let done = enabled == true
         enableStepBadge?.text = done ? "\u{2713}" : "1"
         enableStepBadge?.backgroundColor = done ? AppTheme.success : AppTheme.copperDark
@@ -663,7 +645,11 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         lastTrackedButton.configuration = config
         lastTrackedButton.addTarget(self, action: #selector(openLastTrackedInSafari), for: .touchUpInside)
 
-        let stack = UIStackView(arrangedSubviews: [lastTrackedKicker, lastTrackedTitle, lastTrackedDetail, lastTrackedButton])
+        sitesButton.setTitle("Supported sites", for: .normal)
+        sitesButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        sitesButton.addTarget(self, action: #selector(showSupportedSites), for: .touchUpInside)
+
+        let stack = UIStackView(arrangedSubviews: [lastTrackedKicker, lastTrackedTitle, lastTrackedDetail, lastTrackedButton, sitesButton])
         stack.axis = .vertical
         stack.spacing = 6
         stack.setCustomSpacing(14, after: lastTrackedDetail)
@@ -679,6 +665,9 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     }
 
     private func applyLastTracked() {
+        sitesButton.isHidden = lastTracked != nil
+        lastTrackedDetail.isHidden = lastTracked == nil
+        lastTrackedKicker.isHidden = lastTracked == nil
         if let tracked = lastTracked {
             lastTrackedKicker.text = "LAST TRACKED"
             lastTrackedTitle.text = tracked.title.isEmpty ? tracked.chapterURL.host ?? "Your novel" : tracked.title
@@ -689,10 +678,8 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
                 .joined(separator: " \u{00B7} ")
             lastTrackedButton.configuration?.title = "Continue in Safari"
         } else {
-            lastTrackedKicker.text = "NOTHING TRACKED YET"
-            lastTrackedTitle.text = "Try it on a chapter"
-            lastTrackedDetail.text = "Novel Tracker follows you chapter to chapter on \(ListFormatter.localizedString(byJoining: autoTrackedSites)). On other sites, save each chapter from the popup."
-            lastTrackedButton.configuration?.title = "Try It in Safari"
+            lastTrackedTitle.text = "Save your first chapter"
+            lastTrackedButton.configuration?.title = "Browse Royal Road"
         }
         // Re-apply with the new evidence, keeping what Safari last reported.
         applyExtensionState(extensionEnabled)
@@ -702,7 +689,22 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     /// specifically: the extension only runs there, and a plain https link
     /// would go to whatever the reader's default browser is.
     @objc private func openLastTrackedInSafari() {
-        let target = lastTracked?.chapterURL ?? URL(string: "https://www.royalroad.com/fictions/best-rated")!
+        openInSafari(lastTracked?.chapterURL ?? URL(string: "https://www.royalroad.com/fictions/best-rated")!)
+    }
+
+    @objc private func showSupportedSites() {
+        let alert = UIAlertController(title: "Automatic tracking",
+            message: ListFormatter.localizedString(byJoining: autoTrackedSites) + ". On other sites, save each chapter manually.",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Done", style: .default))
+        present(alert, animated: true)
+    }
+
+    @objc private func openSampleChapter() {
+        openInSafari(URL(string: "https://wanderinginn.com/2017/03/03/rw1-00/")!)
+    }
+
+    private func openInSafari(_ target: URL) {
         let inSafari = URL(string: "x-safari-\(target.absoluteString)")
         guard let inSafari else { return UIApplication.shared.open(target) }
         UIApplication.shared.open(inSafari) { opened in
@@ -716,22 +718,135 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     @objc private func openExtensionSettings() {
         if #available(iOS 26.2, *) {
             SFSafariSettings.openExtensionsSettings(forIdentifiers: [extensionBundleIdentifier]) { [weak self] error in
-                if error != nil { self?.openAppSettings() }
+                if error != nil { DispatchQueue.main.async { self?.showSettingsPath() } }
             }
         } else {
-            openAppSettings()
+            showSettingsPath()
         }
     }
 
-    private func openAppSettings() {
-        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-        UIApplication.shared.open(url)
+    private func showSettingsPath() {
+        guideExpanded = true
+        updateGuide()
+        let alert = UIAlertController(title: "Open Settings manually",
+            message: "Go to Safari → Extensions → Novel Tracker. On iOS 18 or later, look under Apps for Safari.",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
+    }
+
+    private func configureGuide() {
+        var config = UIButton.Configuration.tinted()
+        config.baseForegroundColor = AppTheme.copperDark
+        config.imagePlacement = .trailing
+        config.imagePadding = 10
+        config.title = "Step-by-step Safari guide"
+        guideButton.configuration = config
+        guideButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        guideButton.addTarget(self, action: #selector(toggleGuide), for: .touchUpInside)
+
+        setupStack.axis = .vertical
+        setupStack.spacing = 18
+        let settingsHelp: String
+        if #available(iOS 26.2, *) {
+            settingsHelp = "Switch on Allow Extension, then return here."
+        } else {
+            settingsHelp = "In Settings, open Safari → Extensions → Novel Tracker and switch on Allow Extension. On iOS 18 or later, find Safari under Apps."
+        }
+        let enable = makeSetupRow(
+            number: "1", title: "Turn on Novel Tracker",
+            detail: settingsHelp, example: extensionActionButton
+        )
+        enableStepBadge = enable.badge
+        setupStack.addArrangedSubview(enable.view)
+
+        let sample = UIButton(type: .system)
+        var link = UIButton.Configuration.tinted()
+        link.title = "Try a chapter in Safari"
+        link.image = UIImage(systemName: "safari")
+        link.imagePadding = 6
+        link.baseForegroundColor = AppTheme.copperDark
+        sample.configuration = link
+        sample.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        sample.addTarget(self, action: #selector(openSampleChapter), for: .touchUpInside)
+        setupStack.addArrangedSubview(makeSetupRow(
+            number: "2", title: "Open a chapter",
+            detail: "Use your own novel or try chapter 1.00 of The Wandering Inn.", example: sample
+        ).view)
+        setupStack.addArrangedSubview(makeSetupRow(
+            number: "3", title: "Allow site access",
+            detail: "Tap the Page Menu beside the address in Safari. On older versions, look for aA.",
+            example: accessExamples()
+        ).view)
+        setupStack.addArrangedSubview(makeSetupRow(
+            number: "4", title: "Save your place",
+            detail: "Check the title and chapter in the Safari popup, then tap Save bookmark.",
+            example: SafariGuideImage("SafariPopup", width: 428, visible: 638...846,
+                highlight: CGRect(x: 17, y: 785, width: 394, height: 54))
+        ).view)
+        setupStack.addArrangedSubview(makeSetupRow(
+            number: "5", title: "Return to your chapter",
+            detail: "Open Novel Tracker again and tap the books icon at the top right.",
+            example: libraryExamples()
+        ).view)
+    }
+
+    private func accessExamples() -> UIStackView {
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 8
+        stack.addArrangedSubview(SafariGuideImage("SafariBar", width: 248, visible: 0...48,
+            highlight: CGRect(x: 3, y: 3, width: 42, height: 42)))
+        stack.addArrangedSubview(guideCaption("Tap Novel Tracker. If it’s missing, turn it on in Manage Extensions."))
+        stack.addArrangedSubview(SafariGuideImage("SafariMenu", width: 428, visible: 561...926,
+            highlight: CGRect(x: 19, y: 788, width: 390, height: 57)))
+        stack.addArrangedSubview(guideCaption("If asked, tap Always Allow… and choose just this site. For temporary access, choose Allow for One Day."))
+        stack.addArrangedSubview(SafariGuideImage("SafariPermission", width: 320, visible: 203...378,
+            highlight: CGRect(x: 12, y: 262, width: 296, height: 56)))
+        return stack
+    }
+
+    private func libraryExamples() -> UIStackView {
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 8
+        stack.addArrangedSubview(SafariGuideImage("SafariPopup", width: 428, visible: 430...567,
+            highlight: CGRect(x: 365, y: 509, width: 47, height: 47)))
+        stack.addArrangedSubview(guideCaption("Tap the right arrow beside your novel to reopen the saved chapter."))
+        stack.addArrangedSubview(SafariGuideImage("SafariLibrary", width: 428, visible: 289...394,
+            highlight: CGRect(x: 362, y: 334, width: 56, height: 56)))
+        return stack
+    }
+
+    private func guideCaption(_ text: String) -> UILabel {
+        let label = UILabel()
+        label.text = text
+        label.font = .preferredFont(forTextStyle: .subheadline)
+        label.adjustsFontForContentSizeCategory = true
+        label.textColor = AppTheme.muted
+        label.numberOfLines = 0
+        return label
+    }
+
+    @objc private func toggleGuide() {
+        guideExpanded = setupStack.isHidden
+        updateGuide()
+    }
+
+    private func updateGuide() {
+        // Stay open for a new reader returning from Settings. Respect manual
+        // toggles even when Safari reports a state change in the background.
+        let expanded = guideExpanded ?? (lastTracked == nil || extensionEnabled == false)
+        setupStack.isHidden = !expanded
+        guideButton.configuration?.image = UIImage(systemName: expanded ? "chevron.up" : "chevron.down")
+        guideButton.accessibilityValue = expanded ? "Expanded" : "Collapsed"
     }
 
     private func makeSetupRow(
         number: String,
         title: String,
-        detail: String
+        detail: String,
+        example: UIView
     ) -> (view: UIView, badge: UILabel) {
         let numberLabel = UILabel()
         numberLabel.text = number
@@ -750,22 +865,26 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
 
         let titleLabel = UILabel()
         titleLabel.text = title
-        titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        titleLabel.font = .preferredFont(forTextStyle: .headline)
+        titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.textColor = AppTheme.ink
         titleLabel.numberOfLines = 0
 
         let detailLabel = UILabel()
         detailLabel.text = detail
         detailLabel.font = .preferredFont(forTextStyle: .subheadline)
+        detailLabel.adjustsFontForContentSizeCategory = true
         detailLabel.textColor = AppTheme.muted
         detailLabel.numberOfLines = 0
 
         let textStack = UIStackView(arrangedSubviews: [
             titleLabel,
-            detailLabel
+            detailLabel,
+            example
         ])
         textStack.axis = .vertical
-        textStack.spacing = 2
+        textStack.spacing = 4
+        textStack.setCustomSpacing(8, after: detailLabel)
 
         let row = UIStackView(arrangedSubviews: [
             numberLabel,

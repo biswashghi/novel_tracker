@@ -33,7 +33,7 @@ const creative = [
 const phones = "library settings history search activity edit dark app";
 const desktop = "library popup history search continue edit dark popup-dark";
 const sets = {
-  ios: [1284, 2778, phones],
+  ios: [1284, 2778, "save resume updates search activity edit dark app"],
   ipad: [2064, 2752, desktop.replace("popup-dark", "app")],
   "duo-outer": [1398, 2034, phones],
   "duo-inner": [2853, 2007, phones],

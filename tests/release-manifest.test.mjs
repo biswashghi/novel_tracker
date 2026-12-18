@@ -90,7 +90,7 @@ test('listing verification rejects reordering, extra files, altered images and m
   await writeFile(extra, 'unexpected');
   assert.notEqual(run(['verify', manifest]).status, 0);
   await unlink(extra);
-  const shot = path.join(listing, 'ios/01-library.jpg');
+  const shot = path.join(listing, 'ios/01-save.jpg');
   await writeFile(shot, Buffer.concat([await readFile(shot), Buffer.from([1])]));
   assert.notEqual(run(['verify', manifest]).status, 0);
   await unlink(shot);
