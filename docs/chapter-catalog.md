@@ -105,6 +105,15 @@ and migration for previously installed clients.
   public entry used by other readers. Database backups follow the existing
   deployment retention schedule.
 
+## Additional public chapter lists
+
+FreeWebNovel.net uses its recent releases box. Peaches at Dusk uses the
+newest page of APV and RWP posts. Both arrive newest first. Jadefish
+Translation and Chrysanthemum Garden expose chapter links in reading order.
+Chrysanthemum Garden can include unavailable listings, so only links marked
+as having text qualify. All four use the six-hour policy and 90-second site
+spacing. See the [site matrix](site-support.md) for reader and cover limits.
+
 ## Evidence and remaining sources
 
 Local public probes on December 13, 2026 used no account credentials. The six
