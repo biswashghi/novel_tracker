@@ -5,10 +5,10 @@ name: Store release
 # is created last, once every store accepted the build, so a failed publish
 # is fixed by merging a fix; the same version simply runs again.
 #
-# What a run submits: Chrome Web Store and Firefox AMO reviews (Chrome's is
-# usually minutes), the iOS app to TestFlight, and the macOS app as an
-# unsubmitted App Store draft. Publishing waits for approval of the
-# `production` environment.
+# After production approval, Chrome and Firefox go to store review.
+# By default both Apple apps go to App Review with automatic release on
+# approval. Set "apple" to "testflight" in the version's release.json
+# to send Apple builds only to TestFlight.
 
 on:
   push:

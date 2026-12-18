@@ -10,6 +10,10 @@ const identity = {
 export default defineSite({
   id: "wattpad",
   name: "Wattpad",
+  homeCover: {
+    path: /^\/story\/\d+(?:-[^\/]+)?\/?$/,
+    selector: (id) => `img[src*="/cover/${id}-"], img[data-src*="/cover/${id}-"]`
+  },
   hosts: ["wattpad.com"],
   newChapters: chapters,
   identity

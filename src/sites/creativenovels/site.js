@@ -9,6 +9,10 @@ const identity = {
 export default defineSite({
   id: "creativenovels",
   name: "Creative Novels",
+  homeCover: {
+    path: /^\/\d+\/?$/,
+    selector: () => ".novel-cover img"
+  },
   hosts: ["creativenovels.com"],
   identity,
   policy: { reason: "Public series request timed out." }

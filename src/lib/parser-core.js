@@ -82,8 +82,27 @@
     );
   }
 
+  function coverSource(image, baseUrl) {
+    if (!image) return "";
+    // Lazy-loaded covers can still have a data URI placeholder in src.
+    for (const value of [image.dataset?.src, image.dataset?.lazySrc, image.currentSrc, image.src]) {
+      if (!value) continue;
+      try {
+        const url = new URL(value, image.baseURI || baseUrl);
+        if (url.protocol === "https:" || url.protocol === "http:") return url.href;
+      } catch {
+        // Try the next attribute.
+      }
+    }
+    return "";
+  }
+
+  function coverFrom(root, selector, baseUrl) {
+    return coverSource(root.querySelector(selector), baseUrl);
+  }
+
   function pickCoverImage(root, ogImage, selector) {
-    return ogImage || root.querySelector(selector)?.src || "";
+    return ogImage || coverFrom(root, selector);
   }
 
   function registerSiteParser(parser) {
@@ -124,7 +143,7 @@
       return missing || !pathname.startsWith("/") ? "" : normalizePathUrl(page.url.toString(), pathname);
     },
     og: (source, page) => (source.og === "image" ? page.ogImage : source.og === "title" ? page.ogTitle : ""),
-    src: (source, page) => (isText(source.src) ? querySafe(page.root, source.src, (node) => node?.src) : ""),
+    src: (source, page) => (isText(source.src) ? querySafe(page.root, source.src, (node) => coverSource(node, page.url)) : ""),
     link: (source, page) => (isText(source.link) ? querySafe(page.root, source.link, (node) => node?.href) : ""),
     titlePart: (source, page) => {
       const parts = splitNovelAndChapterTitle(page.root.title || page.ogTitle);
@@ -225,6 +244,7 @@
     getSiteParsers,
     metaContent,
     normalizePathUrl,
+    coverFrom,
     pickCoverImage,
     registerRuleSet,
     registerSiteParser,

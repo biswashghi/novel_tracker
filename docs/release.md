@@ -62,9 +62,9 @@ version already has a `v<version>` tag, and otherwise:
    - **Chrome Web Store**: the package goes to review (usually minutes). The
      API can't edit the listing, so the run's summary shows `chrome.txt` to
      paste in, and a `chrome-listing` artifact holds a versioned ZIP with the
-     ordered 1280×800 images, both tiles and upload instructions;
+     first five ordered 1280×800 browser images, both tiles and upload instructions;
    - **Firefox AMO**: the package with `firefox.txt` as its release notes,
-     and the listing's screenshots replaced when they changed;
+     and all eight browser screenshots replaced when they changed;
    - **App Store (iOS and macOS)**: each is submitted for App Review with its
      "What's New" and screenshots (when they changed), and released
      automatically once Apple approves it. The build is on TestFlight too.
@@ -154,6 +154,14 @@ The API server is deployed independently; see
 Store approvals and automatic updates lag behind the server deployment. Treat
 the version currently available in each public store as a supported production
 client, even after newer source has reached `main`.
+
+Changes to shared chapter checks can require an API deployment even when
+`server/` has no changes. The server reads the site registry in `src/sites/`
+and rejects an entire batch if any work is unknown. For example, before
+approving the 1.5.0 store release with WEBTOON support, wait for the merged
+commit to pass the **Novel Tracker API** workflow, deploy it from `main`,
+and check that [readiness](https://api.novel.bghimire.com/ready) reports the
+expected commit. Approving **Store release** does not deploy the API.
 
 For a change that affects both the API and an extension:
 

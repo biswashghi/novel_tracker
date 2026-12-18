@@ -136,7 +136,7 @@ test("autoUpdateNovelProgress skips a Patreon home page but accepts the next Pat
     novelHomeUrl: "https://www.patreon.com/c/example-author",
     lastReadChapterUrl: "https://www.patreon.com/posts/6-9-rage-against-154102223",
     lastReadChapterLabel: "6-9 rage against the",
-    coverImageUrl: "",
+    coverImageUrl: "https://example.com/custom.jpg",
     status: "active"
   });
 
@@ -166,6 +166,7 @@ test("autoUpdateNovelProgress skips a Patreon home page but accepts the next Pat
 
   const [novel] = await getNovels();
   assert.equal(novel.lastReadChapterUrl, "https://www.patreon.com/posts/6-10-how-green-154340515");
+  assert.equal(novel.coverImageUrl, "https://example.com/custom.jpg");
   assert.equal(novel.chapterHistory.length, 2);
 });
 

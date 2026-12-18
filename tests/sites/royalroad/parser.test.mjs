@@ -9,7 +9,8 @@ test("extractPageMetadataFromRoot uses Royal Road profile for fiction home URL",
     selectors: {
       ".fic-title h1": { textContent: "Elydes" },
       ".chapter-title": { textContent: "Chapter 384 - The Line" },
-      ".fiction-cover img, .thumbnail img": { src: "https://img.example/elydes.jpg" }
+      'meta[property="og:image"]': "https://img.example/logo.jpg",
+      ".fiction-cover img": { src: "data:,", dataset: { src: "/images/elydes.jpg" } }
     }
   });
 
@@ -19,6 +20,7 @@ test("extractPageMetadataFromRoot uses Royal Road profile for fiction home URL",
   );
 
   assert.equal(metadata.title, "Elydes");
+  assert.equal(metadata.coverImageUrl, "https://www.royalroad.com/images/elydes.jpg");
   assert.equal(metadata.novelHomeUrl, "https://www.royalroad.com/fiction/67742/elydes");
   assert.equal(metadata.lastReadChapterLabel, "Chapter 384 - The Line");
 });

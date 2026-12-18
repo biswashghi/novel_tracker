@@ -102,6 +102,13 @@ test("screenshots are replaced only when they changed since the previous release
     assert.equal(shouldUploadScreenshots(plan, "mac", r.dir), true);
     assert.equal(shouldUploadScreenshots(plan, "ios", r.dir), false, "only the Mac set changed");
 
+    assert.equal(shouldUploadScreenshots(plan, "firefox", r.dir), false);
+    const browser = path.join(r.dir, "store-assets/web/browser");
+    mkdirSync(browser, { recursive: true });
+    writeFileSync(path.join(browser, "01-save.jpg"), "updated");
+    r.commit("browser shot");
+    assert.equal(shouldUploadScreenshots(plan, "firefox", r.dir), true);
+
     // The version's own tag (a re-run of its release) isn't "previous".
     r.git("tag", "v1.2.0");
     assert.equal(previousReleaseTag("1.2.0", r.dir), "v1.1.0");

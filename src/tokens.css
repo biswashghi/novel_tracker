@@ -6,7 +6,7 @@
    theme (theme-init.js sets data-theme on <html>).
 ========================================================= */
 
-:root {
+:where(#appearance-dialog), :root {
   color-scheme: light;
 
   /* Surfaces */
@@ -86,7 +86,7 @@
 /* Dark palette */
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme="light"]), :root:not([data-theme="light"]) :where(#appearance-dialog) {
     color-scheme: dark;
 
     --paper: #10191d;
@@ -138,7 +138,7 @@
   }
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"] :where(#appearance-dialog), :root[data-theme="dark"] {
   color-scheme: dark;
 
   --paper: #10191d;
@@ -187,4 +187,93 @@
   --shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.3);
   --shadow-float: 0 20px 50px -12px rgba(0, 0, 0, 0.75);
   --focus-ring: 0 0 0 3px rgba(242, 152, 116, 0.4);
+}
+
+/* =========================================================
+   ACCENT COLORS
+   Preview choices inside the dialog before saving to the root.
+========================================================= */
+
+:root[data-accent="jade"], #appearance-dialog[data-accent="jade"] {
+  --copper: #2f7a62; --copper-hover: #256350; --copper-ink: #1f5a47;
+  --copper-soft: #dcefe7; --copper-wash: rgba(47, 122, 98, 0.07); --copper-faint: #eef7f2;
+  --fill: var(--copper); --fill-hover: var(--copper-hover);
+}
+:root[data-accent="indigo"], #appearance-dialog[data-accent="indigo"] {
+  --copper: #4453a8; --copper-hover: #36438c; --copper-ink: #2f3b7d;
+  --copper-soft: #e2e5f6; --copper-wash: rgba(68, 83, 168, 0.07); --copper-faint: #f0f1fa;
+  --fill: var(--copper); --fill-hover: var(--copper-hover);
+}
+:root[data-accent="plum"], #appearance-dialog[data-accent="plum"] {
+  --copper: #8a3d78; --copper-hover: #723163; --copper-ink: #6a2c5c;
+  --copper-soft: #f2e0ec; --copper-wash: rgba(138, 61, 120, 0.07); --copper-faint: #f8eef5;
+  --fill: var(--copper); --fill-hover: var(--copper-hover);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-accent="jade"]:not([data-theme="light"]), :root:not([data-theme="light"]) #appearance-dialog[data-accent="jade"] {
+    --copper: #6fcca9; --copper-hover: #8fdbbf; --copper-ink: #a6e6cd;
+    --copper-soft: #1c3229; --copper-wash: rgba(111, 204, 169, 0.1); --copper-faint: #16231e;
+    --fill: #6fcca9; --fill-hover: #8fdbbf;
+  }
+  :root[data-accent="indigo"]:not([data-theme="light"]), :root:not([data-theme="light"]) #appearance-dialog[data-accent="indigo"] {
+    --copper: #9aa8f2; --copper-hover: #b3bef7; --copper-ink: #c5cdfa;
+    --copper-soft: #232842; --copper-wash: rgba(154, 168, 242, 0.1); --copper-faint: #191c2c;
+    --fill: #9aa8f2; --fill-hover: #b3bef7;
+  }
+  :root[data-accent="plum"]:not([data-theme="light"]), :root:not([data-theme="light"]) #appearance-dialog[data-accent="plum"] {
+    --copper: #e09acb; --copper-hover: #ecb3db; --copper-ink: #f2c5e4;
+    --copper-soft: #3a2333; --copper-wash: rgba(224, 154, 203, 0.1); --copper-faint: #241820;
+    --fill: #e09acb; --fill-hover: #ecb3db;
+  }
+}
+
+:root[data-theme="dark"][data-accent="jade"], :root[data-theme="dark"] #appearance-dialog[data-accent="jade"] {
+  --copper: #6fcca9; --copper-hover: #8fdbbf; --copper-ink: #a6e6cd;
+  --copper-soft: #1c3229; --copper-wash: rgba(111, 204, 169, 0.1); --copper-faint: #16231e;
+  --fill: #6fcca9; --fill-hover: #8fdbbf;
+}
+:root[data-theme="dark"][data-accent="indigo"], :root[data-theme="dark"] #appearance-dialog[data-accent="indigo"] {
+  --copper: #9aa8f2; --copper-hover: #b3bef7; --copper-ink: #c5cdfa;
+  --copper-soft: #232842; --copper-wash: rgba(154, 168, 242, 0.1); --copper-faint: #191c2c;
+  --fill: #9aa8f2; --fill-hover: #b3bef7;
+}
+:root[data-theme="dark"][data-accent="plum"], :root[data-theme="dark"] #appearance-dialog[data-accent="plum"] {
+  --copper: #e09acb; --copper-hover: #ecb3db; --copper-ink: #f2c5e4;
+  --copper-soft: #3a2333; --copper-wash: rgba(224, 154, 203, 0.1); --copper-faint: #241820;
+  --fill: #e09acb; --fill-hover: #ecb3db;
+}
+
+/* The picker keeps the original hex. theme-init calculates contrasting
+   foreground shades and CSS follows system and manual theme changes. */
+:root[data-accent="custom"], #appearance-dialog[data-accent="custom"] {
+  --copper: var(--custom-light, #ad472e);
+  --copper-hover: color-mix(in srgb, var(--copper), var(--ink) 22%);
+  --copper-ink: var(--copper-hover);
+  --copper-soft: color-mix(in srgb, var(--copper) 14%, var(--sheet));
+  --copper-wash: color-mix(in srgb, var(--copper) 9%, transparent);
+  --copper-faint: color-mix(in srgb, var(--copper) 6%, var(--sheet));
+  --fill: var(--copper);
+  --fill-hover: var(--copper-hover);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-accent="custom"]:not([data-theme="light"]),
+  :root:not([data-theme="light"]) #appearance-dialog[data-accent="custom"] {
+    --copper: var(--custom-dark, #f29874);
+  }
+}
+:root[data-theme="dark"][data-accent="custom"],
+:root[data-theme="dark"] #appearance-dialog[data-accent="custom"] {
+  --copper: var(--custom-dark, #f29874);
+}
+:root[data-type="modern"], #appearance-dialog[data-type="modern"] {
+  --font-display: var(--font-ui);
+}
+:root[data-type="book"], #appearance-dialog[data-type="book"] {
+  --font-display: Georgia, "Iowan Old Style", serif;
+  font-family: var(--font-display);
+}
+
+:root[data-accent], #appearance-dialog[data-accent] {
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--fill) 30%, transparent);
 }

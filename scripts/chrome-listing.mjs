@@ -6,10 +6,10 @@
 // 1280x800 copies in <out-dir> for the release to attach as an artifact.
 //
 // Usage: node scripts/chrome-listing.mjs <out-dir>
-import { appendFileSync, mkdirSync, readdirSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { SCREENSHOT_SETS, loadReleasePlan, packageVersion, shouldUploadScreenshots } from "./release-plan.mjs";
+import { CHROME_SCREENSHOT_LIMIT, SCREENSHOT_SETS, loadReleasePlan, packageVersion, shouldUploadScreenshots } from "./release-plan.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = path.resolve(process.argv[2] || "chrome-listing");
@@ -32,15 +32,12 @@ if (plan.notes.chrome) {
 
 // Chrome shows the same captures as Firefox.
 if (shouldUploadScreenshots(plan, "firefox")) {
-  const { default: sharp } = await import("sharp");
   mkdirSync(outDir, { recursive: true });
   let count = 0;
   for (const directory of SCREENSHOT_SETS.firefox) {
     for (const name of readdirSync(path.join(root, directory)).filter((file) => /\.(jpe?g|png)$/i.test(file)).sort()) {
-      await sharp(path.join(root, directory, name))
-        .resize(1280, 800, { fit: "cover" })
-        .jpeg({ quality: 88 })
-        .toFile(path.join(outDir, name.replace(/\.\w+$/, ".jpg")));
+      if (count >= CHROME_SCREENSHOT_LIMIT) break;
+      copyFileSync(path.join(root, directory, name), path.join(outDir, name));
       count += 1;
     }
   }

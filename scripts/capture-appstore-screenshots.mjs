@@ -8,7 +8,8 @@
 // concept... marketing materials that do not reflect the UI are not
 // appropriate"). Everything here is a real capture of the real UI.
 //
-// Devices are chosen so every required size comes out native, with no rescaling:
+// Opening panels frame iPhone, iPad and Mac captures with type and magnified
+// details. The rest are full-screen captures. All outputs use native sizes:
 //   iPad Pro 13-inch  -> 2064x2752 (13-inch iPad slot)
 //   iPhone 14 Plus    -> 1284x2778 (6.5-inch iPhone slot)
 //   Mac 1440x900 @2x  -> 2880x1800 (Mac slot)
@@ -20,6 +21,7 @@
 //   npm run build            # dist/ must exist and be a production build
 //   node scripts/capture-appstore-screenshots.mjs [--device=ipad|iphone|mac] [--keep-devices]
 //   node scripts/capture-appstore-screenshots.mjs --serve   # preview the harness pages
+//   node scripts/capture-appstore-screenshots.mjs --device=iphone --app-only
 //
 // The container app is captured from a simulator build (set
 // NOVEL_TRACKER_APP_PATH); the library and popup are served over loopback and
@@ -36,6 +38,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import sharp from "sharp";
+import { renderOpening } from "./app-store-gallery.mjs";
 import { duoProfiles } from "./duo-layouts.mjs";
 
 const run = promisify(execFile);
@@ -51,6 +54,7 @@ const ORIGIN = `http://localhost:${PORT}`;
 const BUNDLE_ID = "app.noveltracker.extension";
 const keepDevices = process.argv.includes("--keep-devices");
 const serveOnly = process.argv.includes("--serve");
+const appOnly = process.argv.includes("--app-only");
 const deviceKey = process.argv
   .find((argument) => argument.startsWith("--device="))
   ?.split("=")[1];
@@ -101,14 +105,29 @@ if (!devicesToCapture.length) {
   );
 }
 
-// Library first and saving a chapter second: Apple requires the majority to
-// show the app in use and weights the earliest ones most. The Mac has no
-// container-app shot (the extension is the product there), so it closes on the
-// popup in dark mode instead. Every path must differ from the one before it,
-// since that is how the open tab knows to move on.
-//
-// On iPhone, opening the real Safari popup sheet requires manual taps.
-// Show the shipping chapter settings here so the complete set is repeatable.
+// The three standard Apple galleries share an opening. Browser stores share
+// those panels at 1280×800. Duo retains its own order. Each path change advances the Safari tab.
+const opening = [
+  { name: "save", path: "save.html" },
+  { name: "resume", path: "capture.html?before" },
+  { name: "updates", path: "capture.html" },
+];
+const wideGallery = [
+  ...opening,
+  { name: "search", path: "capture.html?q=cultivation" },
+  { name: "appearance", path: "capture.html?appearance" },
+  { name: "edit", path: "capture.html?edit=n2" },
+  { name: "dark", path: "capture.html?dark", dark: true },
+];
+// Chrome takes the first five. Firefox also shows search, editing and history.
+const browserGallery = [
+  ...opening,
+  { name: "appearance", path: "capture.html?appearance" },
+  { name: "dark", path: "capture.html?dark", dark: true, accent: "jade" },
+  { name: "search", path: "capture.html?q=cultivation" },
+  { name: "edit", path: "capture.html?edit=n2" },
+  { name: "history", path: "capture.html?history=n1" },
+];
 const SHOTS = [
   { name: "library", path: "capture.html" },
   { name: "settings", path: "capture.html?settings", only: ["iphone"] },
@@ -359,7 +378,10 @@ function captureHarness(optionsHtml) {
       window.browser = {
         storage: { local: {
           async get(keys) {
-            return Object.fromEntries([].concat(keys).map(key => [key, JSON.parse(localStorage.getItem(key) || "null") ?? undefined]));
+            const requested = [].concat(keys);
+            return Object.fromEntries(requested
+              .filter(key => location.search !== "?before" || key !== "novel-tracker:new-chapters")
+              .map(key => [key, JSON.parse(localStorage.getItem(key) || "null") ?? undefined]));
           },
           async set(items) {
             for (const [key, value] of Object.entries(items)) localStorage.setItem(key, JSON.stringify(value));
@@ -413,6 +435,7 @@ function captureHarness(optionsHtml) {
         if (history) {
           const details = card(history)?.querySelector("details.history");
           if (details) {
+            card(history).querySelector('.card-toggle[aria-expanded="false"]')?.click();
             details.open = true;
             reveal(card(history));
           }
@@ -421,8 +444,13 @@ function captureHarness(optionsHtml) {
         if (edit && card(edit)) {
           // The class the Edit button sets, without focusing a field, so
           // no software keyboard covers the form.
+          card(edit).querySelector('.card-toggle[aria-expanded="false"]')?.click();
           card(edit).classList.add("editing");
           reveal(card(edit));
+        }
+        if (params.has("appearance")) {
+          document.getElementById("appearance-open").click();
+          document.querySelector('[data-accent-choice="indigo"]').click();
         }
         const scroll = params.get("scroll");
         if (scroll) {
@@ -472,7 +500,7 @@ location.replace("capture.html");
 </script>`;
 }
 
-function popupHarness(popupHtml, novels) {
+function popupHarness(popupHtml, novels, firstSave = false) {
   const metadata = {
     title: "The Lantern Archivist",
     sourceSite: "www.royalroad.com",
@@ -484,6 +512,10 @@ function popupHarness(popupHtml, novels) {
     coverImageUrl: `${ORIGIN}/covers/n1.svg`,
     status: "active",
   };
+  if (firstSave) {
+    metadata.lastReadChapterUrl = metadata.novelHomeUrl + "/chapter/212";
+    metadata.lastReadChapterLabel = "Chapter 212: Ash and Ledger";
+  }
   const stub = `    <script>
       window.browser = {
         tabs: { query: async () => [{ id: 1, url: ${JSON.stringify(metadata.lastReadChapterUrl)} }] },
@@ -514,14 +546,15 @@ function popupHarness(popupHtml, novels) {
   return popupHtml.replace("</head>", stub + "</head>");
 }
 
-function chapterPage() {
+function chapterPage(firstSave = false) {
+  const chapter = firstSave ? "Chapter 212" : "Chapter 213";
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>The Lantern Archivist — Chapter 213</title>
+  <title>The Lantern Archivist — ${chapter}</title>
 ${FOLLOW}
   <style>
     * { box-sizing: border-box; }
@@ -601,8 +634,8 @@ ${FOLLOW}
 <body>
   <article>
     <div class="eyebrow">The Lantern Archivist</div>
-    <h1>Chapter 213</h1>
-    <h2>A Door of Embers</h2>
+    <h1>${chapter}</h1>
+    <h2>${firstSave ? "Ash and Ledger" : "A Door of Embers"}</h2>
     <p>The archive door had never opened for fire. Mira rested her palm against the warm brass seal and listened as the shelves whispered her name.</p>
     <p>Beyond the threshold, a single lantern burned without oil, throwing long copper shadows across a ledger that had been waiting for her.</p>
     <p>She counted the entries twice. Every page she had ever read was there, in her own hand, down to the one she had abandoned on the night the tide came in.</p>
@@ -615,7 +648,7 @@ ${FOLLOW}
   <script>
     // Safari sizes an extension popover or sheet to its content; do the same here.
     const frame = document.querySelector(".extension-popup iframe");
-    frame.src = "popup-frame.html" + location.search;
+    frame.src = "${firstSave ? "save-frame" : "popup-frame"}.html" + location.search;
     frame.addEventListener("load", () => {
       const fit = () => {
         const height = frame.contentDocument.body.scrollHeight;
@@ -746,7 +779,7 @@ async function ensureDevice(device) {
 function shotFile(device, index, shot) {
   return path.join(
     previewDuo || previewDesktop ? path.join(rootDir, "build", deviceKey) : outDir,
-    device.folder,
+    previewDesktop ? "browser" : device.folder,
     `${String(index).padStart(2, "0")}-${shot.name}.jpg`,
   );
 }
@@ -818,9 +851,12 @@ async function captureSimulator(device, shots, appPath, state) {
   await ensureDevice(device);
   let index = 0;
   let tabOpen = false;
+  const frames = [];
+  const targets = [];
 
   for (const shot of shots) {
     index += 1;
+    if (appOnly && !shot.app) continue;
     const target = shotFile(device, index, shot);
     const raw = path.join(rootDir, "build", device.name + "-shot.png");
     console.log(`Capturing ${device.key}: ${shot.name}...`);
@@ -869,10 +905,11 @@ async function captureSimulator(device, shots, appPath, state) {
         throw Error("Safari did not render " + shot.path);
       }
     }
-    // Let the system chrome and scroll animations settle.
-    await new Promise((resolve) =>
-      setTimeout(resolve, shot.app ? 6000 : index === 1 ? 20000 : 3000),
-    );
+    // On a fresh boot, allow first-run system banners to disappear even
+    // when skipping the Safari captures and launching directly into the app.
+    const firstDelay = !device.side ? 55000 : 20000;
+    const delay = shot.app ? 6000 : index === 1 ? firstDelay : 3000;
+    await new Promise((resolve) => setTimeout(resolve, appOnly ? 22000 : delay));
 
     await simctl([
       "io",
@@ -882,9 +919,18 @@ async function captureSimulator(device, shots, appPath, state) {
       raw,
     ]);
     await assertSize(device, raw);
-    await sharp(raw)
-      .jpeg({ quality: 92, chromaSubsampling: "4:4:4" })
-      .toFile(target);
+    if (opening.includes(shot)) {
+      frames.push(await readFile(raw));
+      targets.push(target);
+      if (frames.length === opening.length) {
+        await renderOpening(device.key, frames, targets);
+        for (const file of targets) await assertSize(device, file);
+      }
+    } else {
+      await sharp(raw)
+        .jpeg({ quality: 92, chromaSubsampling: "4:4:4" })
+        .toFile(target);
+    }
     await rm(raw, { force: true });
     console.log(
       `${path.relative(rootDir, target)}  ${device.size}  (${shot.name})`,
@@ -899,6 +945,8 @@ async function captureBrowser(device, shots, state) {
   const { chromium } = await import("@playwright/test");
   const browser = await chromium.launch();
   try {
+    const frames = [];
+    const targets = [];
     let index = 0;
     for (const shot of shots) {
       index += 1;
@@ -915,11 +963,16 @@ async function captureBrowser(device, shots, state) {
         colorScheme: shot.dark ? "dark" : "light",
       });
       const page = await context.newPage();
+      if (shot.accent) {
+        await page.addInitScript(accent => {
+          localStorage.setItem("novel-tracker:appearance", JSON.stringify({ accent }));
+        }, shot.accent);
+      }
       // Every context starts with empty storage, so seed it first.
       state.current = shot.path;
       await page.goto(`${ORIGIN}/seed.html`);
       await page.waitForURL(`${ORIGIN}/${shot.path}`);
-      if (shot.path.startsWith("chapter.html")) {
+      if (shot.path.startsWith("chapter.html") || shot.path === "save.html") {
         await page
           .frameLocator("iframe")
           .locator("#save-button:not([disabled])")
@@ -999,12 +1052,17 @@ async function captureBrowser(device, shots, state) {
           `${device.key} produced ${meta.width}x${meta.height}, expected ${device.size}.`,
         );
       }
-      const jpeg = image.jpeg({ quality: 92, chromaSubsampling: "4:4:4" });
-      if (previewDesktop) {
-        await sharp(await jpeg.toBuffer()).resize(1280, 800).jpeg({ quality: 88 }).toFile(target);
-      } else {
-        await jpeg.toFile(target);
+      if (opening.includes(shot)) {
+        frames.push(png);
+        targets.push(target);
+        if (frames.length === opening.length) {
+          await renderOpening(device.key, frames, targets, previewDesktop ? 1280 : undefined);
+          for (const file of targets) await assertSize(previewDesktop ? { ...device, size: "1280x800" } : device, file);
+        }
+        continue;
       }
+      if (previewDesktop) image.resize(1280, 800);
+      await image.jpeg({ quality: 92, chromaSubsampling: "4:4:4" }).toFile(target);
       console.log(
         `${path.relative(rootDir, target)}  ${previewDesktop ? "1280x800" : device.size}  (${shot.name})`,
       );
@@ -1052,6 +1110,8 @@ async function main() {
       "capture.html": captureHarness(optionsHtml),
       "seed.html": seedPage(novels),
       "chapter.html": chapterPage(),
+      "save.html": chapterPage(true),
+      "save-frame.html": popupHarness(popupHtml, [], true),
       "popup-frame.html": popupHarness(popupHtml, novels),
       ...covers,
     },
@@ -1067,16 +1127,22 @@ async function main() {
 
   try {
     for (const device of devicesToCapture) {
+      if (appOnly && device.browser) continue;
       if (!layoutsOnly) await mkdir(path.dirname(shotFile(device, 1, SHOTS[0])), {
         recursive: true,
       });
-      const shots = SHOTS.filter(
+      let shots = SHOTS.filter(
         (shot) =>
           (!layoutsOnly || ["library", "settings", "popup", "edit"].includes(shot.name)) &&
           !(device.browser && shot.app) &&
           (!shot.only ||
             shot.only.includes(device.side ? "iphone" : device.key)),
       );
+      if (device.key === "iphone") shots.splice(0, opening.length, ...opening);
+      if (device.key === "ipad") shots = [...wideGallery, { name: "app", app: true }];
+      if (device.key === "mac" && !layoutsOnly && !previewDesktop)
+        shots = [...wideGallery, { name: "history", path: "capture.html?history=n1" }];
+      if (previewDesktop) shots = browserGallery;
       if (device.browser) await captureBrowser(device, shots, state);
       else {
         const originalName = device.name;

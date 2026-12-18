@@ -8,7 +8,7 @@
       title: [{ text: [".info h3", ".book h3", ".truyen-title", "h1"] }, { slug: "novelSlug" }],
       novelHomeUrl: [{ path: "/b/{novelSlug}" }],
       lastReadChapterLabel: [{ text: [".chr-title", ".chapter-title", "h1", "h2"] }, { og: "title" }],
-      coverImageUrl: [{ og: "image" }, { src: ".book img, .info img" }]
+      coverImageUrl: [{ src: ".book img" }, { og: "image" }, { src: ".info img" }]
     }
   });
 })();

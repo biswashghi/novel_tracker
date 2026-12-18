@@ -155,6 +155,21 @@ app_controller_path="$generated_app_dir/Shared (App)/ViewController.swift"
 
 node "$root_dir/scripts/safari-controller.mjs" > "$app_controller_path"
 
+# The converter recreates this catalog on every build. Keep the guide
+# captures out of the extensions and restrict them to iOS devices.
+for source in "$root_dir"/safari-native/Guide/*.png; do
+  name="$(basename "$source" .png)"
+  imageset="$generated_app_dir/Shared (App)/Assets.xcassets/$name.imageset"
+  mkdir -p "$imageset"
+  cp "$source" "$imageset/$name.png"
+  cat > "$imageset/Contents.json" <<EOF
+{
+  "images": [{ "idiom": "universal", "platform": "ios", "filename": "$name.png" }],
+  "info": { "author": "xcode", "version": 1 }
+}
+EOF
+done
+
 echo "Installed Safari native authentication and session bridge"
 
 # Verify the correct handler was copied.

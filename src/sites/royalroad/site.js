@@ -14,6 +14,10 @@ const identity = {
 export default defineSite({
   id: "royalroad",
   name: "Royal Road",
+  homeCover: {
+    path: /^\/fiction\/\d+\/[^\/]+\/?$/,
+    selector: () => ".fiction-cover img, img.thumbnail"
+  },
   hosts: ["royalroad.com"],
   newChapters: chapters,
   identity

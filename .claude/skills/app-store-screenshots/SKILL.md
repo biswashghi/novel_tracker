@@ -36,7 +36,7 @@ Check the diff, run `npm run store:bundle`, then commit the reviewed files.
 The approval command has no effect on GitHub environments or store publishing.
 
 The following steps are for updating individual tracked examples. After
-a partial refresh, run `npm run store:assets` and
+a partial refresh, run `npm run store:desktop:preview`, `npm run store:assets` and
 `node scripts/listing-assets.mjs --fresh` to rebuild the review folder
 from the Apple examples before reviewing and updating checksums.
 
@@ -70,8 +70,13 @@ What the script handles (don't re-solve these):
 
 - **Fresh simulators every run** use unique names and only this run's UUIDs
   for boot, capture and cleanup. Use `--keep-devices` for inspection.
-- **iPhone slot 02** shows the real library settings panel. The iPhone Safari
-  popup is a separate system sheet and is never simulated in a listing image.
+- **iPhone, iPad and Mac slots 01–03** show Save, Continue, then new chapters. The capture
+  harness loads the shipping popup in a bottom sheet on iPhone or a popover on larger screens.
+  Safari's sheet presentation is simulated. Compare it with the extension
+  on each platform before submission. The library uses separate before/after
+  samples so the new chapter badge appears only in the third panel.
+  `scripts/app-store-gallery.mjs` frames these captures in Chromium. If the
+  library layout changes, check the button and badge crops at full size.
 - **One Safari tab**: `openurl` opens a new tab per call, so it opens
   `seed.html` once and every page polls `/__shot` to follow the script.
 - **Safari's first-run tip** is hidden with the global default
@@ -85,7 +90,7 @@ What the script handles (don't re-solve these):
 Run `npm run store:assets`. Look at every screenshot in
 `build/brand/captures.jpg` for loading screens, Safari tips, clipping,
 incorrect covers or stale UI. Inspect the native JPEGs at full size if needed.
-The iPad popup and continue shots use the shipping popup in a scripted
+The iPad and Mac Save shots use the shipping popup in a scripted
 popover. Check their presentation against Safari on iPad before submission.
 
 ## iPhone Duo

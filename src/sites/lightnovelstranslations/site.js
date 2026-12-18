@@ -10,6 +10,10 @@ const identity = {
 export default defineSite({
   id: "lightnovelstranslations",
   name: "Light Novels Translations",
+  homeCover: {
+    path: /^\/novel\/[^\/]+\/?$/,
+    selector: () => ".novel-image img, .novel-cover img"
+  },
   hosts: ["lightnovelstranslations.com"],
   newChapters: chapters,
   identity,

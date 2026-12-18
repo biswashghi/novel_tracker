@@ -15,6 +15,12 @@ can be corrected.
 - Capture novel title, source site, chapter label, cover image URL, and reading status.
 - Automatically update tracked novels when matching chapter URLs change.
 - Browse, search, sort, edit, delete, and reopen novels from the library page.
+- In Cards and all phone layouts, use the arrow to resume reading and the caret to open book details.
+  New chapter counts appear on the cover in compact rows.
+- Choose a free accent color, layout and typeface in **Settings → Appearance**.
+  Preferences stay in the current browser profile. No account is required.
+- Look up missing covers on supported public book pages as you scroll. Turn
+  this off in **Settings → Find missing covers**.
 - Keep a per-novel chapter history trail.
 - Export and import JSON backups.
 - Work without an account and keep reading data local to the browser profile.

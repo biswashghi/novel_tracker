@@ -10,6 +10,10 @@ const identity = {
 export default defineSite({
   id: "readnovelfull",
   name: "ReadNovelFull",
+  homeCover: {
+    path: /^\/[^\/]+\.html$/,
+    selector: () => ".book img"
+  },
   hosts: ["readnovelfull.com"],
   newChapters: chapters,
   identity,

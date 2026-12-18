@@ -13,6 +13,10 @@ const identity = {
 export default defineSite({
   id: "fanfiction",
   name: "FanFiction.net",
+  homeCover: {
+    path: /^\/s\/\d+\/?$/,
+    selector: () => "#profile_top img.cimage"
+  },
   hosts: ["www.fanfiction.net", "m.fanfiction.net"],
   subdomains: false,
   identity,

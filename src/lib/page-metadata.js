@@ -18,7 +18,9 @@
       hostname,
       segments,
       canonicalHref: docRoot.querySelector('link[rel="canonical"]')?.href || "",
-      ogImage: core.metaContent(docRoot, "og:image"),
+      // Some pages publish a site favicon before the actual book image.
+      ogImage: docRoot.querySelector('meta[property="og:image" i]:not([content*="favicon" i])')?.content ||
+        core.metaContent(docRoot, "og:image").replace(/^.*favicon.*$/i, ""),
       ogTitle,
       pageTitle: core.cleanTitle(ogTitle || docRoot.title || ""),
       core
@@ -43,7 +45,7 @@
         core.firstText(root, [".chapter-title", ".chr-title", ".reading-detail .title", "h1", "h2"]) ||
         pageTitle,
       coverImageUrl:
-        core.metaContent(root, "og:image") ||
+        context.ogImage ||
         root.querySelector('img[alt*="cover" i]')?.src ||
         ""
     };

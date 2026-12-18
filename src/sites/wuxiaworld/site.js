@@ -10,6 +10,10 @@ const identity = {
 export default defineSite({
   id: "wuxiaworld",
   name: "Wuxiaworld",
+  homeCover: {
+    path: /^\/novel\/[^\/]+\/?$/,
+    selector: () => "img[src*='/images/covers/']"
+  },
   hosts: ["wuxiaworld.com"],
   newChapters: chapters,
   identity,

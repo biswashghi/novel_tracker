@@ -13,6 +13,7 @@ test('linking a novel shows it on the other card, and unlinking brings it back',
   await expect(cards).toHaveCount(2);
 
   const webnovelCard = cards.filter({ has: page.locator('.meta-source', { hasText: 'webnovel.com' }) });
+  await webnovelCard.locator('.card-toggle').click();
   await webnovelCard.getByRole('button', { name: 'Edit' }).click();
   await webnovelCard.locator('select[name="aliasOf"]').selectOption({ label: 'Shadow Slave (novelbin.com)' });
   await webnovelCard.getByRole('button', { name: 'Save changes' }).click();
@@ -20,6 +21,7 @@ test('linking a novel shows it on the other card, and unlinking brings it back',
   await expect(cards).toHaveCount(1);
   await expect(cards.locator('.also-on')).toContainText('webnovel.com · Chapter 118');
 
+  await cards.locator('.card-toggle').click();
   await cards.locator('.also-on-unlink').click();
   await expect(cards).toHaveCount(2);
 });

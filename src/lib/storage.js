@@ -497,7 +497,12 @@ export async function autoUpdateNovelProgress(input) {
     novelId: existing.id,
     generation: raw.generation,
     type: "novel.patch",
-    payload: novelFields({ ...input, novelHomeUrl: nextHomeUrl || currentHomeUrl }, existing, now)
+    payload: novelFields({
+      ...input,
+      novelHomeUrl: nextHomeUrl || currentHomeUrl,
+      // A chapter may omit the cover or advertise a generic site image.
+      coverImageUrl: existing.coverImageUrl || input.coverImageUrl
+    }, existing, now)
   });
   const event = toEvent({
     url: nextChapterUrl,
