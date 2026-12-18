@@ -88,6 +88,7 @@ test('library page lists, edits, and deletes a saved novel', async ({ context, e
   await optionsPage.setViewportSize({ width: 1280, height: 800 });
 
   // Edit: rename the novel and confirm the change persists after re-render.
+  await card.locator('.card-toggle').click();
   await card.locator('button[data-action="edit"]').click();
   const titleInput = card.locator('input[name="title"]');
   await titleInput.fill('Test Fiction (renamed)');
@@ -106,6 +107,7 @@ test('library page lists, edits, and deletes a saved novel', async ({ context, e
   await expect(optionsPage.locator('#toast')).toBeHidden();
 
   // Delete again and restore from Recently deleted instead.
+  await renamedCard.locator('.card-toggle').click();
   await renamedCard.locator('button[data-action="delete"]').click();
   await expect(optionsPage.locator('.card', { hasText: 'Test Fiction' })).toHaveCount(0);
   const trash = optionsPage.locator('#trash');

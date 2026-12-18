@@ -109,6 +109,7 @@ test('two devices signed into the same account converge on the same novel state'
     // (docs/sync-api.md) should propagate that write to device A rather than
     // losing it the next time device A syncs its own (unrelated) state.
     const cardB = optionsB.locator('.card', { hasText: 'Test Fiction' });
+    await cardB.locator('.card-toggle').click();
     await cardB.locator('button[data-action="edit"]').click();
     await cardB.locator('select[name="status"]').selectOption('paused');
     await cardB.locator('form[data-form="edit"] button[type="submit"]').click();

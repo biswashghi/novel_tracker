@@ -2024,6 +2024,179 @@ a.top-action {
   }
 }
 
+/* Shared by the library and the isolated appearance preview. */
+.collapsible .title-block {
+  margin-bottom: 4px;
+}
+
+/* Stack both controls against the card edge, clear of wrapping text. */
+.collapsible .card .title-row,
+.collapsible .card .progress-row {
+  padding-right: 52px;
+}
+
+.collapsible .card-toggle,
+.collapsible .content > .actions [data-action="open"] {
+  position: absolute;
+  right: var(--control-inset, 0px);
+  width: 44px;
+  height: 44px;
+}
+
+.collapsible .card-toggle {
+  top: var(--caret-top, 5px);
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+}
+
+.collapsible .card-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+
+.collapsible .card-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+  color: var(--copper-ink);
+}
+
+.collapsible .card.editing .card-toggle {
+  display: none;
+}
+
+.collapsible .title-block h2 {
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.collapsible .content:has(.card-toggle[aria-expanded="true"]) .chapter-pill-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.collapsible .content:has(.card-toggle[aria-expanded="false"]) {
+  gap: var(--summary-gap, 4px);
+  justify-content: center;
+}
+
+.collapsible .content:has(.card-toggle[aria-expanded="false"]) h2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.collapsible .content:has(.card-toggle[aria-expanded="false"]) > :is(.also-on, .tag-chips, .notes-preview, .history),
+.collapsible .content:has(.card-toggle[aria-expanded="false"]) .progress-count,
+.collapsible .content:has(.card-toggle[aria-expanded="false"]) > .actions .icon-button,
+.collapsible .content > .actions [data-action="open"] > :not(.continue-icon) {
+  display: none;
+}
+
+.collapsible .content:has(.card-toggle[aria-expanded="false"]) > .actions {
+  display: contents;
+}
+
+.collapsible .content > .actions [data-action="open"] {
+  top: calc(var(--caret-top, 5px) + 46px);
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill);
+  box-shadow: none;
+  color: var(--on-fill);
+}
+
+.collapsible .content > .actions [data-action="open"]:hover {
+  background: var(--fill-hover);
+}
+
+.collapsible .content > .actions [data-action="open"] .continue-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  transform: none;
+}
+
+.collapsible .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* Keep the same latest-chapter link and full accessible label.
+   Expanded rows retain time estimates and linked-site details. */
+:is(:root:not([data-layout="shelf"]) .library.collapsible, #appearance-dialog:not([data-layout="shelf"]) .appearance-preview.collapsible) .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill[data-badge] {
+  position: absolute;
+  top: calc(var(--row-pad) + var(--cover-height) - 18px);
+  left: calc(var(--cover-inset, 0px) + var(--cover-width) / 2);
+  transform: translateX(-50%);
+  justify-content: center;
+  min-height: 24px;
+  padding: 2px 5px;
+  border: 2px solid var(--badge-border, var(--paper));
+  background: var(--info);
+  color: var(--sheet);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+:is(:root:not([data-layout="shelf"]) .library.collapsible, #appearance-dialog:not([data-layout="shelf"]) .appearance-preview.collapsible) .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill[data-badge] > * {
+  display: none;
+}
+
+:is(:root:not([data-layout="shelf"]) .library.collapsible, #appearance-dialog:not([data-layout="shelf"]) .appearance-preview.collapsible) .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill[data-badge]::before {
+  content: attr(data-badge);
+}
+
+.collapsible .content:has(.card-toggle[aria-expanded="false"]) .chapter-pill {
+  background: transparent;
+  color: var(--ink-soft);
+  padding: 0;
+}
+
+.collapsible .content:has(.card-toggle[aria-expanded="false"]) .chapter-pill-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
+@media (min-width: 561px) {
+  .library.collapsible {
+    align-items: start;
+  }
+
+  .collapsible .card {
+    --control-inset: 12px;
+    --caret-top: 20px;
+    --cover-inset: 16px;
+    --row-pad: 15px;
+    --cover-width: 72px;
+    --cover-height: 100px;
+    --summary-gap: 7px;
+    --badge-border: var(--sheet);
+    padding: var(--row-pad) var(--cover-inset);
+    grid-template-columns: var(--cover-width) minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .collapsible .cover {
+    width: var(--cover-width);
+    height: var(--cover-height);
+  }
+
+  .collapsible .card .chapter-pill svg {
+    color: var(--muted);
+  }
+}
+
 @media (max-width: 560px) {
   .topbar-inner {
     padding: 8px 14px;
@@ -2138,68 +2311,7 @@ a.top-action {
     font-size: 0.95rem;
   }
 
-  .title-block {
-    margin-bottom: 4px;
-  }
-
-  /* Stack both controls against the card edge, clear of wrapping text. */
-  .card .title-row,
-  .card .progress-row {
-    padding-right: 52px;
-  }
-
-  .card-toggle,
-  .content > .actions [data-action="open"] {
-    position: absolute;
-    right: 0;
-    width: 44px;
-    height: 44px;
-  }
-
-  .card-toggle {
-    top: 5px;
-    display: grid;
-    place-items: center;
-    border: 0;
-    border-radius: var(--radius-pill);
-    background: transparent;
-    color: var(--muted);
-  }
-
-  .card-toggle svg {
-    width: 20px;
-    height: 20px;
-  }
-
-  .card-toggle[aria-expanded="true"] svg {
-    transform: rotate(180deg);
-    color: var(--copper-ink);
-  }
-
-  .card.editing .card-toggle {
-    display: none;
-  }
-
-  .title-block h2 {
-    margin: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .content:has(.card-toggle[aria-expanded="true"]) .chapter-pill-text {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .content:has(.card-toggle[aria-expanded="false"]) {
-    gap: 4px;
-    justify-content: center;
-  }
-
   .content:has(.card-toggle[aria-expanded="false"]) h2 {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
     font-size: 1.05rem;
   }
 
@@ -2224,90 +2336,14 @@ a.top-action {
     white-space: nowrap;
   }
 
-  .content:has(.card-toggle[aria-expanded="false"]) > :is(.also-on, .tag-chips, .notes-preview, .history),
-  .content:has(.card-toggle[aria-expanded="false"]) .meta-updated,
-  .content:has(.card-toggle[aria-expanded="false"]) .progress-count,
-  .content:has(.card-toggle[aria-expanded="false"]) > .actions .icon-button,
-  .content > .actions [data-action="open"] > :not(.continue-icon) {
+  .content:has(.card-toggle[aria-expanded="false"]) .meta-updated {
     display: none;
-  }
-
-  .content:has(.card-toggle[aria-expanded="false"]) > .actions {
-    display: contents;
-  }
-
-  .content > .actions [data-action="open"] {
-    top: 51px;
-    justify-content: center;
-    gap: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: var(--fill);
-    box-shadow: none;
-    color: var(--on-fill);
-  }
-
-  .content > .actions [data-action="open"]:hover {
-    background: var(--fill-hover);
-  }
-
-  .content > .actions [data-action="open"] .continue-icon {
-    display: block;
-    width: 24px;
-    height: 24px;
-    transform: none;
   }
 
   .content:has(.card-toggle[aria-expanded="false"]) .progress-row {
     flex-direction: column;
     align-items: flex-start;
     gap: 3px;
-  }
-
-  .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill {
-    max-width: 100%;
-    overflow-wrap: anywhere;
-  }
-
-  /* Keep the same latest-chapter link and full accessible label.
-     Expanded rows retain time estimates and linked-site details. */
-  :is(:root:not([data-layout="shelf"]) .library, #appearance-dialog:not([data-layout="shelf"])) .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill[data-badge] {
-    position: absolute;
-    top: calc(var(--row-pad) + var(--cover-height) - 18px);
-    left: calc(var(--cover-width) / 2);
-    transform: translateX(-50%);
-    justify-content: center;
-    min-height: 24px;
-    padding: 2px 5px;
-    border: 2px solid var(--paper);
-    background: var(--info);
-    color: var(--sheet);
-    font-size: 11px;
-    white-space: nowrap;
-  }
-
-  :is(:root:not([data-layout="shelf"]) .library, #appearance-dialog:not([data-layout="shelf"])) .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill[data-badge] > * {
-    display: none;
-  }
-
-  :is(:root:not([data-layout="shelf"]) .library, #appearance-dialog:not([data-layout="shelf"])) .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill[data-badge]::before {
-    content: attr(data-badge);
-  }
-
-  .content:has(.card-toggle[aria-expanded="false"]) .chapter-pill {
-    background: transparent;
-    color: var(--ink-soft);
-    padding: 0;
-  }
-
-  .content:has(.card-toggle[aria-expanded="false"]) .chapter-pill-text {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    line-height: 1.3;
   }
 
   .cover:not(:has(img)) {
@@ -2508,9 +2544,8 @@ a.top-action {
     --cover-width: 42px;
     --cover-height: 60px;
     --row-pad: 11px;
+    --caret-top: 1px;
     min-height: 96px;
     gap: 10px;
   }
-  :is(:root[data-layout="list"] .library, #appearance-dialog[data-layout="list"]) .card-toggle { top: 1px; }
-  :is(:root[data-layout="list"] .library, #appearance-dialog[data-layout="list"]) .content > .actions [data-action="open"] { top: 47px; }
 }

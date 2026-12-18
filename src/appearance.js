@@ -14,11 +14,23 @@ export function initAppearance(createCard) {
   const hex = $("#custom-hex");
   const layout = $("#library-layout");
   const type = $("#library-type");
+  const library = $("#library");
+  const sample = editor.querySelector(".appearance-preview");
+  const phone = matchMedia("(max-width: 560px)");
   let draft;
+
+  // Cards always collapse. Other layouts only collapse on a phone.
+  function updateControls() {
+    library.classList.toggle("collapsible", phone.matches || !document.documentElement.dataset.layout);
+    sample.classList.toggle("collapsible", phone.matches || !editor.dataset.layout);
+  }
+  phone.addEventListener("change", updateControls);
+  updateControls();
 
   function preview(accent, editingHex = false) {
     draft = { accent, layout: layout.value, type: type.value };
     appearance.apply(editor, draft);
+    updateControls();
     const preset = ACCENTS.find(choice => choice.id === accent);
     picker.value = preset?.color || accent;
     if (!editingHex) hex.value = picker.value;
@@ -47,7 +59,6 @@ export function initAppearance(createCard) {
   }
 
   const settings = $("#settings-menu");
-  const sample = editor.querySelector(".appearance-preview");
   editor.addEventListener("close", () => {
     sample.replaceChildren();
     settings.querySelector("summary").focus();
@@ -78,6 +89,7 @@ export function initAppearance(createCard) {
       draft.layout = layout.value;
       draft.type = type.value;
       appearance.apply(editor, draft);
+      updateControls();
     });
   }
   $("#reset-appearance").addEventListener("click", () => editAppearance({}));
@@ -86,6 +98,7 @@ export function initAppearance(createCard) {
     if (!appearance.save(draft)) {
       window.alert("Storage is unavailable. Your appearance will apply only to this visit.");
     }
+    updateControls();
     editor.close();
   });
 }

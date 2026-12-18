@@ -68,6 +68,7 @@ test('a live update keeps an open chapter history open', async ({ context, exten
   await sitePage.goto(chapterUrl(8));
   await expect(card.locator('.chapter-pill')).toHaveText(/Chapter 8/, { timeout: 20_000 });
 
+  await card.locator('.card-toggle').click();
   await card.locator('details.history summary').click();
   await expect(card.locator('details.history')).toHaveAttribute('open', '');
 
@@ -80,6 +81,7 @@ test('a live update keeps an open chapter history open', async ({ context, exten
 test('a live update waits while a novel is being edited, then catches up', async ({ context, extensionId, serviceWorker }) => {
   const { sitePage, card } = await trackAtChapter7({ context, extensionId, serviceWorker });
 
+  await card.locator('.card-toggle').click();
   await card.locator('button[data-action="edit"]').click();
   const titleInput = card.locator('input[name="title"]');
   await titleInput.fill('Half-typed new tit');
