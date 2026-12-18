@@ -378,6 +378,11 @@ test('on a phone the library leads with the novels and names its backup actions'
   const card = optionsPage.locator('.card', { hasText: 'Test Fiction' });
   await expect(card).toBeVisible();
 
+  // The entrance scales the card. Measure its final edges after it settles.
+  await card.evaluate(async el => {
+    await Promise.allSettled(el.getAnimations().map(animation => animation.finished));
+  });
+
   // The first novel is on the first screen, and the stats come after the list.
   const cardBox = await card.boundingBox();
   const statsBox = await optionsPage.locator('#stats-bar').boundingBox();
