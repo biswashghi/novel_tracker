@@ -495,7 +495,7 @@ test('appearance is available signed out, previews locally, and persists across 
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto(extensionUrl(extensionId, 'options.html'));
   const editor = page.locator('#appearance-dialog');
-  const resume = page.locator('[data-action="open"]');
+  const resume = page.locator('#library [data-action="open"]');
   const openEditor = async () => {
     await page.locator('#settings-menu summary').click();
     await page.locator('#appearance-open').click();
@@ -503,6 +503,14 @@ test('appearance is available signed out, previews locally, and persists across 
     expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   };
   await openEditor();
+  const preview = editor.locator('.appearance-preview');
+  await expect(preview).toHaveAttribute('inert', '');
+  const caret = await preview.locator('.card-toggle').boundingBox();
+  const arrow = await preview.locator('[data-action="open"]').boundingBox();
+  expect(caret.x).toBeCloseTo(arrow.x, 0);
+  expect(caret.y + caret.height).toBeLessThanOrEqual(arrow.y);
+  await expect(preview.locator('.new-chapters-pill')).toHaveAttribute('data-badge', '3 new');
+  await expect(preview.locator('.cover')).toHaveCSS('width', '52px');
   await editor.getByText('Plum').click();
   await expect(editor).toHaveAttribute('data-accent', 'plum');
   await page.keyboard.press('Escape');
@@ -510,6 +518,8 @@ test('appearance is available signed out, previews locally, and persists across 
   await openEditor();
   await editor.getByText('Jade').click();
   await editor.locator('#library-layout').selectOption('shelf');
+  await expect(preview.locator('.cover')).toHaveCSS('width', '112px');
+  await expect(page.locator('#library .cover')).toHaveCSS('width', '52px');
   await editor.locator('#library-type').selectOption('modern');
   await editor.locator('#save-appearance').click();
   await page.reload();
@@ -525,6 +535,13 @@ test('appearance is available signed out, previews locally, and persists across 
   await openEditor();
   await editor.locator('#custom-hex').fill('#ffffff');
   await editor.locator('#library-layout').selectOption('list');
+  await expect(preview.locator('.cover')).toHaveCSS('width', '42px');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(preview.locator('.cover')).toHaveCSS('width', '40px');
+  await expect(preview.locator('.continue-label')).toBeVisible();
+  await expect(preview.locator('.card-toggle')).toBeHidden();
+  await expect(preview.locator('h2')).toHaveCSS('font-size', await page.locator('#library h2').evaluate(el => getComputedStyle(el).fontSize));
+  await page.setViewportSize({ width: 320, height: 640 });
   await editor.locator('#save-appearance').click();
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator('html')).toHaveAttribute('data-accent', 'custom');

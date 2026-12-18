@@ -2272,7 +2272,7 @@ a.top-action {
 
   /* Keep the same latest-chapter link and full accessible label.
      Expanded rows retain time estimates and linked-site details. */
-  :root:not([data-layout="shelf"]) .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill[data-badge] {
+  :is(:root:not([data-layout="shelf"]) .library, #appearance-dialog:not([data-layout="shelf"])) .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill[data-badge] {
     position: absolute;
     top: calc(var(--row-pad) + var(--cover-height) - 18px);
     left: calc(var(--cover-width) / 2);
@@ -2287,11 +2287,11 @@ a.top-action {
     white-space: nowrap;
   }
 
-  :root:not([data-layout="shelf"]) .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill[data-badge] > * {
+  :is(:root:not([data-layout="shelf"]) .library, #appearance-dialog:not([data-layout="shelf"])) .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill[data-badge] > * {
     display: none;
   }
 
-  :root:not([data-layout="shelf"]) .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill[data-badge]::before {
+  :is(:root:not([data-layout="shelf"]) .library, #appearance-dialog:not([data-layout="shelf"])) .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill[data-badge]::before {
     content: attr(data-badge);
   }
 
@@ -2357,7 +2357,7 @@ a.top-action {
   background: color-mix(in srgb, var(--nav) 45%, transparent);
 }
 
-.sheet-dialog h2 {
+.sheet-head h2 {
   margin: 0;
   font: 700 1.4rem/1.25 var(--font-display);
 }
@@ -2412,42 +2412,18 @@ a.top-action {
   font-weight: 650;
 }
 .sheet-primary:hover { background: var(--fill-hover); }
-.custom-row, .appearance-actions, .sample-book {
+.custom-row, .appearance-actions {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 .appearance-preview {
   margin-top: 14px;
-  background: linear-gradient(125deg, var(--copper-soft), var(--paper));
+  background: var(--paper);
   border-radius: var(--radius-md);
-  padding: 16px;
+  padding: 10px;
 }
-.sample-book {
-  background: var(--sheet);
-  padding: 14px;
-  box-shadow: var(--shadow-small);
-  border-radius: var(--radius-sm);
-}
-.sample-book strong { font: 700 1.1rem var(--font-display); }
-.sample-book small { display: block; margin-block: 4px; color: var(--muted); }
-.sample-book b {
-  display: inline-grid;
-  place-items: center;
-  background: var(--fill);
-  color: var(--on-fill);
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-}
-.sample-book b svg { width: 22px; height: 22px; }
-.sample-book .cover {
-  width: 52px;
-  height: 74px;
-  flex: none;
-  background: linear-gradient(145deg, var(--copper), color-mix(in srgb, var(--copper), black 42%));
-  color: var(--on-fill);
-}
+
 #appearance-dialog h3 { margin: 16px 0 8px; font-size: .9rem; }
 #appearance-dialog .color-help { margin: 6px 0; font-size: .8rem; color: var(--muted); }
 .accent-choices { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
@@ -2484,34 +2460,30 @@ a.top-action {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
 }
 :root[data-layout="shelf"] .library > .empty,
-:root[data-layout="shelf"] .card.editing { grid-column: 1 / -1; }
-:root[data-layout="shelf"] .card:not(.editing),
-#appearance-dialog[data-layout="shelf"] .sample-book {
+:root[data-layout="shelf"] .library .card.editing { grid-column: 1 / -1; }
+:is(:root[data-layout="shelf"] .library, #appearance-dialog[data-layout="shelf"]) .card:not(.editing) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   background: linear-gradient(var(--copper-faint), var(--sheet) 180px);
 }
-:root[data-layout="shelf"] .card:not(.editing) .cover,
-#appearance-dialog[data-layout="shelf"] .cover {
+:is(:root[data-layout="shelf"] .library, #appearance-dialog[data-layout="shelf"]) .card:not(.editing) .cover {
   width: 112px;
   height: 156px;
   margin: auto;
   font-size: 1.8rem;
 }
-#appearance-dialog[data-layout="shelf"] .sample-book { text-align: center; }
-:root[data-layout="shelf"] .card:not(.editing) h2 { white-space: normal; overflow-wrap: anywhere; }
-#appearance-dialog[data-layout="list"] .cover { width: 40px; height: 56px; font-size: .84rem; }
+:is(:root[data-layout="shelf"] .library, #appearance-dialog[data-layout="shelf"]) .card:not(.editing) h2 { white-space: normal; overflow-wrap: anywhere; }
 @media (min-width: 561px) {
   :root[data-layout="list"] .library { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  :root[data-layout="list"] .card:not(.editing) {
+  :is(:root[data-layout="list"] .library, #appearance-dialog[data-layout="list"]) .card:not(.editing) {
     grid-template-columns: 40px minmax(0, 1fr);
     padding: 10px 12px;
     gap: 12px;
     border-radius: var(--radius-sm);
   }
-  :root[data-layout="list"] .card:not(.editing) .cover { width: 40px; height: 56px; font-size: .84rem; }
-  :root[data-layout="list"] .card:not(.editing) .content { gap: 4px; }
+  :is(:root[data-layout="list"] .library, #appearance-dialog[data-layout="list"]) .card:not(.editing) .cover { width: 40px; height: 56px; font-size: .84rem; }
+  :is(:root[data-layout="list"] .library, #appearance-dialog[data-layout="list"]) .card:not(.editing) .content { gap: 4px; }
 }
 @media (max-width: 380px) {
   .custom-row { gap: 6px; }
@@ -2520,28 +2492,25 @@ a.top-action {
 }
 @media (max-height: 820px), (max-width: 440px) {
   .appearance-preview { margin-top: 10px; padding: 8px; }
-  .sample-book { padding: 8px; }
-  #appearance-dialog[data-layout="shelf"] .sample-book { gap: 6px; }
-  #appearance-dialog[data-layout="shelf"] .cover { width: 60px; height: 84px; font-size: 1rem; }
   #appearance-dialog h3 { margin-top: 10px; }
   #appearance-dialog .style-choices { margin-block: 10px; }
   #appearance-dialog .custom-row { margin-top: 8px; }
 }
 
 @media (max-width: 560px) {
-  :root[data-layout="shelf"] .card:not(.editing) :is(.title-row, .progress-row) { padding-right: 0; }
-  :root[data-layout="shelf"] .card:not(.editing) {
+  :is(:root[data-layout="shelf"] .library, #appearance-dialog[data-layout="shelf"]) .card:not(.editing) :is(.title-row, .progress-row) { padding-right: 0; }
+  :is(:root[data-layout="shelf"] .library, #appearance-dialog[data-layout="shelf"]) .card:not(.editing) {
     padding-inline: 10px;
     border-radius: var(--radius-md);
     margin-top: 8px;
   }
-  :root[data-layout="list"] .card {
+  :is(:root[data-layout="list"] .library, #appearance-dialog[data-layout="list"]) .card {
     --cover-width: 42px;
     --cover-height: 60px;
     --row-pad: 11px;
     min-height: 96px;
     gap: 10px;
   }
-  :root[data-layout="list"] .card-toggle { top: 1px; }
-  :root[data-layout="list"] .content > .actions [data-action="open"] { top: 47px; }
+  :is(:root[data-layout="list"] .library, #appearance-dialog[data-layout="list"]) .card-toggle { top: 1px; }
+  :is(:root[data-layout="list"] .library, #appearance-dialog[data-layout="list"]) .content > .actions [data-action="open"] { top: 47px; }
 }

@@ -488,7 +488,7 @@ function ratingField(value) {
    CARD
 ========================================================= */
 
-function createCard(novel, expanded) {
+function createCard(novel, { expanded = false, preview = false }) {
   const article = element("article", "card");
   article.dataset.id = novel.id;
 
@@ -515,7 +515,7 @@ function createCard(novel, expanded) {
     image.referrerPolicy = "no-referrer";
     image.addEventListener("error", () => {
       cover.textContent = fallbackCover;
-      if (saved && cover.isConnected) coverLoader.observe(cover, novel, showCover);
+      if (!preview && saved && cover.isConnected) coverLoader.observe(cover, novel, showCover);
     }, { once: true });
     image.src = url;
     cover.replaceChildren(image);
@@ -524,7 +524,7 @@ function createCard(novel, expanded) {
     showCover(novel.coverImageUrl, true);
   } else {
     cover.textContent = fallbackCover;
-    coverLoader.observe(cover, novel, showCover);
+    if (!preview) coverLoader.observe(cover, novel, showCover);
   }
 
   // Content: title, one line of meta, where you are, then actions.
@@ -637,7 +637,12 @@ function createCard(novel, expanded) {
     content.append(details);
   }
 
-  // Edit form
+  article.append(cover, content);
+  if (!preview) content.append(createEditForm(novel));
+  return article;
+}
+
+function createEditForm(novel) {
   const form = element("form", "edit-grid");
   form.dataset.form = "edit";
   form.append(
@@ -689,9 +694,7 @@ function createCard(novel, expanded) {
   form.insertBefore(statusField, form.querySelector(".field-wide"));
   form.insertBefore(linkField, form.querySelector(".field-wide"));
   form.append(formActions);
-  content.append(form);
-  article.append(cover, content);
-  return article;
+  return form;
 }
 
 /* =========================================================
@@ -838,7 +841,7 @@ function render() {
   }
 
   filtered.forEach((novel, index) => {
-    const card = createCard(novel, expandedCards.has(novel.id));
+    const card = createCard(novel, { expanded: expandedCards.has(novel.id) });
     if (openHistories.has(novel.id)) card.querySelector("details.history")?.setAttribute("open", "");
     if (animateEntrance) {
       // Stagger only the first screenful, only once: re-renders while
@@ -1326,7 +1329,7 @@ themeToggle.addEventListener("click", () => {
 });
 
 applyThemeChoice(readThemeChoice());
-initAppearance();
+initAppearance(createCard);
 
 /* =========================================================
    LIVE UPDATES

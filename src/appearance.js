@@ -8,7 +8,7 @@ const ACCENTS = [
 
 const $ = (selector) => document.querySelector(selector);
 
-export function initAppearance() {
+export function initAppearance(createCard) {
   const editor = $("#appearance-dialog");
   const picker = $("#custom-color");
   const hex = $("#custom-hex");
@@ -47,10 +47,26 @@ export function initAppearance() {
   }
 
   const settings = $("#settings-menu");
-  editor.addEventListener("close", () => settings.querySelector("summary").focus());
+  const sample = editor.querySelector(".appearance-preview");
+  editor.addEventListener("close", () => {
+    sample.replaceChildren();
+    settings.querySelector("summary").focus();
+  });
   $("#appearance-open").addEventListener("click", () => {
     editAppearance(appearance.current());
     settings.open = false;
+    // Use the same responsive markup as saved books, with inert sample data.
+    const updatedAt = new Date().toISOString();
+    sample.replaceChildren(createCard({
+      id: "preview",
+      title: "The Glass Sea",
+      sourceSite: "example.org",
+      updatedAt,
+      chapterHistory: [{ url: "#", label: "Chapter 18 · The crossing", readAt: updatedAt }],
+      lastReadChapterLabel: "Chapter 18 · The crossing",
+      lastReadChapterUrl: "#",
+      newChapters: { count: 3, latest: { url: "#", label: "Chapter 21" } }
+    }, { preview: true }));
     editor.showModal();
   });
   picker.addEventListener("input", () => preview(picker.value));
