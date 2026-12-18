@@ -32,3 +32,9 @@ test('only an acknowledged listing is skipped when another publisher needs a ret
   assert.ok(!delivered({ ...release, version: '1.1.0' }, 'firefox', dir));
   assert.ok(!delivered({ ...release, digests: fingerprints([...entries].reverse()) }, 'firefox', dir));
 });
+
+test('Firefox-only previews do not trigger a Chrome screenshot update', () => {
+  const updated = fingerprints([...entries, { ...entries[0], order: 6, sha256: 'search' }]);
+  assert.equal(updated.chrome, digests.chrome);
+  assert.notEqual(updated.firefox, digests.firefox);
+});

@@ -101,13 +101,15 @@ export function loadReleasePlan(version, base = root) {
   return { version, apple, screenshots, notes, notePaths, errors };
 }
 
+// Chrome accepts the first five of the eight shared browser screenshots.
+export const CHROME_SCREENSHOT_LIMIT = 5;
+
 // Store screenshots, per listing, in upload order within each directory.
 export const SCREENSHOT_SETS = Object.freeze({
   ios: ["store-assets/app-store/ios", "store-assets/app-store/ipad",
     "store-assets/app-store/duo-outer", "store-assets/app-store/duo-inner"],
   mac: ["store-assets/app-store/macos"],
-  // Firefox shows the Mac captures (16:10 pages of the extension itself).
-  firefox: ["store-assets/app-store/macos"]
+  firefox: ["store-assets/web/browser"]
 });
 
 /** The most recent vX.Y.Z tag reachable from HEAD other than `version`'s own. */

@@ -105,8 +105,8 @@ if (!devicesToCapture.length) {
   );
 }
 
-// The three standard Apple galleries share an opening. Duo and browser
-// previews retain their own order. Each path change advances the Safari tab.
+// The three standard Apple galleries share an opening. Browser stores share
+// those panels at 1280×800. Duo retains its own order. Each path change advances the Safari tab.
 const opening = [
   { name: "save", path: "save.html" },
   { name: "resume", path: "capture.html?before" },
@@ -118,6 +118,15 @@ const wideGallery = [
   { name: "appearance", path: "capture.html?appearance" },
   { name: "edit", path: "capture.html?edit=n2" },
   { name: "dark", path: "capture.html?dark", dark: true },
+];
+// Chrome takes the first five. Firefox also shows search, editing and history.
+const browserGallery = [
+  ...opening,
+  { name: "appearance", path: "capture.html?appearance" },
+  { name: "dark", path: "capture.html?dark", dark: true, accent: "jade" },
+  { name: "search", path: "capture.html?q=cultivation" },
+  { name: "edit", path: "capture.html?edit=n2" },
+  { name: "history", path: "capture.html?history=n1" },
 ];
 const SHOTS = [
   { name: "library", path: "capture.html" },
@@ -770,7 +779,7 @@ async function ensureDevice(device) {
 function shotFile(device, index, shot) {
   return path.join(
     previewDuo || previewDesktop ? path.join(rootDir, "build", deviceKey) : outDir,
-    device.folder,
+    previewDesktop ? "browser" : device.folder,
     `${String(index).padStart(2, "0")}-${shot.name}.jpg`,
   );
 }
@@ -954,6 +963,11 @@ async function captureBrowser(device, shots, state) {
         colorScheme: shot.dark ? "dark" : "light",
       });
       const page = await context.newPage();
+      if (shot.accent) {
+        await page.addInitScript(accent => {
+          localStorage.setItem("novel-tracker:appearance", JSON.stringify({ accent }));
+        }, shot.accent);
+      }
       // Every context starts with empty storage, so seed it first.
       state.current = shot.path;
       await page.goto(`${ORIGIN}/seed.html`);
@@ -1042,17 +1056,13 @@ async function captureBrowser(device, shots, state) {
         frames.push(png);
         targets.push(target);
         if (frames.length === opening.length) {
-          await renderOpening(device.key, frames, targets);
-          for (const file of targets) await assertSize(device, file);
+          await renderOpening(device.key, frames, targets, previewDesktop ? 1280 : undefined);
+          for (const file of targets) await assertSize(previewDesktop ? { ...device, size: "1280x800" } : device, file);
         }
         continue;
       }
-      const jpeg = image.jpeg({ quality: 92, chromaSubsampling: "4:4:4" });
-      if (previewDesktop) {
-        await sharp(await jpeg.toBuffer()).resize(1280, 800).jpeg({ quality: 88 }).toFile(target);
-      } else {
-        await jpeg.toFile(target);
-      }
+      if (previewDesktop) image.resize(1280, 800);
+      await image.jpeg({ quality: 92, chromaSubsampling: "4:4:4" }).toFile(target);
       console.log(
         `${path.relative(rootDir, target)}  ${previewDesktop ? "1280x800" : device.size}  (${shot.name})`,
       );
@@ -1132,6 +1142,7 @@ async function main() {
       if (device.key === "ipad") shots = [...wideGallery, { name: "app", app: true }];
       if (device.key === "mac" && !layoutsOnly && !previewDesktop)
         shots = [...wideGallery, { name: "history", path: "capture.html?history=n1" }];
+      if (previewDesktop) shots = browserGallery;
       if (device.browser) await captureBrowser(device, shots, state);
       else {
         const originalName = device.name;

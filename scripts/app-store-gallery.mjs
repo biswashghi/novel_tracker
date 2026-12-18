@@ -103,7 +103,7 @@ h1 { font-size:132px; letter-spacing:-5px; margin-top:25px }
 .mac .badge { width:111px; left:119px; top:607px; border-radius:19px }
 `;
 
-export async function renderOpening(device, [save, resume, updates], destinations) {
+export async function renderOpening(device, [save, resume, updates], destinations, outputWidth) {
   const layout = layouts[device];
   const { width, height, scale } = layout;
   const phone = device === "iphone";
@@ -132,7 +132,9 @@ export async function renderOpening(device, [save, resume, updates], destination
     await page.evaluate(() => document.fonts.ready);
     for (const [index, target] of destinations.entries()) {
       const frame = await page.screenshot({ clip: { x: index * width, y: 0, width, height } });
-      await sharp(frame).jpeg({ quality: 97, chromaSubsampling: "4:4:4" }).toFile(target);
+      const panel = sharp(frame);
+      if (outputWidth) panel.resize(outputWidth);
+      await panel.jpeg({ quality: 97, chromaSubsampling: "4:4:4" }).toFile(target);
     }
   } finally {
     await browser.close();

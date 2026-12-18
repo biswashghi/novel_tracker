@@ -62,9 +62,9 @@ version already has a `v<version>` tag, and otherwise:
    - **Chrome Web Store**: the package goes to review (usually minutes). The
      API can't edit the listing, so the run's summary shows `chrome.txt` to
      paste in, and a `chrome-listing` artifact holds a versioned ZIP with the
-     ordered 1280×800 images, both tiles and upload instructions;
+     first five ordered 1280×800 browser images, both tiles and upload instructions;
    - **Firefox AMO**: the package with `firefox.txt` as its release notes,
-     and the listing's screenshots replaced when they changed;
+     and all eight browser screenshots replaced when they changed;
    - **App Store (iOS and macOS)**: each is submitted for App Review with its
      "What's New" and screenshots (when they changed), and released
      automatically once Apple approves it. The build is on TestFlight too.

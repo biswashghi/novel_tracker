@@ -61,7 +61,10 @@ test('release manifest binds all store packages to one version and commit', asyn
     assert.deepEqual(shots.slice(0, 3), ['01-save', '02-resume', '03-updates'].map(name => group + '/' + name + '.jpg'));
     if (group !== 'ios') assert.equal(shots[4], group + '/05-appearance.jpg');
   }
-  assert.ok(actual['browser/01-library.jpg']);
+  const browser = Object.keys(actual).filter(name => name.startsWith('browser/'));
+  assert.deepEqual(browser, ['01-save', '02-resume', '03-updates', '04-appearance', '05-dark', '06-search', '07-edit', '08-history'].map(name => 'browser/' + name + '.jpg'));
+  const chrome = execFileSync('unzip', ['-Z1', path.join(generated, 'chrome-' + version + '.zip')], { encoding: 'utf8' });
+  assert.deepEqual(chrome.trim().split('\n').filter(name => name.startsWith('browser/')), browser.slice(0, 5));
   assert.ok(Number.isInteger(contents.appleBuildNumber));
   assert.match(contents.schemaMigration.version, /^\d{4}_/);
   assert.deepEqual(

@@ -12,7 +12,7 @@ import {
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { loadReleasePlan, packageVersion } from "./release-plan.mjs";
+import { CHROME_SCREENSHOT_LIMIT, loadReleasePlan, packageVersion } from "./release-plan.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const version = packageVersion();
@@ -31,7 +31,7 @@ const creative = [
   { path: "app-store-search-results-3840x2560.png", width: 3840, height: 2560 },
 ];
 const phones = "library settings history search activity edit dark app";
-const desktop = "library popup history search continue edit dark popup-dark";
+const browser = "save resume updates appearance dark search edit history";
 const wide = "save resume updates search appearance edit dark";
 const sets = {
   ios: [1284, 2778, "save resume updates search activity edit dark app"],
@@ -39,7 +39,7 @@ const sets = {
   "duo-outer": [1398, 2034, phones],
   "duo-inner": [2853, 2007, phones],
   macos: [2880, 1800, wide + " history"],
-  browser: [1280, 800, desktop],
+  browser: [1280, 800, browser],
 };
 const files = Object.entries(sets).flatMap(([group, [width, height, shots]]) =>
   shots.split(" ").map((shot, index) => {
@@ -48,6 +48,9 @@ const files = Object.entries(sets).flatMap(([group, [width, height, shots]]) =>
     return { path: name, width, height, order, group, format: "jpeg" };
   }),
 );
+const chromeShots = files
+  .filter(file => file.group === "browser" && file.order <= CHROME_SCREENSHOT_LIMIT)
+  .map(file => file.path);
 const dashboard = "chrome-" + version + ".zip";
 const expected = [
   ...files,
@@ -66,11 +69,11 @@ const expected = [
 const hash = (data) => createHash("sha256").update(data).digest("hex");
 
 export function fingerprints(entries) {
-  const select = (groups) =>
+  const select = (groups, browserLimit = Infinity) =>
     hash(
       JSON.stringify(
         entries
-          .filter((e) => groups.includes(e.group) && e.order !== 0)
+          .filter((e) => groups.includes(e.group) && e.order !== 0 && (e.group !== "browser" || e.order <= browserLimit))
           .map((e) => [e.locale, e.group, e.order, e.sha256]),
       ),
     );
@@ -78,7 +81,7 @@ export function fingerprints(entries) {
     mac: select(["macos"]),
     ios: select(["ios", "ipad", "duo-inner", "duo-outer"]),
     firefox: select(["browser"]),
-    chrome: select(["browser", "chrome"]),
+    chrome: select(["browser", "chrome"], CHROME_SCREENSHOT_LIMIT),
   };
 }
 
@@ -120,7 +123,7 @@ export async function inspectListing(dir) {
   const contents = [
     "Chrome.txt",
     ...tiles,
-    ...files.filter((e) => e.group === "browser").map((e) => e.path),
+    ...chromeShots,
   ];
   const actual = execFileSync("unzip", ["-Z1", archive], { encoding: "utf8" })
     .trim()
@@ -205,8 +208,8 @@ async function build(fresh) {
     const dest = path.join(dir, file.path);
     if (!fresh) await copyFile(stored(file.path), dest);
     else if (file.group === "browser") {
-      // Browser stores use plain screenshots, separate from Mac marketing panels.
-      const browserDir = path.join(root, "build/desktop-preview/macos");
+      // Browser stores have their own sizes and ordering.
+      const browserDir = path.join(root, "build/desktop-preview/browser");
       await copyFile(path.join(browserDir, path.basename(file.path)), dest);
     } else await copyFile(path.join(source, file.path), dest);
   }
@@ -234,12 +237,12 @@ async function build(fresh) {
       dashboard,
       "Chrome.txt",
       ...tiles,
-      ...files.filter((e) => e.group === "browser").map((e) => e.path),
+      ...chromeShots,
     ],
     { cwd: dir },
   );
   const groups = {
-    "Chrome and Firefox": ["browser"],
+    "Chrome (1–5) and Firefox (1–8)": ["browser"],
     Mac: ["macos"],
     iPhone: ["ios"],
     iPad: ["ipad"],
