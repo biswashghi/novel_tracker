@@ -28,6 +28,16 @@ six-hour minimum interval and 90 seconds between requests per new site.
   for the episode count of a serial and maps positions to numbered reader
   links. Counts above 5,000 are unsupported.
 
+## WEBTOON (December 16, 2026)
+
+WEBTOON uses one request per series to the mobile site's public episode
+list, which answers by series number alone for originals and Canvas series.
+The list pages and RSS feeds need the genre and title in the path and
+redirect otherwise. Canvas series have no feed. Episodes whose free release
+is still in the future (Fast Pass) are skipped. A list that reports more
+pages is rejected rather than read as complete. Canvas IDs carry a
+`canvas-` prefix.
+
 Honeyfeed and FanFiction.net support reading progress only. Public requests
 encountered access challenges. Neither site schedules discovery requests.
 

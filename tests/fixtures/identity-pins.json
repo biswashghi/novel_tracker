@@ -1799,6 +1799,81 @@
     },
     "match": false
   },
+  "webtoons: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "webtoons.com",
+      "novelHomeUrl": "https://www.webtoons.com/en/fantasy/test-book/list?title_no=95",
+      "lastReadChapterUrl": "https://www.webtoons.com/en/fantasy/test-book/episode-1/viewer?title_no=95&episode_no=1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "webtoons.com",
+      "novelHomeUrl": "https://www.webtoons.com/en/fantasy/test-book/list?title_no=95",
+      "lastReadChapterUrl": "https://www.webtoons.com/en/fantasy/test-book/episode-2/viewer?title_no=95&episode_no=2"
+    },
+    "match": true
+  },
+  "webtoons: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "webtoons.com",
+      "novelHomeUrl": "https://www.webtoons.com/en/fantasy/test-book/list?title_no=95",
+      "lastReadChapterUrl": "https://www.webtoons.com/en/fantasy/test-book/episode-1/viewer?title_no=95&episode_no=1"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "webtoons.com",
+      "novelHomeUrl": "https://www.webtoons.com/en/fantasy/another-title/list?title_no=888",
+      "lastReadChapterUrl": "https://www.webtoons.com/en/fantasy/another-title/episode-888/viewer?title_no=888&episode_no=888"
+    },
+    "match": false
+  },
+  "webtoons: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "webtoons.com",
+      "novelHomeUrl": "https://www.webtoons.com/en/fantasy/test-book/list?title_no=95",
+      "lastReadChapterUrl": "https://www.webtoons.com/en/fantasy/test-book/episode-1/viewer?title_no=95&episode_no=1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "webtoons.com",
+      "novelHomeUrl": "https://www.webtoons.com/en/fantasy/another-title/list?title_no=888",
+      "lastReadChapterUrl": "https://www.webtoons.com/en/fantasy/another-title/episode-888/viewer?title_no=888&episode_no=888"
+    },
+    "match": false
+  },
+  "webtoons: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "webtoons.com",
+      "novelHomeUrl": "https://www.webtoons.com/en/fantasy/test-book/episode-1/viewer?title_no=95&episode_no=1",
+      "lastReadChapterUrl": "https://www.webtoons.com/en/fantasy/test-book/episode-1/viewer?title_no=95&episode_no=1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "webtoons.com",
+      "novelHomeUrl": "https://www.webtoons.com/en/fantasy/test-book/list?title_no=95",
+      "lastReadChapterUrl": "https://www.webtoons.com/en/fantasy/test-book/episode-1/viewer?title_no=95&episode_no=1"
+    },
+    "match": true
+  },
+  "webtoons: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "webtoons.com",
+      "novelHomeUrl": "https://www.webtoons.com/en/fantasy/test-book/list?title_no=95",
+      "lastReadChapterUrl": "https://www.webtoons.com/en/fantasy/test-book/episode-1/viewer?title_no=95&episode_no=1"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
   "unsupported: same title and site": {
     "left": {
       "title": "Book",

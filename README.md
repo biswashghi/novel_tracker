@@ -49,9 +49,10 @@ Novel Tracker includes site-specific parsers for:
 - The Wandering Inn
 - Syosetu
 - Kakuyomu
+- WEBTOON
 
 Other sites fall back to generic page metadata and can still be saved manually.
-[Chapter discovery](docs/chapter-catalog.md) supports fourteen public sources.
+[Chapter discovery](docs/chapter-catalog.md) supports fifteen public sources.
 Direct checks are the default. Signed-in readers can opt into shared
 checks in library settings. Unread counts are computed on the device.
 
