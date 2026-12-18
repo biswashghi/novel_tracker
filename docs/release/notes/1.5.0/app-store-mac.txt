@@ -1,0 +1,5 @@
+Safari now saves your place as you read WEBTOON Originals and CANVAS series. Turn on new chapter checks to see when more episodes are available.
+
+If you follow the same story on several sites, link the bookmarks to see updates from any of them. The badge counts the story once.
+
+Open Settings in your library to request a site or suggest a feature on GitHub. After a manual save on an unsupported site, you can request automatic tracking with the site name already filled in.

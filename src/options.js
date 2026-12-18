@@ -9,6 +9,7 @@ import { computeReadingHeatmap, computeReadingStats } from "./lib/reading-stats.
 import { novelsToCsv } from "./lib/csv.js";
 import { chaptersRead as countChaptersRead, SORT_MODES, sortNovels } from "./lib/library-sort.js";
 import { groupLinkedNovels } from "./lib/linked-novels.js";
+import { FEATURE_REQUEST_URL, siteRequestUrl } from "./lib/requests.js";
 import { siteForUrl } from "./sites/index.js";
 
 import { getExtensionApi, getStorageLocal } from "./lib/extension-api.js";
@@ -1180,6 +1181,8 @@ const THEME_LABELS = { system: "match system", light: "light", dark: "dark" };
 const themeToggle = document.querySelector("#theme-toggle");
 const settingsMenu = document.querySelector("#settings-menu");
 const newChapterSites = new Intl.ListFormat("en", { type: "conjunction" }).format(NEW_CHAPTER_SITE_NAMES);
+document.querySelector("#request-site").href = siteRequestUrl("");
+document.querySelector("#request-feature").href = FEATURE_REQUEST_URL;
 document.querySelector("#new-chapter-sites").textContent = `${newChapterSites}, every few hours`;
 const READING_SETTINGS_KEY = "novel-tracker:reading-settings";
 const countWhenMostlyReadInput = document.querySelector("#count-when-mostly-read");
