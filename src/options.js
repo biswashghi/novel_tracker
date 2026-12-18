@@ -41,7 +41,7 @@ findCovers.addEventListener("change", () => {
   } catch {
     // Still apply it in this tab.
   }
-  render();
+  render(true);
 });
 
 const searchInput = document.querySelector("#search");
@@ -207,9 +207,11 @@ async function withBusy(button, operation) {
    DATE FORMATTING
 ========================================================= */
 
+const dateTimeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
 function formatDate(value) {
   try {
-    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+    return dateTimeFormat.format(new Date(value));
   } catch {
     return "Unknown time";
   }
@@ -239,22 +241,24 @@ function formatRelativeDate(value) {
    FILTERING
 ========================================================= */
 
-function matchesFilters(novel) {
+function currentFilter() {
   const query = searchInput.value.trim().toLowerCase();
   const status = statusFilter.value;
   const tag = tagFilter.value;
-  const tags = novel.tags || [];
+  return (novel) => {
+    const tags = novel.tags || [];
 
-  const searchMatch = !query ||
-    novel.title.toLowerCase().includes(query) ||
-    novel.sourceSite.toLowerCase().includes(query) ||
-    tags.some((item) => item.toLowerCase().includes(query)) ||
-    (novel.notes || "").toLowerCase().includes(query);
+    const searchMatch = !query ||
+      novel.title.toLowerCase().includes(query) ||
+      novel.sourceSite.toLowerCase().includes(query) ||
+      tags.some((item) => item.toLowerCase().includes(query)) ||
+      (novel.notes || "").toLowerCase().includes(query);
 
-  const statusMatch = status === "all" || novel.status === status;
-  const tagMatch = tag === "all" || tags.includes(tag);
+    const statusMatch = status === "all" || novel.status === status;
+    const tagMatch = tag === "all" || tags.includes(tag);
 
-  return searchMatch && statusMatch && tagMatch;
+    return searchMatch && statusMatch && tagMatch;
+  };
 }
 
 
@@ -368,18 +372,6 @@ activityGrid.addEventListener("mouseover", (event) => {
 activityGrid.addEventListener("mouseleave", () => {
   activitySummary.textContent = activitySummary.dataset.total || "";
 });
-
-/* =========================================================
-   HISTORY
-========================================================= */
-
-function getHistoryEntries(novel) {
-  const history = Array.isArray(novel.chapterHistory) ? novel.chapterHistory : [];
-  // materializeNovel already orders history ascending by read clock; newest
-  // first is just the reverse. Sorting by chapter label here was the bug
-  // ("Chapter 10" sorted before "Chapter 9").
-  return [...history].reverse();
-}
 
 /* =========================================================
    DOM HELPERS
@@ -505,7 +497,7 @@ function createCard(novel, { expanded = false, preview = false }) {
     .join("")
     .toUpperCase();
 
-  const historyEntries = getHistoryEntries(novel);
+  const historyEntries = novel.chapterHistory || [];
 
   // Cover
   const cover = element("div", "cover");
@@ -621,27 +613,36 @@ function createCard(novel, { expanded = false, preview = false }) {
     summary.append(icon("history"), document.createTextNode(`History (${historyEntries.length})`));
     details.append(summary);
 
-    const historyList = element("div", "history-list");
-    for (const entry of historyEntries) {
-      const item = element("div", "history-item");
-      const link = element("a", "", entry.label || entry.url);
-      link.href = entry.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.title = entry.url;
-      item.append(link, element("span", "history-time", formatDate(entry.readAt)));
-      historyList.append(item);
-    }
-
-    details.append(historyList);
+    details.addEventListener("toggle", () => {
+      if (details.open && !details.querySelector(".history-list")) {
+        details.append(createHistoryList(historyEntries));
+      }
+    });
     content.append(details);
   }
 
   article.append(cover, content);
-  if (!preview) content.append(createEditForm(novel));
   return article;
 }
 
+function createHistoryList(historyEntries) {
+  const historyList = element("div", "history-list");
+  // Storage already orders by read clock. Display newest first.
+  for (let i = historyEntries.length - 1; i >= 0; i--) {
+    const entry = historyEntries[i];
+    const item = element("div", "history-item");
+    const link = element("a", "", entry.label || entry.url);
+    link.href = entry.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.title = entry.url;
+    item.append(link, element("span", "history-time", formatDate(entry.readAt)));
+    historyList.append(item);
+  }
+  return historyList;
+}
+
+// Each link picker lists the whole library. Build only the one being edited.
 function createEditForm(novel) {
   const form = element("form", "edit-grid");
   form.dataset.form = "edit";
@@ -818,38 +819,44 @@ function showUndoToast(novel) {
    RENDER
 ========================================================= */
 
-function render() {
-  const cards = groupLinkedNovels(novels)
-    .filter((novel) => matchesFilters(novel) || novel.linked.some(matchesFilters))
-    .map((novel) => ({ ...novel, newChapters: groupNewChapters([novel, ...novel.linked], (record) => record.newChapters) }));
-  const filtered = sortNovels(cards, sortSelect.value);
-  // A re-render can come from storage changing underneath the page, not only
-  // from the reader; don't fold away a history they had opened.
-  const openHistories = new Set(
-    [...library.querySelectorAll(".card:has(details.history[open])")].map((card) => card.dataset.id)
-  );
-  const expandedCards = new Set(
-    [...library.querySelectorAll('.card:has(.card-toggle[aria-expanded="true"])')].map((card) => card.dataset.id)
-  );
-  coverLoader.reset();
-  library.replaceChildren();
+let groups = [];
 
-  if (!filtered.length) {
-    library.append(createEmptyState());
-    animateEntrance = false;
-    return;
+// New storage data or cover settings invalidate every card. Sorting and
+// filtering can keep the cards that are still on screen.
+function render(rebuild = false) {
+  const matches = currentFilter();
+  const filtered = sortNovels(groups.filter((novel) => matches(novel) || novel.linked.some(matches)), sortSelect.value);
+  const remaining = new Set(filtered.map((novel) => novel.id));
+  const reusable = new Map();
+  const openHistories = new Set();
+  const expandedCards = new Set();
+  if (rebuild) coverLoader.reset();
+  for (const card of Array.from(library.children)) {
+    const id = card.dataset.id;
+    if (rebuild) {
+      if (card.querySelector("details.history[open]")) openHistories.add(id);
+      if (card.querySelector('.card-toggle[aria-expanded="true"]')) expandedCards.add(id);
+    } else if (remaining.has(id)) {
+      card.classList.remove("is-entering");
+      reusable.set(id, card);
+      continue;
+    } else if (id) {
+      coverLoader.unobserve(card.querySelector(".cover"));
+    }
+    card.remove();
   }
 
+  if (!filtered.length) library.append(createEmptyState());
+  let next = library.firstElementChild;
   filtered.forEach((novel, index) => {
-    const card = createCard(novel, { expanded: expandedCards.has(novel.id) });
+    const card = reusable.get(novel.id) || createCard(novel, { expanded: expandedCards.has(novel.id) });
     if (openHistories.has(novel.id)) card.querySelector("details.history")?.setAttribute("open", "");
-    if (animateEntrance) {
-      // Stagger only the first screenful, only once: re-renders while
-      // searching or sorting should feel instant, not replay the intro.
+    if (animateEntrance && index < 9) {
       card.classList.add("is-entering");
-      card.style.setProperty("--i", String(Math.min(index, 8)));
+      card.style.setProperty("--i", String(index));
     }
-    library.append(card);
+    if (card !== next) library.insertBefore(card, next);
+    next = card.nextElementSibling;
   });
   animateEntrance = false;
 }
@@ -885,10 +892,14 @@ async function refresh() {
   const [view, checked] = await Promise.all([getLibraryView(), readNewChapters()]);
   const deleted = view.deleted;
   novels = view.novels.map((novel) => ({ ...novel, newChapters: newChapters(novel, checked[novel.id]) }));
+  groups = groupLinkedNovels(novels).map((novel) => ({
+    ...novel,
+    newChapters: groupNewChapters([novel, ...novel.linked], (record) => record.newChapters)
+  }));
   populateTagFilter(novels);
   renderStats(novels);
   renderActivity(novels);
-  render();
+  render(true);
   renderTrash(deleted);
 }
 
@@ -932,6 +943,7 @@ library.addEventListener("click", async (event) => {
   }
 
   if (action === "edit") {
+    if (!card.querySelector(".edit-grid")) card.querySelector(".content").append(createEditForm(novel));
     card.classList.add("editing");
     card.querySelector('input[name="title"]')?.focus();
     return;
@@ -939,6 +951,7 @@ library.addEventListener("click", async (event) => {
 
   if (action === "cancel") {
     card.classList.remove("editing");
+    card.querySelector(".edit-grid")?.remove();
     catchUpAfterEditing();
     return;
   }
@@ -994,9 +1007,9 @@ library.addEventListener("submit", async (event) => {
    FILTER EVENTS
 ========================================================= */
 
-searchInput.addEventListener("input", render);
-statusFilter.addEventListener("change", render);
-tagFilter.addEventListener("change", render);
+searchInput.addEventListener("input", () => render());
+statusFilter.addEventListener("change", () => render());
+tagFilter.addEventListener("change", () => render());
 // Remember the chosen order for this browser; storage can be unavailable
 // (private windows), in which case the page just starts at "Recent".
 const SORT_KEY = "novel-tracker:sort";
