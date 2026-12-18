@@ -8,7 +8,7 @@
       title: [{ text: [".fic-title h1", ".font-white"] }, { slug: "fictionSlug" }],
       novelHomeUrl: [{ path: "/fiction/{fictionId}/{fictionSlug}" }],
       lastReadChapterLabel: [{ text: [".chapter-title", ".fic-header h1", "h1"] }, { slug: "chapterSlug" }],
-      coverImageUrl: [{ og: "image" }, { src: ".fiction-cover img, .thumbnail img" }]
+      coverImageUrl: [{ src: ".fiction-cover img" }, { og: "image" }, { src: ".thumbnail img" }]
     }
   });
 })();

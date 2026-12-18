@@ -7,7 +7,7 @@ export function retryDelay(failures, retryMs = 0) {
   return Math.min(24 * 3600000, Math.max(backoff, retryMs));
 }
 
-async function readBody(response) {
+export async function readBody(response) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let bytes = 0;

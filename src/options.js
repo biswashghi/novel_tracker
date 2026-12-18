@@ -1,5 +1,7 @@
 // Reads only. Every mutation goes through the background service worker so
 // there is exactly one writer for the sync blob (see background.js).
+import { initAppearance } from "./appearance.js";
+import { createCoverLoader } from "./lib/home-cover.js";
 import { getLibraryView, isLibraryStorageKey, normalizeTags } from "./lib/storage.js";
 import { exportNovelsJson } from "./lib/backup.js";
 import { AUTH_STORAGE_KEY } from "./lib/auth.js";
@@ -24,6 +26,23 @@ const trash = document.querySelector("#trash");
 const trashSummary = document.querySelector("#trash-summary");
 const trashList = document.querySelector("#trash-list");
 const toast = document.querySelector("#toast");
+
+const findCovers = document.querySelector("#find-covers");
+const coverLoader = createCoverLoader(findCovers);
+const COVER_KEY = "novel-tracker:find-covers";
+try {
+  findCovers.checked = localStorage.getItem(COVER_KEY) !== "off";
+} catch {
+  // Keep the default for this tab.
+}
+findCovers.addEventListener("change", () => {
+  try {
+    localStorage.setItem(COVER_KEY, findCovers.checked ? "on" : "off");
+  } catch {
+    // Still apply it in this tab.
+  }
+  render();
+});
 
 const searchInput = document.querySelector("#search");
 const statusFilter = document.querySelector("#status-filter");
@@ -469,12 +488,18 @@ function ratingField(value) {
    CARD
 ========================================================= */
 
-function createCard(novel) {
+function createCard(novel, expanded) {
   const article = element("article", "card");
   article.dataset.id = novel.id;
 
+  // Keep a book recognisable across sorts, devices and failed image loads.
+  let hue = 0;
+  for (const char of novel.title) hue = (hue * 31 + char.codePointAt(0)) % 360;
+  article.style.setProperty("--book-hue", String(hue));
+
   const fallbackCover = novel.title
-    .split(" ")
+    .split(/\s+/)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word))
     .slice(0, 2)
     .map((part) => part[0] || "")
     .join("")
@@ -484,26 +509,31 @@ function createCard(novel) {
 
   // Cover
   const cover = element("div", "cover");
-  if (novel.coverImageUrl) {
+  function showCover(url, saved = false) {
     const image = document.createElement("img");
-    image.src = novel.coverImageUrl;
     image.alt = `${novel.title} cover`;
-    // A cover that fails to load falls back to the initials, rather than
-    // leaving alt text jammed against the edge of an unpadded cover.
+    image.referrerPolicy = "no-referrer";
     image.addEventListener("error", () => {
-      image.remove();
       cover.textContent = fallbackCover;
-    });
-    cover.append(image);
+      if (saved && cover.isConnected) coverLoader.observe(cover, novel, showCover);
+    }, { once: true });
+    image.src = url;
+    cover.replaceChildren(image);
+  }
+  if (novel.coverImageUrl && !/favicon/i.test(novel.coverImageUrl)) {
+    showCover(novel.coverImageUrl, true);
   } else {
     cover.textContent = fallbackCover;
+    coverLoader.observe(cover, novel, showCover);
   }
 
   // Content: title, one line of meta, where you are, then actions.
   const content = element("div", "content");
   const titleRow = element("div", "title-row");
   const titleBlock = element("div", "title-block");
-  titleBlock.append(element("h2", "", novel.title));
+  const toggle = iconButton(`Details for ${novel.title}`, "details", "caret", "card-toggle");
+  toggle.setAttribute("aria-expanded", String(expanded));
+  titleBlock.append(element("h2", "", novel.title), toggle);
 
   const meta = element("div", "meta");
   const status = STATUS_LABELS[novel.status] ? novel.status : "active";
@@ -521,8 +551,7 @@ function createCard(novel) {
     meta.append(ratingDisplay);
   }
 
-  titleBlock.append(meta);
-  titleRow.append(titleBlock);
+  titleRow.append(titleBlock, meta);
   content.append(titleRow);
 
   // Where you are: the chapter to continue from, which is also the card's
@@ -577,8 +606,10 @@ function createCard(novel) {
 
   // Actions: one clear primary, quiet icon buttons for the rest.
   const actions = element("div", "actions");
-  const open = actionButton("Continue", "open", "external", "primary-card-action");
+  const open = actionButton("", "open", "external", "primary-card-action");
+  open.append(element("span", "continue-label", "Continue"), icon("continue", "continue-icon"));
   open.title = novel.lastReadChapterUrl;
+  open.setAttribute("aria-label", `Continue reading ${novel.title}`);
   actions.append(open, iconButton("Edit", "edit", "edit"), iconButton("Delete", "delete", "trash", "danger"));
 
   content.append(actions);
@@ -794,6 +825,10 @@ function render() {
   const openHistories = new Set(
     [...library.querySelectorAll(".card:has(details.history[open])")].map((card) => card.dataset.id)
   );
+  const expandedCards = new Set(
+    [...library.querySelectorAll('.card:has(.card-toggle[aria-expanded="true"])')].map((card) => card.dataset.id)
+  );
+  coverLoader.reset();
   library.replaceChildren();
 
   if (!filtered.length) {
@@ -803,7 +838,7 @@ function render() {
   }
 
   filtered.forEach((novel, index) => {
-    const card = createCard(novel);
+    const card = createCard(novel, expandedCards.has(novel.id));
     if (openHistories.has(novel.id)) card.querySelector("details.history")?.setAttribute("open", "");
     if (animateEntrance) {
       // Stagger only the first screenful, only once: re-renders while
@@ -826,7 +861,11 @@ function createNewChaptersPill({ count, latest, ordinal, source }, novelId) {
   const site = source && (siteForUrl(source.lastReadChapterUrl)?.name || source.sourceSite);
   const text = site ? `${ordinal ? `Ch. ${ordinal.chapter}` : "New"} on ${site}`
     : count == null ? "New chapter" : `${count} new${minutes ? ` · about ${formatMinutes(minutes)}` : ""}`;
-  pill.append(icon("spark"), document.createTextNode(text));
+  if (count != null && !site) {
+    pill.dataset.badge = count > 99 ? "99+ new" : `${count} new`;
+    pill.setAttribute("aria-label", text);
+  }
+  pill.append(icon("spark"), element("span", "", text));
   return pill;
 }
 
@@ -878,6 +917,11 @@ library.addEventListener("click", async (event) => {
   if (!id || !novel) return;
 
   const action = button.dataset.action;
+
+  if (action === "details") {
+    button.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
+    return;
+  }
 
   if (action === "open") {
     window.open(novel.lastReadChapterUrl, "_blank", "noopener,noreferrer");
@@ -1282,6 +1326,7 @@ themeToggle.addEventListener("click", () => {
 });
 
 applyThemeChoice(readThemeChoice());
+initAppearance();
 
 /* =========================================================
    LIVE UPDATES

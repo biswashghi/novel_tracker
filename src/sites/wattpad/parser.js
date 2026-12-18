@@ -24,7 +24,7 @@
       }
 
       const storyTitle = core.firstText(root, ["h2.title", ".story-info__title"]);
-      const coverSrc = root.querySelector("img.cover")?.src || root.querySelector("img[src*='/cover/']")?.src || "";
+      const coverSrc = core.coverFrom(root, "img.cover", url) || core.coverFrom(root, "img[src*='/cover/']", url);
 
       // The part URL carries no story id, so read it from the story link whose
       // text is the story title (the header also links unrelated stories).

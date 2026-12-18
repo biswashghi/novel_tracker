@@ -12,6 +12,12 @@ contacts these sites directly without cookies. Successful checks are normally
 six hours apart. Turning off **Check for new chapters** stops future checks
 and deletes the local results.
 
+When artwork is missing, the library can request the visible book’s public
+novel page directly from its supported site without cookies. It uses the
+image URL to display the cover and remembers the lookup only while the
+library is open. Turn off **Find missing covers** in Settings to stop these
+page requests.
+
 **Use shared chapter checks** is optional and off by default on each device.
 When signed in, the extension sends the site and public book identifier to
 Novel Tracker with the authenticated request. This can reveal reading interests.

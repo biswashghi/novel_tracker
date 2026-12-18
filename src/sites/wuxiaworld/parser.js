@@ -37,7 +37,8 @@
           core.firstText(root, ["[class*='-Chapter'] h4", ".chapter-title", ".content-head h4"]) ||
           titleChapter.join(" - ").trim() ||
           ogTitle,
-        coverImageUrl: core.pickCoverImage(root, ogImage, "img[src*='/images/covers/'], .book-cover img, .novel-cover img")
+        coverImageUrl: core.coverFrom(root, ".book-cover img, .novel-cover img", url) ||
+          core.pickCoverImage(root, ogImage, "img[src*='/images/covers/']")
       };
     }
   });

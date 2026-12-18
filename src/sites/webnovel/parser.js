@@ -7,7 +7,7 @@
       return root.querySelector(`[data-cid="${id}"], #chapter-${id}, #content-${id}`);
     },
     hostnames: ["webnovel.com"],
-    parse({ core, root, hostname, segments }) {
+    parse({ core, root, hostname, segments, url, ogImage }) {
       // /book/<slug>_<bookId>/<chapterSlug>_<chapterId> (or just /<chapterId>);
       // the novel page is /book/<slug>_<bookId> and its list .../catalog.
       if (segments[0] !== "book" || segments.length < 2) {
@@ -15,6 +15,9 @@
       }
 
       const bookSegment = segments[1];
+      const bookId = bookSegment.match(/_(\d+)$/)?.[1];
+      const coverImageUrl = (bookId && core.coverFrom(root, `img[src*="/bookcover/${bookId}/"], img[data-src*="/bookcover/${bookId}/"]`, url)) ||
+        core.coverFrom(root, ".book-cover img, img.book-cover", url) || ogImage || "";
       const bookSlug = bookSegment.replace(/_\d+$/, "");
       const homePath = `/book/${bookSegment}`;
       // The phone site (m.webnovel.com) serves the same books at the same
@@ -25,7 +28,7 @@
         return {
           title: core.titleCaseFromSlug(bookSlug),
           novelHomeUrl,
-          coverImageUrl: "",
+          coverImageUrl,
           isChapterPage: false
         };
       }
@@ -64,7 +67,7 @@
           core.titleCaseFromSlug(bookSlug),
         novelHomeUrl,
         lastReadChapterLabel: chapterHeading || core.titleCaseFromSlug(segments[2].replace(/_\d+$/, "")),
-        coverImageUrl: ""
+        coverImageUrl
       };
     }
   });

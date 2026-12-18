@@ -1,0 +1,75 @@
+const appearance = globalThis.novelAppearance;
+const ACCENTS = [
+  { id: "", label: "Copper", color: "#ad472e" },
+  { id: "jade", label: "Jade", color: "#2f7a62" },
+  { id: "indigo", label: "Indigo", color: "#4453a8" },
+  { id: "plum", label: "Plum", color: "#8a3d78" }
+];
+
+const $ = (selector) => document.querySelector(selector);
+
+export function initAppearance() {
+  const editor = $("#appearance-dialog");
+  const picker = $("#custom-color");
+  const hex = $("#custom-hex");
+  const layout = $("#library-layout");
+  const type = $("#library-type");
+  let draft;
+
+  function preview(accent, editingHex = false) {
+    draft = { accent, layout: layout.value, type: type.value };
+    appearance.apply(editor, draft);
+    const preset = ACCENTS.find(choice => choice.id === accent);
+    picker.value = preset?.color || accent;
+    if (!editingHex) hex.value = picker.value;
+    for (const swatch of $("#accent-choices").children) {
+      swatch.setAttribute("aria-pressed", String(swatch.dataset.accentChoice === (accent || "copper")));
+    }
+  }
+
+  function editAppearance(value) {
+    layout.value = value.layout || "cards";
+    type.value = value.type || "classic";
+    preview(value.accent || "");
+  }
+
+  for (const { id, label, color } of ACCENTS) {
+    const swatch = document.createElement("button");
+    swatch.type = "button";
+    swatch.className = "accent-swatch";
+    swatch.dataset.accentChoice = id || "copper";
+    const dot = document.createElement("span");
+    dot.style.background = color;
+    dot.setAttribute("aria-hidden", "true");
+    swatch.append(dot, label);
+    swatch.addEventListener("click", () => preview(id));
+    $("#accent-choices").append(swatch);
+  }
+
+  const settings = $("#settings-menu");
+  editor.addEventListener("close", () => settings.querySelector("summary").focus());
+  $("#appearance-open").addEventListener("click", () => {
+    editAppearance(appearance.current());
+    settings.open = false;
+    editor.showModal();
+  });
+  picker.addEventListener("input", () => preview(picker.value));
+  hex.addEventListener("input", () => {
+    if (hex.validity.valid) preview("#" + hex.value.replace("#", ""), true);
+  });
+  for (const select of [layout, type]) {
+    select.addEventListener("change", () => {
+      draft.layout = layout.value;
+      draft.type = type.value;
+      appearance.apply(editor, draft);
+    });
+  }
+  $("#reset-appearance").addEventListener("click", () => editAppearance({}));
+  $("#save-appearance").addEventListener("click", () => {
+    if (!hex.reportValidity()) return;
+    if (!appearance.save(draft)) {
+      window.alert("Storage is unavailable. Your appearance will apply only to this visit.");
+    }
+    editor.close();
+  });
+}

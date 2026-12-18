@@ -12,7 +12,7 @@
         { stripSiteSuffix: "Creative Novels", from: "chapterTitle" },
         { slug: "chapterSlug" }
       ],
-      coverImageUrl: [{ og: "image" }]
+      coverImageUrl: [{ src: ".novel-cover img" }, { og: "image" }]
     }
   });
 })();

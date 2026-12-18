@@ -132,6 +132,16 @@
             <circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.6" />
         </symbol>
 
+        <symbol id="i-continue" viewBox="0 0 24 24">
+            <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-width="2" fill="none"
+                stroke-linecap="round" stroke-linejoin="round" />
+        </symbol>
+
+        <symbol id="i-caret" viewBox="0 0 24 24">
+            <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" />
+        </symbol>
+
         <symbol id="i-external" viewBox="0 0 24 24">
             <path d="M14 5h5v5m0-5-8 8M17 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5" fill="none"
                 stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
@@ -281,6 +291,10 @@
                     </summary>
 
                     <div class="data-menu-panel">
+                        <button id="appearance-open" type="button" class="data-menu-item" aria-haspopup="dialog">
+                            <svg aria-hidden="true"><use href="#i-contrast"></use></svg>
+                            <span><strong>Appearance</strong><small>Accent color, layout and typography</small></span>
+                        </button>
                         <p class="setting-heading">New chapters</p>
                         <label class="data-menu-item setting-item">
                             <input type="checkbox" id="check-new-chapters" checked>
@@ -303,6 +317,15 @@
                             <span>
                                 <strong>Notify me</strong>
                                 <small>When a novel you follow gets a chapter</small>
+                            </span>
+                        </label>
+
+                        <p class="setting-heading">Covers</p>
+                        <label class="data-menu-item setting-item">
+                            <input type="checkbox" id="find-covers" checked>
+                            <span>
+                                <strong>Find missing covers</strong>
+                                <small>Check public book pages without cookies as you scroll.</small>
                             </span>
                         </label>
 
@@ -397,7 +420,7 @@
 
         <section class="hero">
             <p class="hero-kicker">Your library</p>
-            <h1>Pick up where you left off.</h1>
+            <h1><span class="hero-long">Pick up where you left off.</span><span class="hero-short">Your library</span></h1>
             <!-- Phones only: the account pill in the top bar has no room
                  there, so its state is repeated here (options.js mirrors it). -->
             <p id="sync-line" class="sync-line">
@@ -580,6 +603,49 @@
         <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     </main>
+
+    <dialog id="appearance-dialog" class="sheet-dialog" aria-labelledby="appearance-title">
+        <form method="dialog" class="sheet-head">
+            <div><h2 id="appearance-title">Library appearance</h2></div>
+            <button aria-label="Close" autofocus>×</button>
+        </form>
+        <div class="appearance-preview" aria-label="Library preview">
+            <div class="sample-book">
+                <div class="cover" aria-hidden="true">GS</div>
+                <div><strong>The Glass Sea</strong><small>Chapter 18 · The crossing</small>
+                    <b><svg aria-hidden="true"><use href="#i-continue"></use></svg></b></div>
+            </div>
+        </div>
+        <h3 id="accent-title">Accent color</h3>
+        <div id="accent-choices" class="accent-choices" role="group" aria-labelledby="accent-title"></div>
+        <div class="custom-row">
+            <input id="custom-color" type="color" aria-label="Choose a custom color">
+            <label for="custom-hex">Custom color</label>
+            <input id="custom-hex" type="text" maxlength="7" pattern="#?[0-9a-fA-F]{6}" required
+                spellcheck="false" autocomplete="off" aria-describedby="color-help">
+        </div>
+        <p id="color-help" class="color-help">Colors adjust for contrast in light and dark modes. Changes stay on this device.</p>
+        <div class="style-choices">
+            <label>Library layout
+                <select id="library-layout">
+                    <option value="cards">Cards</option>
+                    <option value="shelf">Bookshelf</option>
+                    <option value="list">Compact list</option>
+                </select>
+            </label>
+            <label>Typography
+                <select id="library-type">
+                    <option value="classic">Classic</option>
+                    <option value="modern">Sans serif</option>
+                    <option value="book">Book serif</option>
+                </select>
+            </label>
+        </div>
+        <div class="appearance-actions">
+            <button type="button" id="reset-appearance">Reset</button>
+            <button type="button" id="save-appearance" class="sheet-primary">Save appearance</button>
+        </div>
+    </dialog>
 
     <dialog id="account-switch" aria-labelledby="account-switch-title" aria-describedby="account-switch-detail">
         <h2 id="account-switch-title">Switch sync accounts?</h2>

@@ -9,6 +9,10 @@ test("extractPageMetadataFromRoot reads the Webnovel chapter the URL names", () 
     selectors: {
       'a[href$="/book/shadow-slave_22196546206090805"]': { textContent: "Shadow Slave" },
       '[data-cid="59583457017254387"] h1': { textContent: "Chapter 1: Nightmare Begins" },
+      'img[src*="/bookcover/22196546206090805/"], img[data-src*="/bookcover/22196546206090805/"]': {
+        dataset: { src: "//img.example/bookcover/22196546206090805/300.jpg" }
+      },
+      'meta[property="og:image"]': "https://example.com/site-logo.png",
       ".cha-tit h1": { textContent: "Chapter 0: Earlier Chapter Still In The Page" }
     }
   });
@@ -19,6 +23,7 @@ test("extractPageMetadataFromRoot reads the Webnovel chapter the URL names", () 
   );
 
   assert.equal(metadata.title, "Shadow Slave");
+  assert.equal(metadata.coverImageUrl, "https://img.example/bookcover/22196546206090805/300.jpg");
   assert.equal(metadata.novelHomeUrl, "https://www.webnovel.com/book/shadow-slave_22196546206090805");
   assert.equal(metadata.lastReadChapterLabel, "Chapter 1: Nightmare Begins");
 });

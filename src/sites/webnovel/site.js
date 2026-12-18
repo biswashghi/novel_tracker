@@ -9,6 +9,10 @@ const identity = {
 export default defineSite({
   id: "webnovel",
   name: "Webnovel",
+  homeCover: {
+    path: /^\/book\/[^\/]+_\d+\/?$/,
+    selector: (id) => `img[src*="/bookcover/${id}/"], img[data-src*="/bookcover/${id}/"]`
+  },
   hosts: ["webnovel.com"],
   identity,
   policy: { reason: "Public catalog access challenged. The reader loads chapters dynamically." }

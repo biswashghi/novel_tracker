@@ -4,6 +4,7 @@
     reader: '#content',
     hostnames: ["novelfire.net"],
     parse({ core, root, segments, url, ogImage }) {
+      const coverImageUrl = core.coverFrom(root, ".novel-cover img, .book-cover img", url) || ogImage || "";
       // /book/<slug>/chapter-<n>; the novel page is /book/<slug> and its
       // chapter list /book/<slug>/chapters.
       if (segments[0] !== "book" || segments.length < 2) {
@@ -17,7 +18,7 @@
         return {
           title,
           novelHomeUrl: core.normalizePathUrl(url.toString(), `/book/${novelSlug}`),
-          coverImageUrl: ogImage || "",
+          coverImageUrl,
           isChapterPage: false
         };
       }
@@ -28,7 +29,7 @@
         lastReadChapterLabel:
           core.firstText(root, [".chapter-title"]) ||
           core.titleCaseFromSlug(segments[segments.length - 1]),
-        coverImageUrl: ogImage || ""
+        coverImageUrl
       };
     }
   });

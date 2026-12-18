@@ -12,7 +12,7 @@
         { stripSiteSuffix: "Light Novels Translations", useful: true, dropTitlePrefix: true },
         { slug: "chapterSlug" }
       ],
-      coverImageUrl: [{ og: "image" }, { src: ".book-cover img, .novel-cover img, img[alt*='cover' i]" }]
+      coverImageUrl: [{ src: ".book-cover img, .novel-cover img" }, { og: "image" }, { src: "img[alt*='cover' i]" }]
     }
   });
 })();

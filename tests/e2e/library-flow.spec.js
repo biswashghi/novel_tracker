@@ -382,6 +382,47 @@ test('on a phone the library leads with the novels and names its backup actions'
   expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(874);
   expect(statsBox.y).toBeGreaterThan(cardBox.y);
 
+  expect(cardBox.height).toBeLessThanOrEqual(120);
+  const resume = card.getByRole('button', { name: 'Continue reading Test Fiction' });
+  await expect(resume.locator('.continue-icon')).toBeVisible();
+  await expect(resume).toHaveCSS('width', '44px');
+  await expect(resume).toHaveCSS('height', '44px');
+  await expect(card.locator('.chapter-pill')).toContainText('Chapter 7');
+  // Only the explicit Continue button should open the bookmark.
+  const pages = context.pages().length;
+  await card.locator('h2').click();
+  await card.locator('.cover').click();
+  await expect(resume.locator('.continue-label')).toBeHidden();
+  expect(context.pages()).toHaveLength(pages);
+  const [reader] = await Promise.all([
+    context.waitForEvent('page'),
+    card.locator('[data-action="open"]').click()
+  ]);
+  await expect(reader).toHaveURL(CHAPTER_URL);
+  await reader.close();
+  const details = card.getByRole('button', { name: 'Details for Test Fiction' });
+  const edit = card.locator('[data-action="edit"]');
+  await expect(edit).toBeHidden();
+  const caret = await details.boundingBox();
+  const resumeBox = await resume.boundingBox();
+  const bounds = await card.boundingBox();
+  expect(caret.x + caret.width).toBeCloseTo(bounds.x + bounds.width, 0);
+  expect(caret.x).toBeCloseTo(resumeBox.x, 0);
+  expect(caret.y + caret.height).toBeLessThanOrEqual(resumeBox.y);
+  await expect(details.locator('use')).toHaveAttribute('href', '#i-caret');
+  await details.click();
+  expect((await details.boundingBox()).x).toBeCloseTo(caret.x, 0);
+  await expect(edit).toBeVisible();
+  await expect(resume.locator('.continue-icon')).toBeVisible();
+  await expect(resume.locator('.continue-label')).toBeHidden();
+  await optionsPage.locator('#sort').selectOption('title');
+  await expect(details).toHaveAttribute('aria-expanded', 'true');
+  await edit.click();
+  await expect(card.locator('.edit-grid')).toBeVisible();
+  await card.locator('[data-action="cancel"]').click();
+  await details.click();
+  await expect(edit).toBeHidden();
+
   // The top bar has no room for the account pill; its state shows under the heading.
   await expect(optionsPage.locator('.account-summary')).toBeHidden();
   await expect(optionsPage.locator('#sync-line')).toBeVisible();
@@ -410,4 +451,87 @@ test('on a phone the library leads with the novels and names its backup actions'
   const [download] = await Promise.all([optionsPage.waitForEvent('download'), menu.locator('#export-json').click()]);
   expect(download.suggestedFilename()).toMatch(/^novel-tracker-backup-/);
   await expect(menu).not.toHaveAttribute('open', '');
+});
+
+test('visible books can fill missing artwork from a public novel page without moving the bookmark', async ({ context, extensionId }) => {
+  const page = await context.newPage();
+  const home = 'https://readnovelfull.com/second-world.html';
+  const chapter = 'https://readnovelfull.com/second-world/chapter-1.html';
+  const requests = [];
+  await page.route(home, async route => {
+    requests.push(await route.request().allHeaders());
+    await route.fulfill({ contentType: 'text/html', body: `
+      <meta property="og:image" content="/favicon.png">
+      <div class="book"><img data-src="/second-world.webp"></div>
+      <script>document.title = 'Untrusted'</script>` });
+  });
+  await page.route('https://readnovelfull.com/second-world.webp', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="58"></svg>'
+  }));
+  await page.goto(extensionUrl(extensionId, 'options.html'));
+  await page.evaluate(({ home, chapter }) => chrome.runtime.sendMessage({
+    type: 'novel-tracker:library-upsert',
+    payload: { title: 'Second World', sourceSite: 'readnovelfull.com', novelHomeUrl: home, lastReadChapterUrl: chapter, lastReadChapterLabel: 'Chapter 1' }
+  }), { home, chapter });
+  const card = page.locator('.card', { hasText: 'Second World' });
+  await expect(card.locator('.cover img')).toHaveAttribute('src', 'https://readnovelfull.com/second-world.webp');
+  await page.locator('#sort').selectOption('title');
+  await expect(card.locator('.cover img')).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(requests[0].cookie).toBeUndefined();
+  await expect(card.locator('[data-action="open"]')).toHaveAttribute('title', chapter);
+  await page.locator('#settings-menu summary').click();
+  await page.locator('#find-covers').uncheck();
+  await expect(card.locator('.cover')).toHaveText('SW');
+  await page.reload();
+  await expect(card.locator('.cover')).toHaveText('SW');
+  expect(requests).toHaveLength(1);
+});
+
+test('appearance is available signed out, previews locally, and persists across the library and popup', async ({ context, extensionId, serviceWorker }) => {
+  await saveChapterViaPopup({ context, extensionId, serviceWorker });
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto(extensionUrl(extensionId, 'options.html'));
+  const editor = page.locator('#appearance-dialog');
+  const resume = page.locator('[data-action="open"]');
+  const openEditor = async () => {
+    await page.locator('#settings-menu summary').click();
+    await page.locator('#appearance-open').click();
+    await expect(editor).toBeVisible();
+    expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  };
+  await openEditor();
+  await editor.getByText('Plum').click();
+  await expect(editor).toHaveAttribute('data-accent', 'plum');
+  await page.keyboard.press('Escape');
+  await expect(resume).toHaveCSS('background-color', 'rgb(173, 71, 46)');
+  await openEditor();
+  await editor.getByText('Jade').click();
+  await editor.locator('#library-layout').selectOption('shelf');
+  await editor.locator('#library-type').selectOption('modern');
+  await editor.locator('#save-appearance').click();
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-type', 'modern');
+  await expect(page.locator('.library .cover')).toHaveCSS('width', '112px');
+  await expect(resume).toHaveCSS('background-color', 'rgb(47, 122, 98)');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(resume).toHaveCSS('background-color', 'rgb(111, 204, 169)');
+  const popup = await context.newPage();
+  await popup.goto(extensionUrl(extensionId, 'popup.html'));
+  await expect(popup.locator('html')).toHaveAttribute('data-accent', 'jade');
+  await popup.close();
+  await openEditor();
+  await editor.locator('#custom-hex').fill('#ffffff');
+  await editor.locator('#library-layout').selectOption('list');
+  await editor.locator('#save-appearance').click();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-accent', 'custom');
+  await expect(resume).not.toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(page.locator('.library .cover')).toHaveCSS('width', '42px');
+  await openEditor();
+  await editor.locator('#reset-appearance').click();
+  await editor.locator('#save-appearance').click();
+  await expect(resume).toHaveCSS('background-color', 'rgb(173, 71, 46)');
 });

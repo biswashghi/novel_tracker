@@ -9,6 +9,10 @@ const identity = {
 export default defineSite({
   id: "novelfire",
   name: "NovelFire",
+  homeCover: {
+    path: /^\/book\/[^\/]+\/?$/,
+    selector: () => ".novel-cover img, .book-cover img"
+  },
   hosts: ["novelfire.net"],
   identity,
   policy: { reason: "Public book index returned an access challenge." }

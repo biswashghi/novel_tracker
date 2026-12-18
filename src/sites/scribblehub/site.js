@@ -13,6 +13,10 @@ const identity = {
 export default defineSite({
   id: "scribblehub",
   name: "ScribbleHub",
+  homeCover: {
+    path: /^\/series\/\d+\/[^\/]+\/?$/,
+    selector: () => ".fic_image img, .series-cover img"
+  },
   hosts: ["scribblehub.com"],
   identity,
   policy: { reason: "Public series page returned an access challenge." }

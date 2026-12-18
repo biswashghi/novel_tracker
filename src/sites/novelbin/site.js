@@ -9,6 +9,10 @@ const identity = {
 export default defineSite({
   id: "novelbin",
   name: "NovelBin",
+  homeCover: {
+    path: /^\/b\/[^\/]+\/?$/,
+    selector: () => ".book img"
+  },
   hosts: ["novelbin.com"],
   identity,
   policy: { reason: "Public book index unavailable during verification." }

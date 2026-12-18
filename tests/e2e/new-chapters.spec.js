@@ -34,6 +34,20 @@ test('the library shows new chapters, and turning checks off forgets them', asyn
   await page.locator('#sort').selectOption('new');
   await expect(page.locator('.card h2').first()).toHaveText('All the Young Dudes');
 
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect(pill).toBeInViewport({ ratio: 1 });
+  const first = page.locator('.card').first();
+  await expect(first.locator('.chapter-pill-text')).toBeVisible();
+  await expect(pill).toHaveAttribute('data-badge', '2 new');
+  const cover = await first.locator('.cover').boundingBox();
+  const badgeBox = await pill.boundingBox();
+  expect(badgeBox.x + badgeBox.width / 2).toBeCloseTo(cover.x + cover.width / 2, 0);
+  expect(badgeBox.y).toBeLessThan(cover.y + cover.height);
+  expect(badgeBox.y + badgeBox.height).toBeGreaterThan(cover.y + cover.height);
+  await first.locator('.card-toggle').click();
+  await expect(pill.locator('span')).toBeVisible();
+  await first.locator('.card-toggle').click();
+
   await page.setViewportSize({ width: 375, height: 420 });
   await page.locator('#settings-menu summary').click();
   await page.locator('#count-when-mostly-read').scrollIntoViewIfNeeded();
