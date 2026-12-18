@@ -77,6 +77,11 @@ export function createCoverLoader(enabled) {
       observer.disconnect();
       visible.clear();
     },
+    unobserve(element) {
+      observer.unobserve(element);
+      visible.delete(element);
+      waiting.delete(element);
+    },
     observe(element, novel, show) {
       if (!enabled.checked) return;
       const page = coverPage(novel);
