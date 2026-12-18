@@ -15,5 +15,6 @@ xcodebuild -quiet -project 'build/safari-xcode/Novel Tracker/Novel Tracker.xcode
   -derivedDataPath build/capture-dd CODE_SIGNING_ALLOWED=NO build
 export NOVEL_TRACKER_APP_PATH="$PWD/build/capture-dd/Build/Products/Debug-iphonesimulator/Novel Tracker.app"
 npm run store:screenshots -- --include-duo
+npm run store:desktop:preview
 npm run store:assets
 node scripts/listing-assets.mjs --fresh

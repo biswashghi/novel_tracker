@@ -8,7 +8,7 @@
 // concept... marketing materials that do not reflect the UI are not
 // appropriate"). Everything here is a real capture of the real UI.
 //
-// iPhone panels 1–3 frame the simulator pixels with type and magnified
+// Opening panels frame iPhone, iPad and Mac captures with type and magnified
 // details. The rest are full-screen captures. All outputs use native sizes:
 //   iPad Pro 13-inch  -> 2064x2752 (13-inch iPad slot)
 //   iPhone 14 Plus    -> 1284x2778 (6.5-inch iPhone slot)
@@ -38,7 +38,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import sharp from "sharp";
-import { renderOpening } from "./iphone-gallery.mjs";
+import { renderOpening } from "./app-store-gallery.mjs";
 import { duoProfiles } from "./duo-layouts.mjs";
 
 const run = promisify(execFile);
@@ -105,18 +105,19 @@ if (!devicesToCapture.length) {
   );
 }
 
-// Library first and saving a chapter second: Apple requires the majority to
-// show the app in use and weights the earliest ones most. The Mac has no
-// container-app shot (the extension is the product there), so it closes on the
-// popup in dark mode instead. Every path must differ from the one before it,
-// since that is how the open tab knows to move on.
-//
-// The compact Duo gallery retains its own order. Standard iPhones use
-// the shipping popup inside the same capture harness as the iPad.
+// The three standard Apple galleries share an opening. Duo and browser
+// previews retain their own order. Each path change advances the Safari tab.
 const opening = [
   { name: "save", path: "save.html" },
   { name: "resume", path: "capture.html?before" },
   { name: "updates", path: "capture.html" },
+];
+const wideGallery = [
+  ...opening,
+  { name: "search", path: "capture.html?q=cultivation" },
+  { name: "appearance", path: "capture.html?appearance" },
+  { name: "edit", path: "capture.html?edit=n2" },
+  { name: "dark", path: "capture.html?dark", dark: true },
 ];
 const SHOTS = [
   { name: "library", path: "capture.html" },
@@ -437,6 +438,10 @@ function captureHarness(optionsHtml) {
           card(edit).querySelector('.card-toggle[aria-expanded="false"]')?.click();
           card(edit).classList.add("editing");
           reveal(card(edit));
+        }
+        if (params.has("appearance")) {
+          document.getElementById("appearance-open").click();
+          document.querySelector('[data-accent-choice="indigo"]').click();
         }
         const scroll = params.get("scroll");
         if (scroll) {
@@ -893,7 +898,7 @@ async function captureSimulator(device, shots, appPath, state) {
     }
     // On a fresh boot, allow first-run system banners to disappear even
     // when skipping the Safari captures and launching directly into the app.
-    const firstDelay = device.key === "iphone" ? 55000 : 20000;
+    const firstDelay = !device.side ? 55000 : 20000;
     const delay = shot.app ? 6000 : index === 1 ? firstDelay : 3000;
     await new Promise((resolve) => setTimeout(resolve, appOnly ? 22000 : delay));
 
@@ -905,11 +910,11 @@ async function captureSimulator(device, shots, appPath, state) {
       raw,
     ]);
     await assertSize(device, raw);
-    if (device.key === "iphone" && index <= opening.length) {
+    if (opening.includes(shot)) {
       frames.push(await readFile(raw));
       targets.push(target);
       if (frames.length === opening.length) {
-        await renderOpening(frames, targets);
+        await renderOpening(device.key, frames, targets);
         for (const file of targets) await assertSize(device, file);
       }
     } else {
@@ -931,6 +936,8 @@ async function captureBrowser(device, shots, state) {
   const { chromium } = await import("@playwright/test");
   const browser = await chromium.launch();
   try {
+    const frames = [];
+    const targets = [];
     let index = 0;
     for (const shot of shots) {
       index += 1;
@@ -951,7 +958,7 @@ async function captureBrowser(device, shots, state) {
       state.current = shot.path;
       await page.goto(`${ORIGIN}/seed.html`);
       await page.waitForURL(`${ORIGIN}/${shot.path}`);
-      if (shot.path.startsWith("chapter.html")) {
+      if (shot.path.startsWith("chapter.html") || shot.path === "save.html") {
         await page
           .frameLocator("iframe")
           .locator("#save-button:not([disabled])")
@@ -1031,6 +1038,15 @@ async function captureBrowser(device, shots, state) {
           `${device.key} produced ${meta.width}x${meta.height}, expected ${device.size}.`,
         );
       }
+      if (opening.includes(shot)) {
+        frames.push(png);
+        targets.push(target);
+        if (frames.length === opening.length) {
+          await renderOpening(device.key, frames, targets);
+          for (const file of targets) await assertSize(device, file);
+        }
+        continue;
+      }
       const jpeg = image.jpeg({ quality: 92, chromaSubsampling: "4:4:4" });
       if (previewDesktop) {
         await sharp(await jpeg.toBuffer()).resize(1280, 800).jpeg({ quality: 88 }).toFile(target);
@@ -1105,7 +1121,7 @@ async function main() {
       if (!layoutsOnly) await mkdir(path.dirname(shotFile(device, 1, SHOTS[0])), {
         recursive: true,
       });
-      const shots = SHOTS.filter(
+      let shots = SHOTS.filter(
         (shot) =>
           (!layoutsOnly || ["library", "settings", "popup", "edit"].includes(shot.name)) &&
           !(device.browser && shot.app) &&
@@ -1113,6 +1129,9 @@ async function main() {
             shot.only.includes(device.side ? "iphone" : device.key)),
       );
       if (device.key === "iphone") shots.splice(0, opening.length, ...opening);
+      if (device.key === "ipad") shots = [...wideGallery, { name: "app", app: true }];
+      if (device.key === "mac" && !layoutsOnly && !previewDesktop)
+        shots = [...wideGallery, { name: "history", path: "capture.html?history=n1" }];
       if (device.browser) await captureBrowser(device, shots, state);
       else {
         const originalName = device.name;

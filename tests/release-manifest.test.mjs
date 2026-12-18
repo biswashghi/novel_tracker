@@ -55,6 +55,13 @@ test('release manifest binds all store packages to one version and commit', asyn
   const actual = Object.fromEntries(contents.entries.filter(entry => entry.format).map(entry => [entry.path, entry.sha256]));
   assert.equal(Object.keys(actual).length, 52);
   assert.deepEqual(actual, reviewed);
+  for (const group of ['ios', 'ipad', 'macos']) {
+    const shots = Object.keys(actual).filter(name => name.startsWith(group + '/'));
+    assert.equal(shots.length, 8);
+    assert.deepEqual(shots.slice(0, 3), ['01-save', '02-resume', '03-updates'].map(name => group + '/' + name + '.jpg'));
+    if (group !== 'ios') assert.equal(shots[4], group + '/05-appearance.jpg');
+  }
+  assert.ok(actual['browser/01-library.jpg']);
   assert.ok(Number.isInteger(contents.appleBuildNumber));
   assert.match(contents.schemaMigration.version, /^\d{4}_/);
   assert.deepEqual(

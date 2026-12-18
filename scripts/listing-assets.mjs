@@ -32,12 +32,13 @@ const creative = [
 ];
 const phones = "library settings history search activity edit dark app";
 const desktop = "library popup history search continue edit dark popup-dark";
+const wide = "save resume updates search appearance edit dark";
 const sets = {
   ios: [1284, 2778, "save resume updates search activity edit dark app"],
-  ipad: [2064, 2752, desktop.replace("popup-dark", "app")],
+  ipad: [2064, 2752, wide + " app"],
   "duo-outer": [1398, 2034, phones],
   "duo-inner": [2853, 2007, phones],
-  macos: [2880, 1800, desktop],
+  macos: [2880, 1800, wide + " history"],
   browser: [1280, 800, desktop],
 };
 const files = Object.entries(sets).flatMap(([group, [width, height, shots]]) =>
@@ -204,10 +205,9 @@ async function build(fresh) {
     const dest = path.join(dir, file.path);
     if (!fresh) await copyFile(stored(file.path), dest);
     else if (file.group === "browser") {
-      await sharp(path.join(source, "macos", path.basename(file.path)))
-        .resize(1280, 800)
-        .jpeg({ quality: 88 })
-        .toFile(dest);
+      // Browser stores use plain screenshots, separate from Mac marketing panels.
+      const browserDir = path.join(root, "build/desktop-preview/macos");
+      await copyFile(path.join(browserDir, path.basename(file.path)), dest);
     } else await copyFile(path.join(source, file.path), dest);
   }
   for (const name of [...tiles, ...creative.map((c) => c.path)])
