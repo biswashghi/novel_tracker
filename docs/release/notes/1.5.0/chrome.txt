@@ -1,0 +1,4 @@
+What’s new in 1.5.0
+• Save your place automatically on WEBTOON Originals and CANVAS series. New chapter checks now include WEBTOON episodes.
+• Linked bookmarks show updates from any linked site. The badge counts each story once.
+• Request a site or suggest a feature on GitHub from your library settings. After a manual save on an unsupported site, the request link fills in the site name and leaves out your chapter URL.
