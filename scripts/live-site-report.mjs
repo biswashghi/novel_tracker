@@ -6,11 +6,14 @@ export function summarize(tests, previous = {}, now = Date.now()) {
   const rows = {};
   for (const test of tests) {
     const name = test.parent.title;
-    const row = rows[name] ||= { passed: 0, skipped: 0, failed: 0, scoped: 0, fallback: 0, excluded: 0, reasons: [] };
+    const row = rows[name] ||= { passed: 0, skipped: 0, failed: 0, scoped: 0, covers: 0, fallback: 0, excluded: 0, reasons: [] };
     const result = test.results.at(-1);
     if (result?.status === "passed") {
       row.passed++;
+      const lookup = test.annotations.find((item) => item.type === "home-cover");
+      if (lookup) row.homeCover = lookup.description === "found" ? "Found" : "Missing";
       const scope = test.annotations.find((item) => item.type === "reader")?.description;
+      if (scope !== "excluded" && test.annotations.some((item) => item.type === "cover" && item.description === "found")) row.covers++;
       if (scope === "excluded") row.excluded++;
       if (scope === "chapter") row.scoped++;
       if (scope === "document") row.fallback++;
@@ -49,16 +52,20 @@ export default class SiteReport {
       if (row.stale) console.warn(`::warning::${name} has no recent successful sample. Review the public fixture and runner access.`);
     }
     lines.push("", "## Reader scope and background policies", "",
-      "Chapter and fallback counts cover passing page samples only. Source support requires deployment opt-in.", "",
-      "| Site | Chapter | Full page | Excluded | Minimum interval | Site spacing | Source status |", "|---|---:|---:|---:|---|---|---|");
-    for (const { name, backend } of SITES) {
-      const layouts = Object.entries(rows).filter(([key]) => key === name || key.startsWith(name + " (") && !key.endsWith("(source)"));
+      "Chapter and fallback counts cover passing page samples only. Covers count chapter pages with an image URL, without downloading the image. Home lookup tests a separate public book page. Unverified means no result was available. Source support requires deployment opt-in.", "",
+      "| Site | Chapter | Full page | Excluded | Covers found | Home lookup | Minimum interval | Site spacing | Source status |", "|---|---:|---:|---:|---|---|---|---|---|");
+    for (const { name, backend, homeCover } of SITES) {
+      const layouts = Object.entries(rows).filter(([key]) => key === name || key.startsWith(name + " (") && !key.endsWith("(source)") && !key.endsWith("(cover)"));
       const count = (field) => layouts.reduce((sum, [, row]) => sum + row[field], 0);
+      const lookup = rows[name + " (cover)"];
+      const home = homeCover ? lookup?.homeCover || (lookup?.failed ? "Failed" : "Unverified") : "No";
+      const checked = count("scoped") + count("fallback");
+      const covers = checked ? count("covers") + "/" + checked : "—";
       const interval = backend.enabled ? backend.minimumMinutes + " min" : "—";
       const spacing = backend.enabled ? backend.spacingSeconds + " s" : "—";
       const sample = rows[name + " (source)"];
       const status = backend.reason || (sample?.passed ? "Verified" : sample?.failed ? "Failed" : "Unverified");
-      lines.push(`| ${name} | ${count("scoped")} | ${count("fallback")} | ${count("excluded")} | ${interval} | ${spacing} | ${status} |`);
+      lines.push(`| ${name} | ${count("scoped")} | ${count("fallback")} | ${count("excluded")} | ${covers} | ${home} | ${interval} | ${spacing} | ${status} |`);
     }
     await writeFile("build/site-health.md", lines.join("\n") + "\n");
     if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");

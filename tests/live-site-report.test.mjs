@@ -22,3 +22,13 @@ test("live reports count the last retry and keep reader and source health separa
   assert.equal(next[source].misses, 0);
   assert.equal(next[source].stale, false);
 });
+
+test("cover counts include only successful readable chapters", () => {
+  const sample = (status, reader) => ({
+    parent: { title: "Example" }, results: [{ status }],
+    annotations: [{ type: "reader", description: reader }, { type: "cover", description: "found" }]
+  });
+  const rows = summarize([sample("passed", "chapter"), sample("failed", "chapter"),
+    sample("skipped", "chapter"), sample("passed", "excluded")]);
+  assert.equal(rows.Example.covers, 1);
+});
