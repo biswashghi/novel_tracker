@@ -3,7 +3,7 @@ import { CATALOG_BATCH, MAX_AGE_MS, MAX_SCHEDULE_MS, validSnapshot } from "./cha
 import { parseChapterOrdinal } from "./chapter-ordinal.js";
 import { groupLinkedNovels, linkRoot } from "./linked-novels.js";
 import { SITES, siteForUrl } from "../sites/index.js";
-import { afterBookmark, unreadSinceFirstRead } from "../sites/helpers.js";
+import { resumePoint } from "../sites/identity.js";
 
 // Checks the sites a reader follows for chapters newer than their bookmark.
 // The shared catalog supplies public metadata only. Each device retains its
@@ -41,39 +41,13 @@ function compareOrdinals(bookmark, newest, latest, updatedAt) {
   return Date.parse(latest.publishedAt) > Date.parse(updatedAt) ? { count: null, latest } : null;
 }
 
-function unreadKeys(novel, source, keys) {
-  const bookmarkKey = source.identity.chapter(novel.lastReadChapterUrl);
-  if (source.ordering === "reading") return afterBookmark({ keys, bookmarkKey });
-  const readKeys = new Set((novel.chapterHistory || []).map(({ url }) => source.identity.chapter(url)));
-  readKeys.add(bookmarkKey);
-  return unreadSinceFirstRead({ keys, readKeys });
-}
-
-// A null count means a newer release is known but the feed is incomplete.
-export function newChapters(novel, entry, previous) {
-  const latest = entry?.latest;
-  const source = sourceFor(novel);
-  if (!latest || !source) return null;
-  const fresh = unreadKeys(novel, source, entry.keys || []);
-  const seen = previous && new Set(previous.keys || [source.identity.chapter(previous.latest.url)]);
-  if (fresh) {
-    if (!fresh.length) return null;
-    const unread = new Set(seen ? fresh.filter((key) => !seen.has(key)) : fresh);
-    const next = (entry.recent || [latest]).findLast((item) => unread.has(item.key || source.identity.chapter(item.url)));
-    if (seen && !next) return null;
-    return { count: fresh.length, latest: next || latest };
-  }
-  if (seen?.has(source.identity.chapter(latest.url))) return null;
-  return compareOrdinals(novel.lastReadOrdinal, parseChapterOrdinal(latest.label, latest.url), latest, novel.updatedAt);
-}
-
-// A linked record follows its card: dropping the work stops every site's checks.
-function followedBy(novels) {
-  const byId = new Map(novels.map((novel) => [novel.id, novel]));
-  return (novel) => {
-    const { status } = byId.get(linkRoot(novel.id, byId)) || novel;
-    return status !== "completed" && status !== "dropped";
-  };
+// The reader's place: the bookmark, or the chapter Continue resumes when an
+// older build left the bookmark on the work's own page.
+function bookmarkOf(novel) {
+  const resume = resumePoint(novel);
+  const ordinal = resume.url === novel.lastReadChapterUrl && novel.lastReadOrdinal !== undefined
+    ? novel.lastReadOrdinal : parseChapterOrdinal(resume.label, resume.url);
+  return { url: resume.url, ordinal };
 }
 
 const ordinalOf = (latest) => (latest ? parseChapterOrdinal(latest.label, latest.url) : null);
@@ -88,22 +62,127 @@ function isPastAll(ordinal, others) {
     (ordinal.chapter === other.chapter && (ordinal.part ?? 0) > (other.part ?? 0)));
 }
 
+const BATCH_MS = 3600000;
+
+// New means listed after the furthest chapter read, so going back to reread
+// an early chapter doesn't make everything after it new again.
+function unreadKeys(novel, source, entry, bookmark) {
+  const keys = entry.keys || [];
+  const bookmarkKey = source.identity.chapter(bookmark.url);
+  const readKeys = new Set((novel.chapterHistory || []).map(({ url }) => source.identity.chapter(url)));
+  if (bookmarkKey) readKeys.add(bookmarkKey);
+  const first = keys.findIndex((key) => readKeys.has(key));
+  if (first < 0) return null;
+  const furthest = keys.findLastIndex((key) => readKeys.has(key));
+  const recent = new Map((entry.recent || [entry.latest]).map((item) => [item.key || source.identity.chapter(item.url), item]));
+  const ordinal = (key) => ordinalOf(recent.get(key));
+  let fresh = keys.slice(furthest + 1);
+  if (source.ordering === "publication") {
+    // A batch can come out of order (Royal Road posted 14.35 a few seconds
+    // before 14.34), so an unread chapter listed before the furthest read is
+    // new only when it is numbered past it, or, for titles without numbers,
+    // came out in its batch. Otherwise the reader skipped it, or left it
+    // before "mostly read" counted it, and is caught up.
+    const reached = recent.get(keys[furthest]);
+    const reachedAt = Date.parse(reached?.publishedAt);
+    const readOrdinals = [...recent.keys()].filter((key) => readKeys.has(key)).map(ordinal);
+    if (keys.includes(bookmarkKey)) readOrdinals.push(bookmark.ordinal);
+    const sameBatch = (key) => Math.abs(Date.parse(recent.get(key)?.publishedAt) - reachedAt) < BATCH_MS;
+    fresh = keys.filter((key, index) => {
+      if (readKeys.has(key)) return false;
+      const later = isPastAll(ordinal(key), readOrdinals);
+      // The only chapter in history can itself be the last post in a batch,
+      // but a lower number posted later is a new arc restarting its count.
+      if (index > furthest) return later !== false || !sameBatch(key);
+      if (later !== null) return later;
+      return index > first && sameBatch(key);
+    });
+  }
+  // A bookmark newer than this list (read since the last check) is past the
+  // listed chapters it outnumbers.
+  if (bookmarkKey && !recent.has(bookmarkKey) && !keys.includes(bookmarkKey)) {
+    fresh = fresh.filter((key) => isPastAll(ordinal(key), [bookmark.ordinal]) !== false);
+  }
+  return fresh;
+}
+
+// Keep reading order for indexes. Only publication feeds need reordering.
+function firstToRead(items, source) {
+  if (source.ordering !== "publication") return items[0];
+  return items.reduce((first, item) => (isPastAll(ordinalOf(first), [ordinalOf(item)]) === true ? item : first), items[0]);
+}
+
+// When the list doesn't reach the chapter after the bookmark, its earliest
+// entry would skip the ones in between: continue from the bookmark instead.
+function nextToRead(available, count, novel, source) {
+  if (count != null && count > available.length) return { ...resumePoint(novel), resume: true };
+  return firstToRead(available, source);
+}
+
+// A null count means a newer release is known but the feed is incomplete.
+export function newChapters(novel, entry, previous) {
+  const latest = entry?.latest;
+  const source = sourceFor(novel);
+  if (!latest || !source) return null;
+  const bookmark = bookmarkOf(novel);
+  const fresh = unreadKeys(novel, source, entry, bookmark);
+  const seen = previous?.latest && new Set(previous.keys || [source.identity.chapter(previous.latest.url)]);
+  const recent = entry.recent || [latest];
+  if (fresh) {
+    if (!fresh.length) return null;
+    const keyOf = (item) => item.key || source.identity.chapter(item.url);
+    const unread = new Set(seen ? fresh.filter((key) => !seen.has(key)) : fresh);
+    const newest = recent.findLast((item) => unread.has(keyOf(item)));
+    if (seen && !newest) return null;
+    const freshKeys = new Set(fresh);
+    const available = recent.filter((item) => freshKeys.has(keyOf(item)));
+    return { count: fresh.length, latest: newest || latest, next: nextToRead(available, fresh.length, novel, source), available };
+  }
+  if (seen?.has(source.identity.chapter(latest.url))) return null;
+  const result = compareOrdinals(bookmark.ordinal, ordinalOf(latest), latest, novel.updatedAt);
+  if (!result) return null;
+  const available = recent.filter((item) => isPastAll(ordinalOf(item), [bookmark.ordinal]) === true);
+  return { ...result, next: nextToRead(available, result.count, novel, source), available };
+}
+
+const isFollowedStatus = (status) => status !== "completed" && status !== "dropped";
+
+// A linked record follows its card: dropping the work stops every site's checks.
+function followedBy(novels) {
+  const byId = new Map(novels.map((novel) => [novel.id, novel]));
+  return (novel) => isFollowedStatus((byId.get(linkRoot(novel.id, byId)) || novel).status);
+}
+
 /**
  * The new-chapter status for one card: its records, root first, read on
- * different sites. The root keeps its own status. A linked site's release
- * counts only past the furthest chapter read on any of them, because its
- * bookmark is usually stale. The highest release wins, then the earliest.
+ * different sites. A linked site's release counts only past the furthest
+ * chapter read on any of them, because its bookmark is usually stale. The
+ * root keeps its own count until another site is read further: then it clears
+ * once that site reaches its newest release, and loses an exact count before.
+ * The highest release wins, then the earliest.
  */
 export function groupNewChapters(group, resultFor) {
   const [root] = group;
-  const read = group.map((novel) => novel.lastReadOrdinal);
+  // Its last check stays cached, but a finished or dropped work isn't followed.
+  if (!isFollowedStatus(root.status)) return null;
+  const read = group.map((novel) => bookmarkOf(novel).ordinal);
+  const readElsewhere = read.slice(1);
   let best = null;
   for (const novel of group) {
     const found = resultFor(novel);
     if (!found) continue;
     const ordinal = ordinalOf(found.latest);
     if (novel !== root && isPastAll(ordinal, read) !== true) continue;
-    const candidate = novel === root ? { ...found, ordinal } : { count: null, latest: found.latest, ordinal, source: novel };
+    if (novel === root && isPastAll(ordinal, readElsewhere) === false) continue;
+    const behind = novel === root && readElsewhere.some((other) => isPastAll(other, [read[0]]) === true);
+    const candidate = { ...found, ordinal };
+    if (novel !== root || behind) {
+      // The source's first unread chapter may already be read on another site.
+      const remaining = found.available?.filter((item) => isPastAll(ordinalOf(item), read) === true);
+      candidate.next = remaining?.length ? firstToRead(remaining, sourceFor(novel)) : found.latest;
+      candidate.count = null;
+      if (novel !== root) candidate.source = novel;
+    }
     if (!best) {
       best = candidate;
       continue;
@@ -231,7 +310,7 @@ export function chaptersToAnnounce(novels, previous = {}, next = {}) {
         if (result && isPastAll(ordinalOf(result.latest), known) !== false) found.set(novel, result);
       }
       const best = groupNewChapters(group, (novel) => found.get(novel));
-      return best && { novel: best.source || root, count: best.count, latest: best.latest };
+      return best && { novel: best.source || root, count: best.count, latest: best.latest, next: best.next };
     })
     .filter(Boolean);
 }

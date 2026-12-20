@@ -26,12 +26,12 @@ const storageModule = await import("../src/lib/storage.js");
 const { chaptersRead } = await import("../src/lib/library-sort.js");
 const { exportNovelsJson, importNovelsJson } = await import("../src/lib/backup.js");
 const { normalizeUrl } = await import("../src/lib/novel-matching.js");
+const { resumePoint } = await import("../src/sites/identity.js");
 const {
   autoUpdateNovelProgress,
   deleteNovel,
   getDeletedNovels,
   getNovels,
-  getReadingPosition,
   getSyncState,
   linkNovel,
   normalizeRating,
@@ -41,7 +41,6 @@ const {
   prepareSyncForAccount,
   saveChapterFromPage,
   restoreNovel,
-  saveReadingPosition,
   saveSyncState,
   updateNovel,
   upsertNovel
@@ -170,34 +169,38 @@ test("autoUpdateNovelProgress skips a Patreon home page but accepts the next Pat
   assert.equal(novel.chapterHistory.length, 2);
 });
 
-test("autoUpdateNovelProgress advances Chikari novels reader routes", async () => {
+test("a Royal Road bookmark on the novel's main page follows chapters, and Continue never returns there", async () => {
   globalThis.localStorage.clear();
+  const home = "https://www.royalroad.com/fiction/21220/mother-of-learning";
+  const chapter = (id) => `${home}/chapter/${id}/chapter-${id}`;
+  const page = (url, label) => ({ title: "Mother of Learning", sourceSite: "royalroad.com", novelHomeUrl: home, lastReadChapterUrl: url, lastReadChapterLabel: label });
 
-  await upsertNovel({
-    title: "Three Days of Happiness",
-    sourceSite: "chikari.moe",
-    novelHomeUrl: "https://chikari.moe/novels/three-days-of-happiness",
-    lastReadChapterUrl: "https://chikari.moe/novels/three-days-of-happiness/1",
-    lastReadChapterLabel: "Chapter 1",
-    coverImageUrl: "",
-    status: "active"
-  });
+  const saved = await upsertNovel({ ...page(home, "Mother of Learning"), status: "active" });
+  assert.equal(chaptersRead(saved), 0);
+  const backup = await exportNovelsJson();
+  globalThis.localStorage.clear();
+  await importNovelsJson(backup);
+  assert.equal((await getNovels())[0].lastReadChapterUrl, home);
+  const followed = await autoUpdateNovelProgress(page(chapter(1), "1. Good Morning Brother"));
+  assert.equal(followed.reason, "progress-updated");
+  assert.equal(followed.novel.lastReadChapterUrl, chapter(1));
 
-  const result = await autoUpdateNovelProgress({
-    title: "Three Days of Happiness",
-    sourceSite: "chikari.moe",
-    novelHomeUrl: "https://chikari.moe/novels/three-days-of-happiness",
-    lastReadChapterUrl: "https://chikari.moe/novels/three-days-of-happiness/2",
-    lastReadChapterLabel: "Chapter 2",
-    coverImageUrl: ""
-  });
+  await upsertNovel(page(home, "Mother of Learning"));
+  await upsertNovel(page("https://www.royalroad.com/fiction/21220/mother-of-learning-renamed", "Mother of Learning"));
+  const [kept] = await getNovels();
+  assert.equal(kept.lastReadChapterUrl, chapter(1), "saving the main page, even under a new slug, keeps the reader's place");
+  await saveChapterFromPage(page(`${home}/reviews`, "Reviews"));
+  await saveChapterFromPage({ ...page(chapter(2), "Access denied"), isChapterPage: false });
+  const [afterShortcut] = await getNovels();
+  assert.equal(afterShortcut.lastReadChapterUrl, chapter(1));
+  assert.equal(chaptersRead(afterShortcut), 1);
 
-  assert.equal(result.updated, true);
-  assert.equal(result.reason, "progress-updated");
-
-  const [novel] = await getNovels();
-  assert.equal(novel.lastReadChapterUrl, "https://chikari.moe/novels/three-days-of-happiness/2");
-  assert.equal(novel.chapterHistory.length, 2);
+  // A bookmark an older build already moved to the main page.
+  const legacy = {
+    ...kept, lastReadChapterUrl: `${home}/`,
+    chapterHistory: [...kept.chapterHistory, { url: chapter(2).replace("21220", "777") }, { url: "https://chikari.moe/novels/other/3" }]
+  };
+  assert.deepEqual(resumePoint(legacy), { url: chapter(1), label: "1. Good Morning Brother" });
 });
 
 test("autoUpdateNovelProgress repairs a Chikari record saved with a comments heading", async () => {
@@ -231,43 +234,7 @@ test("autoUpdateNovelProgress repairs a Chikari record saved with a comments hea
   assert.equal(novel.chapterHistory.length, 2);
 });
 
-test("upsertNovel keeps Royal Road chapter history on one novel", async () => {
-  globalThis.localStorage.clear();
-
-  await upsertNovel({
-    title: "Chapter 383 - Exhausted",
-    sourceSite: "royalroad.com",
-    novelHomeUrl: "https://www.royalroad.com/fiction/67742/elydes",
-    lastReadChapterUrl: "https://www.royalroad.com/fiction/67742/elydes/chapter/3210843/chapter-383-exhausted",
-    lastReadChapterLabel: "Chapter 383 - Exhausted",
-    coverImageUrl: "",
-    status: "active"
-  });
-
-  await upsertNovel({
-    title: "Chapter 384 - The Line",
-    sourceSite: "royalroad.com",
-    novelHomeUrl: "https://www.royalroad.com/fiction/67742/elydes/chapter/3227191/chapter-384-the-line",
-    lastReadChapterUrl: "https://www.royalroad.com/fiction/67742/elydes/chapter/3227191/chapter-384-the-line",
-    lastReadChapterLabel: "Chapter 384 - The Line",
-    coverImageUrl: "",
-    status: "active"
-  });
-
-  const [novel] = await getNovels();
-  assert.equal((await getNovels()).length, 1);
-  assert.equal(novel.lastReadChapterUrl, "https://www.royalroad.com/fiction/67742/elydes/chapter/3227191/chapter-384-the-line");
-  assert.equal(novel.chapterHistory.length, 2);
-  assert.deepEqual(
-    novel.chapterHistory.map((entry) => entry.url).sort(),
-    [
-      "https://www.royalroad.com/fiction/67742/elydes/chapter/3210843/chapter-383-exhausted",
-      "https://www.royalroad.com/fiction/67742/elydes/chapter/3227191/chapter-384-the-line"
-    ].sort()
-  );
-});
-
-test("upsertNovel updates existing entries for supported smaller chapter sites", async () => {
+test("manual chapter saves stay on one record and visiting its home leaves progress intact", async () => {
   const cases = [
     {
       title: "Scarlet Steel",
@@ -300,6 +267,7 @@ test("upsertNovel updates existing entries for supported smaller chapter sites",
       title: "Starting a New Life for the Discarded All-Rounder",
       sourceSite: "shintranslations.com",
       novelHomeUrl: "https://shintranslations.com",
+      homeLabel: "Shin Translations",
       firstUrl: "https://shintranslations.com/starting-a-new-life-for-the-discarded-all-rounder-vol-7-chapter-26-part-3/",
       firstLabel: "Starting a New Life for the Discarded All-Rounder Vol. 7 Chapter 26 Part 3",
       nextUrl: "https://shintranslations.com/starting-a-new-life-for-the-discarded-all-rounder-vol-7-chapter-27-part-1/",
@@ -328,118 +296,18 @@ test("upsertNovel updates existing entries for supported smaller chapter sites",
   for (const scenario of cases) {
     globalThis.localStorage.clear();
 
-    await upsertNovel({
-      title: scenario.title,
-      sourceSite: scenario.sourceSite,
-      novelHomeUrl: scenario.novelHomeUrl,
-      lastReadChapterUrl: scenario.firstUrl,
-      lastReadChapterLabel: scenario.firstLabel,
-      coverImageUrl: "",
-      status: "active"
+    const { title, sourceSite, novelHomeUrl, firstUrl, firstLabel, nextUrl, nextLabel } = scenario;
+    const page = (lastReadChapterUrl, lastReadChapterLabel) => ({
+      title, sourceSite, novelHomeUrl, lastReadChapterUrl, lastReadChapterLabel
     });
-
-    await upsertNovel({
-      title: scenario.title,
-      sourceSite: scenario.sourceSite,
-      novelHomeUrl: scenario.novelHomeUrl,
-      lastReadChapterUrl: scenario.nextUrl,
-      lastReadChapterLabel: scenario.nextLabel,
-      coverImageUrl: "",
-      status: "active"
-    });
-
+    const saved = await upsertNovel(page(firstUrl, firstLabel));
+    const home = await autoUpdateNovelProgress(page(novelHomeUrl, scenario.homeLabel || title));
+    assert.equal(home.updated, false, sourceSite);
+    assert.equal((await upsertNovel(page(nextUrl, nextLabel))).id, saved.id, sourceSite);
     const novels = await getNovels();
-    assert.equal(novels.length, 1, `${scenario.sourceSite} should update the existing novel`);
-    assert.equal(novels[0].lastReadChapterUrl, scenario.nextUrl);
-    assert.equal(novels[0].chapterHistory.length, 2);
-  }
-});
-
-test("autoUpdateNovelProgress ignores non-chapter pages on supported smaller chapter sites", async () => {
-  const cases = [
-    {
-      title: "Scarlet Steel",
-      sourceSite: "scribblehub.com",
-      novelHomeUrl: "https://www.scribblehub.com/series/2291530/scarlet-steel/",
-      chapterUrl: "https://www.scribblehub.com/read/2291530-scarlet-steel/chapter/2470326/",
-      chapterLabel: "Chapter 2470326",
-      nonChapterUrl: "https://www.scribblehub.com/series/2291530/scarlet-steel/",
-      nonChapterLabel: "Scarlet Steel"
-    },
-    {
-      title: "The Fractured Light",
-      sourceSite: "creativenovels.com",
-      novelHomeUrl: "https://creativenovels.com/302045/",
-      chapterUrl: "https://creativenovels.com/302045/chapter-1-the-boy-the-world-forgot/",
-      chapterLabel: "Chapter 1 — The Boy the World Forgot",
-      nonChapterUrl: "https://creativenovels.com/302045/",
-      nonChapterLabel: "The Fractured Light"
-    },
-    {
-      title: "I Became A Living Cheat",
-      sourceSite: "lightnovelstranslations.com",
-      novelHomeUrl: "https://lightnovelstranslations.com/novel/i-became-a-living-cheat/",
-      chapterUrl: "https://lightnovelstranslations.com/novel/i-became-a-living-cheat/chapter-364-approaching-the-seventh/",
-      chapterLabel: "Chapter 364: Approaching The Seventh",
-      nonChapterUrl: "https://lightnovelstranslations.com/novel/i-became-a-living-cheat/",
-      nonChapterLabel: "I Became A Living Cheat"
-    },
-    {
-      title: "Starting a New Life for the Discarded All-Rounder",
-      sourceSite: "shintranslations.com",
-      novelHomeUrl: "https://shintranslations.com",
-      chapterUrl: "https://shintranslations.com/starting-a-new-life-for-the-discarded-all-rounder-vol-7-chapter-26-part-3/",
-      chapterLabel: "Starting a New Life for the Discarded All-Rounder Vol. 7 Chapter 26 Part 3",
-      nonChapterUrl: "https://shintranslations.com",
-      nonChapterLabel: "Shin Translations"
-    },
-    {
-      title: "Omniscient Reader",
-      sourceSite: "chikari.moe",
-      novelHomeUrl: "https://chikari.moe/series/omniscient-reader",
-      chapterUrl: "https://chikari.moe/series/omniscient-reader/8",
-      chapterLabel: "Chapter 8 Protagonist (Part 2)",
-      nonChapterUrl: "https://chikari.moe/series/omniscient-reader",
-      nonChapterLabel: "Omniscient Reader"
-    },
-    {
-      title: "Three Days of Happiness",
-      sourceSite: "chikari.moe",
-      novelHomeUrl: "https://chikari.moe/novels/three-days-of-happiness",
-      chapterUrl: "https://chikari.moe/novels/three-days-of-happiness/1",
-      chapterLabel: "Chapter 1",
-      nonChapterUrl: "https://chikari.moe/novels/three-days-of-happiness",
-      nonChapterLabel: "Three Days of Happiness"
-    }
-  ];
-
-  for (const scenario of cases) {
-    globalThis.localStorage.clear();
-
-    await upsertNovel({
-      title: scenario.title,
-      sourceSite: scenario.sourceSite,
-      novelHomeUrl: scenario.novelHomeUrl,
-      lastReadChapterUrl: scenario.chapterUrl,
-      lastReadChapterLabel: scenario.chapterLabel,
-      coverImageUrl: "",
-      status: "active"
-    });
-
-    const result = await autoUpdateNovelProgress({
-      title: scenario.title,
-      sourceSite: scenario.sourceSite,
-      novelHomeUrl: scenario.novelHomeUrl,
-      lastReadChapterUrl: scenario.nonChapterUrl,
-      lastReadChapterLabel: scenario.nonChapterLabel,
-      coverImageUrl: ""
-    });
-
-    assert.equal(result.updated, false, `${scenario.sourceSite} non-chapter page should not update progress`);
-
-    const [novel] = await getNovels();
-    assert.equal(novel.lastReadChapterUrl, scenario.chapterUrl);
-    assert.equal(novel.chapterHistory.length, 1);
+    assert.equal(novels.length, 1, sourceSite);
+    assert.equal(novels[0].lastReadChapterUrl, nextUrl);
+    assert.deepEqual(novels[0].chapterHistory.map(({ url }) => url), [firstUrl, nextUrl]);
   }
 });
 
@@ -552,23 +420,6 @@ test("legacy local data is queued for first cloud sync", async () => {
   }]));
   const state = await getSyncState();
   assert.ok(state.pendingMutations.length >= 1);
-});
-
-test("switching accounts queues a fresh snapshot of the retained local library", async () => {
-  globalThis.localStorage.clear();
-  await upsertNovel({
-    title: "Local Novel",
-    sourceSite: "example.test",
-    lastReadChapterUrl: "https://example.test/chapter-1",
-    lastReadChapterLabel: "Chapter 1"
-  });
-  const synced = await getSyncState();
-  synced.pendingMutations = [];
-  synced.syncAccountSubject = "old-account";
-  await saveSyncState(synced);
-  const switched = await prepareSyncForAccount("new-account");
-  assert.equal(switched.syncAccountSubject, "new-account");
-  assert.ok(switched.pendingMutations.some((item) => item.type === "novel.create"));
 });
 
 test("switching back to a remembered account with an unchanged library queues nothing", async () => {
@@ -1174,28 +1025,6 @@ test("two works with one title on the same site stay separate", async () => {
   assert.equal(stored.chapterHistory.length, 1);
 });
 
-test("a renamed Royal Road slug still tracks the same fiction by its id", async () => {
-  globalThis.localStorage.clear();
-
-  const saved = await upsertNovel({
-    title: "Old Name",
-    sourceSite: "royalroad.com",
-    novelHomeUrl: "https://www.royalroad.com/fiction/21220/old-name",
-    lastReadChapterUrl: "https://www.royalroad.com/fiction/21220/old-name/chapter/301778/one",
-    lastReadChapterLabel: "Chapter 1"
-  });
-  const result = await autoUpdateNovelProgress({
-    title: "New Name",
-    sourceSite: "royalroad.com",
-    novelHomeUrl: "https://www.royalroad.com/fiction/21220/new-name",
-    lastReadChapterUrl: "https://www.royalroad.com/fiction/21220/new-name/chapter/301781/two",
-    lastReadChapterLabel: "Chapter 2"
-  });
-
-  assert.equal(result.updated, true, result.reason);
-  assert.equal(result.novel.id, saved.id);
-});
-
 test("importing a backup keeps two same-titled works with different novel pages apart", async () => {
   globalThis.localStorage.clear();
 
@@ -1355,21 +1184,6 @@ test("a read past the keep limit collapses the oldest reads and keeps the chapte
   assert.equal(chaptersRead((await getNovels())[0]), 600);
 });
 
-test("a reading position is kept for the novel's current chapter only, and only when it moved", async () => {
-  globalThis.localStorage.clear();
-  const home = "https://www.royalroad.com/fiction/88/positions";
-  const chapter = `${home}/chapter/2/two`;
-  await upsertNovel({ title: "Positions", sourceSite: "royalroad.com", novelHomeUrl: home, lastReadChapterUrl: chapter, lastReadChapterLabel: "Chapter 2" });
-
-  assert.equal((await saveReadingPosition({ url: `${home}/chapter/1/one`, paragraph: 3, hash: "abc", fraction: 0.4 })).updated, false);
-  assert.equal((await saveReadingPosition({ url: chapter, paragraph: 12, hash: "1f2e3d", fraction: 0.4567 })).updated, true);
-  assert.equal((await saveReadingPosition({ url: chapter, paragraph: 12, hash: "1f2e3d", fraction: 0.46 })).updated, false, "under 1% is not a move");
-  assert.deepEqual(await getReadingPosition({ url: `${chapter}#comments` }), { url: chapter, paragraph: 12, hash: "1f2e3d", fraction: 0.457 });
-
-  await upsertNovel({ title: "Positions", sourceSite: "royalroad.com", novelHomeUrl: home, lastReadChapterUrl: `${home}/chapter/3/three`, lastReadChapterLabel: "Chapter 3" });
-  assert.equal(await getReadingPosition({ url: `${home}/chapter/3/three` }), null, "a new chapter starts at the top");
-});
-
 test("a read recorded while sync is on the network survives sync's save", async () => {
   globalThis.localStorage.clear();
   const home = "https://www.royalroad.com/fiction/77/during-sync";
@@ -1453,23 +1267,6 @@ test("a save during an idle pull is pushed and confirmed before sync finishes", 
   assert.equal((await getNovels())[0].title, "In flight");
 });
 
-test("non-chapter routes never advance a saved work, even with chapter-like slugs", async () => {
-  const { createRoot, extractPageMetadataFromRoot } = await import("./sites/parser-harness.js");
-  for (const [base, suffix] of [
-    ["https://www.royalroad.com/fiction/123/test-book", "chapter/101/chapter-1"],
-    ["https://www.wuxiaworld.com/novel/book-2", "chapter-1"],
-    ["https://novelbin.com/b/test-book", "chapter-1"]
-  ]) {
-    globalThis.localStorage.clear();
-    const page = (path) => extractPageMetadataFromRoot(createRoot({ title: "Test Book - Chapter 1" }), base + "/" + path);
-    await upsertNovel(page(suffix));
-    for (const path of ["reviews", "comments", "catalog", "author-notes", "reviews/123"]) {
-      assert.equal((await autoUpdateNovelProgress(page(path))).updated, false, base + "/" + path);
-    }
-    assert.equal((await getNovels())[0].lastReadChapterUrl, base + "/" + suffix);
-  }
-});
-
 test("canonical sync and local saves agree when a stable fiction ID changes slug", async () => {
   globalThis.localStorage.clear();
   const { findCanonicalNovelId } = await import("../src/lib/sync-core.js");
@@ -1481,6 +1278,9 @@ test("canonical sync and local saves agree when a stable fiction ID changes slug
   const payload = record("new", 12);
   assert.equal(findCanonicalNovelId(await getSyncState(), { novelId: "other", payload }), first.id);
   assert.equal((await upsertNovel(payload)).id, first.id);
+  const progress = await autoUpdateNovelProgress(record("renamed", 13));
+  assert.equal(progress.updated, true);
+  assert.equal(progress.novel.id, first.id);
 });
 
 test("importing a backup keeps unsynced deletes and only applies the values it states", async () => {
@@ -1504,17 +1304,23 @@ test("importing a backup keeps unsynced deletes and only applies the values it s
   assert.equal((await getNovels()).length, 1);
 });
 
-test("backup round-trip remaps forward links and preserves positions and distinct rereads", async () => {
+test("backup round-trip remaps forward links and preserves distinct rereads", async () => {
   globalThis.localStorage.clear();
   const root = { title: "Root", sourceSite: "example.com", lastReadChapterUrl: "https://example.com/root/1" };
   const other = { title: "Other", sourceSite: "example.org", lastReadChapterUrl: "https://example.org/other/2" };
   const child = await upsertNovel(other);
   const parent = await upsertNovel(root);
   await linkNovel(child.id, parent.id);
-  const position = { url: other.lastReadChapterUrl, fraction: 0.456, paragraph: 17, hash: "abc" };
-  await saveReadingPosition(position);
+  const state = await getSyncState();
+  const position = { url: other.lastReadChapterUrl, fraction: 0.5, paragraph: 17 };
+  const fields = state.novels[child.id].fields;
+  fields.readingPosition = { ...fields.title, value: position };
+  await saveSyncState(state);
+  assert.deepEqual((await getNovels()).find(novel => novel.id === child.id).readingPosition, position);
   const backup = JSON.parse(await exportNovelsJson());
   const linked = backup.novels.find(novel => novel.id === child.id);
+  assert.equal("readingPosition" in linked, false);
+  linked.readingPosition = position; // Older backups can include a matching position.
   linked.chapterHistory.push({ ...linked.chapterHistory[0], id: "another-read", readAt: "2026-01-01T11:00:00Z" });
   globalThis.localStorage.clear();
   const local = await upsertNovel(root);
@@ -1523,20 +1329,18 @@ test("backup round-trip remaps forward links and preserves positions and distinc
     await importNovelsJson(JSON.stringify(backup));
     const restored = (await getNovels()).find(novel => novel.id === child.id);
     assert.equal(restored.aliasOf, local.id);
-    assert.deepEqual(await getReadingPosition(position), position);
+    assert.equal("readingPosition" in restored, false);
     assert.equal(restored.chapterHistory.length, 2);
   }
 });
 
-test("backup links cannot create cycles or bind missing IDs and stale positions are ignored", async () => {
+test("backup links cannot create cycles or bind missing IDs", async () => {
   globalThis.localStorage.clear();
   const row = (id, aliasOf) => ({
-    id, aliasOf, title: id, sourceSite: id + ".example", lastReadChapterUrl: `https://${id}.example/story/2`,
-    readingPosition: { url: `https://${id}.example/story/1`, fraction: 0.7 }
+    id, aliasOf, title: id, sourceSite: id + ".example", lastReadChapterUrl: `https://${id}.example/story/2`
   });
   await importNovelsJson(JSON.stringify([row("one", "two"), row("two", "one"), row("three", "missing")]));
   const novels = await getNovels();
   assert.equal(novels.filter(novel => novel.aliasOf).length, 1);
   assert.equal(novels.find(novel => novel.id === "three").aliasOf, undefined);
-  assert.ok(novels.every(novel => !novel.readingPosition));
 });

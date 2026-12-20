@@ -9,7 +9,6 @@ globalThis.NovelTrackerThreadmarks = function (id, host) {
     id,
     hostnames: [host],
     subdomains: false,
-    chapterAnchor: true,
     reader(root, url) {
       return post(root, url)?.querySelector(".message-body .bbWrapper");
     },

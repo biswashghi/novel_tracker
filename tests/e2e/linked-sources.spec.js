@@ -36,17 +36,22 @@ test('a linked site that publishes first shows on the card, counted once in the 
   const linked = await save({ title: 'Mother of Learning', sourceSite: 'wattpad.com', novelHomeUrl: 'https://www.wattpad.com/story/9000-mother-of-learning', lastReadChapterUrl: wattpad(10), lastReadChapterLabel: 'Chapter 10' });
   await page.evaluate((payload) => chrome.runtime.sendMessage({ type: 'novel-tracker:library-link', payload }), { id: linked.id, aliasOf: root.id });
 
-  const entry = (url, from, to) => {
-    const recent = Array.from({ length: to - from + 1 }, (_, i) => ({ key: String(from + i), url: url(from + i), label: `Chapter ${from + i}`, publishedAt: '' }));
+  const entry = (url, from, to, offset = 0) => {
+    const recent = Array.from({ length: to - from + 1 }, (_, i) => ({ key: String(offset + from + i), url: url(from + i), label: `Chapter ${from + i}`, publishedAt: '' }));
     return { checkedAt: Date.now(), keys: recent.map(({ key }) => key), recent, latest: recent.at(-1) };
   };
   await page.evaluate((novels) => chrome.storage.local.set({ 'novel-tracker:new-chapters': { novels, hosts: {} } }), {
     [root.id]: entry(royalRoad, 48, 50),
-    [linked.id]: entry(wattpad, 48, 51)
+    [linked.id]: entry(wattpad, 48, 52, 700000)
   });
 
   const pill = page.locator('.card .new-chapters-pill');
-  await expect(pill).toHaveText('Ch. 51 on Wattpad');
+  await expect(pill).toHaveText('Ch. 52 on Wattpad');
   await expect(pill).toHaveAttribute('href', wattpad(51));
-  await expect.poll(() => serviceWorker.evaluate(() => chrome.action.getBadgeText({}))).toBe('1');
+  const badge = () => serviceWorker.evaluate(() => chrome.action.getBadgeText({}));
+  await expect.poll(badge).toBe('1');
+  await save({ ...linked, lastReadChapterUrl: wattpad(52), lastReadChapterLabel: 'Chapter 52' });
+  await expect(pill).toHaveCount(0);
+  await expect(page.locator('.chapter-pill')).toHaveText('Chapter 52');
+  await expect.poll(badge).toBe('');
 });

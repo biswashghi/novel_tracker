@@ -1,3 +1,5 @@
+import { isWorkNavigation, resumePoint } from "../sites/identity.js";
+
 // One work read on several sites: a novel whose `aliasOf` names another is
 // shown on that novel's card. Links resolve through chains to the root; a
 // link to a novel that isn't in the library, or one that loops back, counts
@@ -38,4 +40,17 @@ export function canLink(novelId, targetId, novels) {
   if (!byId.has(novelId) || !byId.has(targetId)) return false;
   byId.set(novelId, { ...byId.get(novelId), aliasOf: targetId });
   return linkRoot(novelId, byId) !== null;
+}
+
+/** The record on a card read most recently, root first on a tie: where Continue picks up. */
+export function lastReadRecord(group) {
+  if (group.length === 1) return group[0];
+  // Linking a newly saved work page must not hide a chapter on another site.
+  const chapters = group.filter((novel) => {
+    const { url } = resumePoint(novel);
+    return url && !isWorkNavigation(url, novel.novelHomeUrl);
+  });
+  const candidates = chapters.length ? chapters : group;
+  const time = (novel) => Date.parse(novel.updatedAt) || 0;
+  return candidates.reduce((latest, novel) => time(novel) > time(latest) ? novel : latest);
 }

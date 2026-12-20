@@ -1,4 +1,4 @@
-import { sameSiteWork, stripPageAnchor } from "../sites/identity.js";
+import { sameSiteWork, stripPageAnchor, urlKey } from "../sites/identity.js";
 import { parseChapterOrdinal } from "./chapter-ordinal.js";
 
 export const SYNC_STATE_VERSION = 1;
@@ -31,6 +31,7 @@ const FIELD_NAMES = [
   "tags",
   "notes",
   "rating",
+  // No longer written. Older installed copies still sync it.
   "readingPosition",
   "aliasOf"
 ];
@@ -487,17 +488,6 @@ function normalizeIdentityUrl(value) {
     return url.toString();
   } catch {
     return String(value).trim();
-  }
-}
-
-// Comparable host+path for a URL: www. and trailing slashes dropped,
-// lower-cased like the rest of the library's URL matching.
-function urlKey(value) {
-  try {
-    const url = new URL(value);
-    return `${url.hostname.replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "")}`.toLowerCase();
-  } catch {
-    return "";
   }
 }
 

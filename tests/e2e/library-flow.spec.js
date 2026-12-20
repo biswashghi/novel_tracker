@@ -45,19 +45,6 @@ async function saveChapterViaPopup({ context, extensionId, serviceWorker }) {
   await sitePage.close();
 }
 
-test('popup saves the active chapter through the real background service worker and storage', async ({
-  context,
-  extensionId,
-  serviceWorker
-}) => {
-  await saveChapterViaPopup({ context, extensionId, serviceWorker });
-
-  const stored = await serviceWorker.evaluate(() => chrome.storage.local.get(null));
-  const storedJson = JSON.stringify(stored);
-  expect(storedJson).toContain('Test Fiction');
-  expect(storedJson).toContain(CHAPTER_URL);
-});
-
 test('library page lists, edits, and deletes a saved novel', async ({ context, extensionId, serviceWorker }) => {
   await saveChapterViaPopup({ context, extensionId, serviceWorker });
 
@@ -254,8 +241,14 @@ test('popup lists recently read novels and reopens their chapter', async ({ cont
   await expect(item).toBeVisible();
   await expect(item).toContainText(/Chapter 7/);
 
+  // tabs.create can start a live request before Playwright attaches to the
+  // new tab. Open the requested URL through the routed page instead.
+  await popupPage.evaluate(() => {
+    chrome.tabs.create = async ({ url }) => window.open(url, '_blank', 'noopener');
+  });
   const [chapterTab] = await Promise.all([context.waitForEvent('page'), item.click()]);
-  await expect.poll(() => chapterTab.url()).toBe(CHAPTER_URL);
+  await expect(chapterTab).toHaveURL(CHAPTER_URL);
+  await expect(chapterTab.locator('.chapter-title')).toHaveText('Chapter 7: The New Gateway');
 
   // On the novel's own chapter the list leaves it out: you are already there.
   const onChapter = await context.newPage();

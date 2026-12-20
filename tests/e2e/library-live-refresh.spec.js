@@ -51,7 +51,7 @@ async function trackAtChapter7({ context, extensionId, serviceWorker }) {
   return { sitePage, optionsPage, card };
 }
 
-test('an open library shows progress made in another tab without a reload', async ({ context, extensionId, serviceWorker }) => {
+test('auto-progress updates the open library, stats and expanded history without a reload', async ({ context, extensionId, serviceWorker }) => {
   const { sitePage, card, optionsPage } = await trackAtChapter7({ context, extensionId, serviceWorker });
 
   // Keep reading in the other tab: the real content script moves the bookmark.
@@ -60,22 +60,27 @@ test('an open library shows progress made in another tab without a reload', asyn
   await expect(card.locator('.chapter-pill')).toHaveText(/Chapter 8/, { timeout: 20_000 });
   await expect(card.locator('.progress-count')).toHaveText('2 chapters read');
   await expect(optionsPage.locator('#stat-week')).toHaveText('2');
-});
-
-test('a live update keeps an open chapter history open', async ({ context, extensionId, serviceWorker }) => {
-  const { sitePage, card } = await trackAtChapter7({ context, extensionId, serviceWorker });
-
-  await sitePage.goto(chapterUrl(8));
-  await expect(card.locator('.chapter-pill')).toHaveText(/Chapter 8/, { timeout: 20_000 });
 
   await card.locator('.card-toggle').click();
   await card.locator('details.history summary').click();
   await expect(card.locator('details.history')).toHaveAttribute('open', '');
 
+  // The popup captures chapter 8 as the current bookmark. Updating details
+  // from the book page must not restore it once another tab has advanced.
+  const home = await context.newPage();
+  await home.goto(HOME_URL);
+  const popup = await context.newPage();
+  await stubActiveTab(popup, serviceWorker, HOME_URL);
+  await popup.goto(extensionUrl(extensionId, 'popup.html'));
+  await expect(popup.locator('#save-button')).toHaveText(/Update details/);
+  await expect(popup.locator('#status-message')).toContainText('Chapter 8');
+
   await sitePage.goto(chapterUrl(9));
   await expect(card.locator('.chapter-pill')).toHaveText(/Chapter 9/, { timeout: 20_000 });
   await expect(card.locator('details.history')).toHaveAttribute('open', '');
   await expect(card.locator('details.history summary')).toContainText('History (3)');
+  await popup.locator('#save-button').click();
+  await expect(popup.locator('#status-message')).toContainText(/Details saved.*Chapter 9/);
 });
 
 test('a live update waits while a novel is being edited, then catches up', async ({ context, extensionId, serviceWorker }) => {

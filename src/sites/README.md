@@ -83,8 +83,8 @@ book. No website-specific lists belong in the manifest or scheduler.
    `reader` can be a selector or a function of the document and URL. It should
    return the current chapter container, excluding controls, navigation,
    comments and neighboring chapters. Missing or hidden containers retain
-   whole-page measurements. Resume searches by text hash before using index
-   or scroll fraction so previously saved positions can still resolve.
+   whole-page measurements. Reading time and the mostly-read threshold use
+   these bounds. Continue opens the saved chapter URL.
 
    When the URL is a chapter but the reader has not finished loading, return
    `{ autoProgressReady: false }` for a bounded retry. Return `null` for
@@ -124,8 +124,8 @@ no chapter-list requests. Update the privacy policy when enabling a source.
 
 - `npm test` checks registry parity, fixtures, identities and source policies.
 - `npm run build && npm run test:e2e -- tests/e2e/site-progress.spec.js`
-  checks which script loaded, popup saving, auto-progress, history, index
-  protection and paragraph resume in Chromium.
+  checks which script loaded, popup saving, auto-progress, history and index
+  protection in Chromium.
 - `npm run test:e2e:layouts` checks public pages. The nightly job also probes
   public sources and writes `site-health.md` and `site-health.json`, separating
   scoped readers, whole-page fallbacks, excluded pages and skipped samples.

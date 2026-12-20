@@ -16,6 +16,7 @@ import {
 import { buildSaveCandidate, findExistingNovelForSave, getHostname, matchesSavedChapterPattern, normalizeUrl } from "./novel-matching.js";
 import { getStorageLocal } from "./extension-api.js";
 import { canLink } from "./linked-novels.js";
+import { isWorkNavigation } from "../sites/identity.js";
 
 // Earlier layouts, read once to migrate: the pre-sync novel array, then the
 // whole sync state in one key (rewritten on every change, however small).
@@ -396,6 +397,7 @@ export async function saveChapterFromPage(metadata) {
     candidate.novelHomeUrl = existing.novelHomeUrl || candidate.novelHomeUrl;
     candidate.coverImageUrl = existing.coverImageUrl || candidate.coverImageUrl;
   }
+  candidate.isChapterPage = metadata.isChapterPage;
   return upsertNovel(candidate);
 }
 
@@ -453,13 +455,24 @@ export async function upsertNovel(input) {
     readAt: now,
     source: "manual"
   }, novelId, Date.now(), state.deviceId);
+  // A work saved before reading begins needs a link, but should not count
+  // as a chapter in history, reading stats or the activity calendar.
+  const navigation = input.isChapterPage === false || isWorkNavigation(event.url, existing?.novelHomeUrl || fields.novelHomeUrl);
+  if (!existing) {
+    if (navigation) {
+      fields.lastReadChapterUrl = event.url;
+      fields.lastReadChapterLabel = event.label;
+    } else {
+      fields.event = event;
+    }
+  }
   state = enqueue(state, {
     novelId,
     generation: raw?.generation || 1,
     type: existing ? "novel.patch" : "novel.create",
-    payload: existing ? fields : { ...fields, event }
+    payload: fields
   });
-  if (existing && normalizeUrl(existing.lastReadChapterUrl) !== event.url) {
+  if (existing && !navigation && (!raw.headCheckpointId || normalizeUrl(existing.lastReadChapterUrl) !== event.url)) {
     state = enqueueCheckpoint(state, novelId, event);
   }
   await saveSyncState(state);
@@ -485,7 +498,7 @@ export async function autoUpdateNovelProgress(input) {
   const currentHomeUrl = normalizeUrl(existing.novelHomeUrl);
 
   if (
-    nextChapterUrl === currentChapterUrl &&
+    existing.chapterHistory.length && nextChapterUrl === currentChapterUrl &&
     (!nextHomeUrl || nextHomeUrl === currentHomeUrl)
   ) {
     return { updated: false, reason: "unchanged", novel: existing };
@@ -540,51 +553,6 @@ export function findNovelByChapterUrl(url, novels) {
   return novels.find((novel) =>
     normalizeUrl(novel.lastReadChapterUrl) === target ||
     (novel.chapterHistory || []).some((entry) => normalizeUrl(entry.url) === target)) || null;
-}
-
-// Where in the current chapter the reader stopped: the top visible paragraph's
-// index and text hash (which survive ads shifting the layout), and the scroll
-// fraction as a last resort. Only the novel's current chapter has one.
-export function readingPositionFrom(input, url) {
-  const fraction = Number(input?.fraction);
-  const paragraph = Number(input?.paragraph);
-  return {
-    url,
-    paragraph: Number.isInteger(paragraph) && paragraph >= 0 && paragraph < 100_000 ? paragraph : -1,
-    hash: /^[0-9a-f]{1,16}$/.test(String(input?.hash || "")) ? String(input.hash) : "",
-    fraction: Number.isFinite(fraction) ? Math.round(Math.min(1, Math.max(0, fraction)) * 1000) / 1000 : 0
-  };
-}
-
-// Only each novel's head read is compared, without materializing the library.
-function novelReadingAt(state, url) {
-  if (!url) return null;
-  for (const raw of Object.values(state.novels)) {
-    if (raw.lifecycle === "deleted") continue;
-    const head = raw.chapterHistory?.[raw.headCheckpointId]?.url || raw.fields?.lastReadChapterUrl?.value;
-    if (head && normalizeUrl(head) === url) return materializeNovel(raw);
-  }
-  return null;
-}
-
-export async function saveReadingPosition(input) {
-  let state = await getSyncState();
-  const url = normalizeUrl(input?.url);
-  const novel = novelReadingAt(state, url);
-  if (!novel) return { updated: false, reason: "not-current-chapter" };
-  const position = readingPositionFrom(input, url);
-  const current = novel.readingPosition;
-  // A sub-1% move isn't worth a synced mutation.
-  if (current?.url === url && Math.abs(Number(current.fraction) - position.fraction) < 0.01) return { updated: false, reason: "unchanged" };
-  state = enqueue(state, { novelId: novel.id, generation: rawNovel(state, novel.id).generation, type: "novel.patch", payload: { readingPosition: position } });
-  await saveSyncState(state);
-  return { updated: true };
-}
-
-export async function getReadingPosition(input) {
-  const url = normalizeUrl(input?.url);
-  const position = novelReadingAt(await getSyncState(), url)?.readingPosition;
-  return position?.url === url ? position : null;
 }
 
 /** Shows `id` as part of `aliasOf`'s card, or on its own again when `aliasOf` is empty. */

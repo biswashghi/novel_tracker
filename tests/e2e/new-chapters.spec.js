@@ -17,17 +17,20 @@ test('the library shows new chapters, and turning checks off forgets them', asyn
   }));
 
   // Checked just now, so the background has nothing due and makes no request.
-  await page.evaluate(async ({ id, keys, latest }) => chrome.storage.local.set({
-    'novel-tracker:new-chapters': { novels: { [id]: { checkedAt: Date.now(), keys, latest } }, hosts: {} }
+  await page.evaluate(async ({ id, recent }) => chrome.storage.local.set({
+    'novel-tracker:new-chapters': { novels: { [id]: {
+      checkedAt: Date.now(), keys: recent.map(item => item.key), recent, latest: recent.at(-1)
+    } }, hosts: {} }
   }), {
     id: novel.id,
-    keys: ['22409387', '22422629', '22443824'],
-    latest: { url: chapter(22443824), label: '3. First Year: The Sorting', publishedAt: '2017-03-04T00:00:00.000Z' }
+    recent: ['22409387', '22422629', '22443824'].map((key, index) => ({
+      key, url: chapter(key), label: 'Chapter ' + (index + 1), publishedAt: ''
+    }))
   });
 
   const pill = page.locator('.card', { hasText: 'All the Young Dudes' }).locator('.new-chapters-pill');
   await expect(pill).toHaveText('2 new');
-  await expect(pill).toHaveAttribute('href', chapter(22443824));
+  await expect(pill).toHaveAttribute('href', chapter(22422629));
   const badge = () => serviceWorker.evaluate(() => chrome.action.getBadgeText({}));
   await expect.poll(badge).toBe('1');
 

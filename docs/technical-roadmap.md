@@ -185,37 +185,12 @@ The original sketch:
 - **Data:** `latestKnown` is per-device cache, not synced; only "last read"
   syncs. That avoids clock fights between devices that poll at different times.
 
-#### B2. Mid-chapter position (needs A1): done
+#### B2. Mid-chapter position (removed)
 
-A `readingPosition` field on the novel, `{ url, paragraph, hash, fraction }`,
-synced as an ordinary LWW field (A1 keeps it on older replicas). Changes from
-the sketch:
-
-- **A novel field, not a key on the head event.** Events are immutable and
-  dedupe by id, so updating one in place would need a new mutation type; a
-  field already merges by LWW, and the position only counts while its `url`
-  is the novel's current chapter.
-- **Saved when the page is hidden or left**, and on single-page chapter
-  changes, not on a timer: one synced change per sitting. Moves under 1% are
-  dropped.
-- **Restored only from the top of the page** with no `#anchor`, so a reader
-  who already scrolled or followed a link keeps their place; a small note
-  offers "Start of chapter". The paragraph is found by its text hash first,
-  so inserted ads or notes don't shift it, then by index, then by fraction.
-
-The original sketch:
-
-- The content script records where the reader is on `pagehide` and
-  `visibilitychange`: a paragraph index plus a short hash of that paragraph's
-  text, so it survives ads shifting the layout, with a scroll fraction as the
-  fallback.
-- Restored on reopening from the popup, Continue reading, or the library.
-  Scroll to the paragraph whose hash matches, else the nearest index, else
-  the fraction.
-- Stored as a `position` key on the head `ChapterEvent`. That needs A1, and
-  positions must not mint a history event per scroll: update in place with a
-  clock, LWW, debounced to about 30 seconds.
-- Also gives "finished vs. opened" for free (position past 90%), which B4 uses.
+Continue opens the saved chapter URL. The extension no longer records or
+restores a location within the chapter. Sync preserves the legacy
+`readingPosition` field for older clients. JSON backups omit it on export
+and ignore it on import.
 
 #### B3. Declarative, signed parser rules (fixes C5)
 
@@ -261,13 +236,12 @@ The original sketch:
   reading themes. A theme-family rule set detected from DOM signatures would
   add dozens of sites per rule set.
 
-#### B4. Smarter auto-progress (needs B2)
+#### B4. Smarter auto-progress
 
 **Mode: done.** "Count a chapter once I've read most of it" (Settings menu,
 off by default) holds auto-progress until the reader has scrolled through 85%
 of the chapter, or, on a page too short to scroll, spent 15 seconds on it in
-view. It needs the scroll signal, not B2's stored position, so it does not
-wait on B2. Manual saves are unaffected.
+view. The extension measures scrolling locally. Manual saves are unaffected.
 
 **Reading time: done.** The content script counts seconds a page is in view
 with activity in the last minute and reports them on hide, on leave, and each
@@ -275,16 +249,6 @@ minute; the background keeps them per local day (400 days) and per novel (with
 the last 50 chapters timed, for a pace), on this device only. The stats bar
 shows reading time this week, and the "N new" pill adds "about 1 h 20 min" once
 a novel has a pace from three chapters.
-
-The original sketch:
-
-- Today a chapter counts as read when it loads. Add an optional "count a
-  chapter once I've read most of it" mode built on B2's position signal and
-  active reading time (visible, plus scroll or keyboard activity within the
-  last N seconds).
-- Local-only reading-time stats extend `reading-stats.js` with minutes per
-  day, chapters per hour, and a finish estimate ("about 6 hours left"
-  combines B1's total, A2's ordinal and measured pace).
 
 #### B5. Multi-source novels and better import
 
@@ -370,9 +334,8 @@ today's path.
 
 ```
 A1 ──► A2 ──► B1 ──► B5
- │      └───► B4 ◄── B2
- ├──► A3 ──► C3
- └──► B2
+ │      └───► B4
+ └──► A3 ──► C3
 B3 (independent; start any time)
 C1 (after A3: wants snapshots)    C2 (independent)
 ```
@@ -382,7 +345,7 @@ C1 (after A3: wants snapshots)    C2 (independent)
    alone.
 3. **B1**, the most-requested reader feature, now possible.
 4. ~~**A3**~~ done: floor, truncation, and per-novel storage.
-5. **B2 → B4**, then **B5**.
+5. **B4**, then **B5**.
 6. **C1, C2, C3** by demand.
 
 ## Measure first
@@ -401,7 +364,7 @@ Each item ships the way this repo already ships:
 - API changes registered in `docs/api-versions.json` and passing
   `npm run api:compatibility`.
 - Unit and e2e coverage, keeping the coverage thresholds.
-- Privacy policy updated for anything that adds data (B2 positions, B4 reading
+- Privacy policy updated for anything that adds data (B4 reading
   time, C2 push endpoints, B3 rules fetch).
 - New permissions (`notifications`, `offscreen`) justified in each store
   listing's notes.
