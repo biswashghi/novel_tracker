@@ -1,0 +1,7 @@
+Continue opens your last chapter even if you saved the book from its main page. If you read a story on several linked sites, Continue opens the site you used most recently. Bookmarks now resume at the chapter level. The extension no longer saves or restores your scroll position within a chapter.
+
+New chapter counts clear when you catch up. When the next unread chapter is available, you can open it directly from the update.
+
+Large libraries load, sort and search faster. Sorting also keeps your unsaved edits in place.
+
+Track reading progress on 14 more sites. Check for new chapters on FreeWebNovel.net, Jadefish Translation, Chrysanthemum Garden and select Peaches at Dusk series.

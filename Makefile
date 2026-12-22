@@ -68,6 +68,11 @@ staging-test: keycloak-image
 	  if [[ $$status -eq 0 ]]; then $(STAGING_COMPOSE) exec -T postgres psql -U novel_tracker -d novel_tracker -tAc "SELECT EXISTS (SELECT 1 FROM api_client_usage WHERE api_version = 'v1' AND client_platform = 'integration')::int" | grep -qx 1 || status=$$?; fi; \
 	  if [[ $$status -eq 0 && "$(STAGING_E2E)" == 1 ]]; then npm run build:e2e || status=$$?; fi; \
 	  if [[ $$status -eq 0 && "$(STAGING_E2E)" == 1 ]]; then npm run test:e2e || status=$$?; fi; \
+	  if [[ $$status -eq 0 && "$(STAGING_E2E)" == 1 ]]; then \
+	    version="$$(node -p "require('./dist/manifest.json').version")"; \
+	    echo "SELECT EXISTS (SELECT 1 FROM api_client_usage WHERE api_version = 'v1' AND client_platform = 'chrome' AND client_version = :'version')::int" | \
+	      $(STAGING_COMPOSE) exec -T postgres psql -U novel_tracker -d novel_tracker -v version="$$version" -tA | grep -qx 1 || status=$$?; \
+	  fi; \
 	  if [[ $$status -ne 0 ]]; then $(STAGING_COMPOSE) logs --no-color > staging.log 2>&1 || true; fi; \
 	  exit $$status
 
