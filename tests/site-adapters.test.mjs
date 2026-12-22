@@ -12,7 +12,7 @@ import { createRoot, extractPageMetadataFromRoot } from "./sites/parser-harness.
 import { matchesNovelIdentity } from "../src/lib/sync-core.js";
 
 for (const site of SITES) {
-  const { home, path, singleWork, prefix = "", post, index = home } = (await import(`./sites/${site.id}/reader.js`)).default;
+  const { home, path, otherWork, singleWork, prefix = "", post, index = home } = (await import(`./sites/${site.id}/reader.js`)).default;
   const origin = "https://" + prefix + site.hosts[0];
   const chapter = (n) => origin + path.replaceAll("{n}", n);
   const novel = { id: "test", title: "Test Book", sourceSite: site.hosts[0], lastReadOrdinal: { chapter: 1 },
@@ -36,7 +36,7 @@ for (const site of SITES) {
     if (singleWork) {
       assert.equal(matchesNovel(novel, { ...other, title: "Different chapter title" }), true);
     } else if (!post) {
-      const different = (value) => value.replace("test-book", "another-title").replace(/\d+/g, "888");
+      const different = otherWork || ((value) => value.replace("test-book", "another-title").replace(/\d+/g, "888"));
       assert.equal(matchesNovel(novel, { ...novel, novelHomeUrl: different(novel.novelHomeUrl),
         lastReadChapterUrl: different(chapter(1)) }), false);
     }

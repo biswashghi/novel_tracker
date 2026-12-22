@@ -98,6 +98,9 @@ for (const site of SITE_LAYOUT_FIXTURES) {
           return root !== document && root.getBoundingClientRect().height > 0 ? 'chapter' : 'document';
         });
         test.info().annotations.push({ type: 'reader', description: metadata.isChapterPage === false ? 'excluded' : scope });
+        if (metadata.isChapterPage !== false && /^https?:\/\//i.test(metadata.coverImageUrl)) {
+          test.info().annotations.push({ type: "cover", description: "found" });
+        }
         if (await site.locked?.(page)) {
           expect(metadata.isChapterPage, 'locked previews must preserve bookmarks').toBe(false);
           expect(metadata.novelHomeUrl).toBe(novel.novelHomeUrl);
