@@ -246,8 +246,13 @@ test('popup lists recently read novels and reopens their chapter', async ({ cont
   // new tab. Open the requested URL through the routed page instead.
   await popupPage.evaluate(() => {
     chrome.tabs.create = async ({ url }) => window.open(url, '_blank', 'noopener');
+    // The stub resolves immediately. Record the close request so the popup
+    // can't disappear while Playwright is still dispatching the click.
+    window.close = () => { window.closeRequested = true; };
   });
   const [chapterTab] = await Promise.all([context.waitForEvent('page'), item.click()]);
+  await expect.poll(() => popupPage.evaluate(() => window.closeRequested)).toBe(true);
+  await popupPage.close();
   await expect(chapterTab).toHaveURL(CHAPTER_URL);
   await expect(chapterTab.locator('.chapter-title')).toHaveText('Chapter 7: The New Gateway');
 
