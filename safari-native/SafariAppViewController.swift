@@ -197,6 +197,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     private let titleLabel = UILabel()
     private let subtitleLabel = UILabel()
     private let extensionCard = UIView()
+    private let extensionStack = UIStackView()
     private let extensionIconView = UIImageView()
     private let extensionTitleLabel = UILabel()
     private let extensionDetailLabel = UILabel()
@@ -543,19 +544,20 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         row.alignment = .center
 
         configureGuide()
-        let stack = UIStackView(arrangedSubviews: [row, guideButton, setupStack])
-        stack.axis = .vertical
-        stack.spacing = 16
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        extensionCard.addSubview(stack)
+        extensionStack.addArrangedSubview(row)
+        extensionStack.addArrangedSubview(guideButton)
+        extensionStack.axis = .vertical
+        extensionStack.spacing = 16
+        extensionStack.translatesAutoresizingMaskIntoConstraints = false
+        extensionCard.addSubview(extensionStack)
 
         NSLayoutConstraint.activate([
             extensionIconView.widthAnchor.constraint(equalToConstant: 32),
             extensionIconView.heightAnchor.constraint(equalToConstant: 32),
-            stack.topAnchor.constraint(equalTo: extensionCard.topAnchor, constant: 18),
-            stack.leadingAnchor.constraint(equalTo: extensionCard.leadingAnchor, constant: 18),
-            stack.trailingAnchor.constraint(equalTo: extensionCard.trailingAnchor, constant: -18),
-            stack.bottomAnchor.constraint(equalTo: extensionCard.bottomAnchor, constant: -18)
+            extensionStack.topAnchor.constraint(equalTo: extensionCard.topAnchor, constant: 18),
+            extensionStack.leadingAnchor.constraint(equalTo: extensionCard.leadingAnchor, constant: 18),
+            extensionStack.trailingAnchor.constraint(equalTo: extensionCard.trailingAnchor, constant: -18),
+            extensionStack.bottomAnchor.constraint(equalTo: extensionCard.bottomAnchor, constant: -18)
         ])
 
         applyExtensionState(nil)
@@ -646,7 +648,9 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         lastTrackedButton.addTarget(self, action: #selector(openLastTrackedInSafari), for: .touchUpInside)
 
         sitesButton.setTitle("Supported sites", for: .normal)
-        sitesButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        let sitesHeight = sitesButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+        sitesHeight.priority = UILayoutPriority(999) // Allow the stack to hide it after the first save.
+        sitesHeight.isActive = true
         sitesButton.addTarget(self, action: #selector(showSupportedSites), for: .touchUpInside)
 
         let stack = UIStackView(arrangedSubviews: [lastTrackedKicker, lastTrackedTitle, lastTrackedDetail, lastTrackedButton, sitesButton])
@@ -829,7 +833,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     }
 
     @objc private func toggleGuide() {
-        guideExpanded = setupStack.isHidden
+        guideExpanded = setupStack.superview == nil
         updateGuide()
     }
 
@@ -837,7 +841,13 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         // Stay open for a new reader returning from Settings. Respect manual
         // toggles even when Safari reports a state change in the background.
         let expanded = guideExpanded ?? (lastTracked == nil || extensionEnabled == false)
-        setupStack.isHidden = !expanded
+        // Hiding the arranged stack forces its height to zero. The guide images'
+        // aspect ratios would then squeeze the width of the entire page.
+        if expanded {
+            if setupStack.superview == nil { extensionStack.addArrangedSubview(setupStack) }
+        } else {
+            setupStack.removeFromSuperview()
+        }
         guideButton.configuration?.image = UIImage(systemName: expanded ? "chevron.up" : "chevron.down")
         guideButton.accessibilityValue = expanded ? "Expanded" : "Collapsed"
     }
