@@ -1,4 +1,4 @@
-import { sameSiteWork, classifyPage, stripPageAnchor } from "../sites/identity.js";
+import { sameSiteWork, classifyPage, isWorkNavigation, stripPageAnchor } from "../sites/identity.js";
 import { belongToDifferentNovels, comparableNovelHome, matchesNovelIdentity } from "./sync-core.js";
 
 // Which saved novel a page belongs to. The library's save paths and the popup
@@ -123,7 +123,10 @@ export function matchesSavedChapterPattern(savedNovel, incoming) {
   if (!isLikelyChapterPage(incoming)) return false;
   const sameWork = sameSiteWork(savedNovel, incoming);
   if (sameWork === false) return false;
-  if (sameWork && classifyPage(incoming) === "chapter" && classifyPage(savedNovel) === "chapter") {
+  // A bookmark saved from the work's own page must still follow the first
+  // chapter read, or Continue keeps opening the novel page.
+  if (sameWork && classifyPage(incoming) === "chapter" && (classifyPage(savedNovel) === "chapter" ||
+      isWorkNavigation(savedNovel.lastReadChapterUrl, savedNovel.novelHomeUrl))) {
     return true;
   }
   if (!savedChapter.hostname || savedChapter.hostname !== incomingChapter.hostname) {

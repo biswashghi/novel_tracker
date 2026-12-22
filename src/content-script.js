@@ -1,6 +1,5 @@
 (function () {
   const extensionApi = globalThis.browser || globalThis.chrome;
-  let restoreUrl = window.location.href;
   let lastProcessedUrl = "";
   let excludedUrl = "";
   let debounceId = null;
@@ -48,8 +47,7 @@
     const height = scoped ? rect.height : document.documentElement.scrollHeight;
     const range = Math.max(0, height - window.innerHeight);
     const fraction = range ? Math.max(0, Math.min(1, (window.scrollY - start) / range)) : 0;
-    return { root: scoped ? root : document, start, range, fraction,
-      visible: !scoped || (rect.bottom > 0 && rect.top < window.innerHeight) };
+    return { range, fraction, visible: !scoped || (rect.bottom > 0 && rect.top < window.innerHeight) };
   }
 
   function releaseIfMostlyRead() {
@@ -87,20 +85,11 @@
   }
 
   const timers = [];
-  let scrolledSinceCapture = false;
-  let rememberedPosition = null;
-  window.addEventListener("scroll", () => {
-    scrolledSinceCapture = true;
-  }, { passive: true });
 
   timers.push(window.setInterval(() => {
     // The page's own history calls never reach this isolated world, so a
     // single-page chapter change shows up here (or in the observer) instead.
     if (window.location.href !== lastProcessedUrl && !debounceId) scheduleProgressUpdate();
-    if (scrolledSinceCapture && window.location.href === lastProcessedUrl && lastProcessedUrl !== excludedUrl) {
-      scrolledSinceCapture = false;
-      rememberedPosition = capturePosition();
-    }
     if (document.visibilityState !== "visible" || Date.now() - lastActivityAt > ACTIVE_WINDOW_MS) return;
     if (unsentUrl !== window.location.href) {
       flushReadingTime();
@@ -151,10 +140,6 @@
 
   function sendProgressUpdate() {
     const currentUrl = window.location.href;
-    if (rememberedPosition && rememberedPosition.url !== currentUrl) {
-      if (rememberedPosition.url !== excludedUrl) sendPosition(rememberedPosition);
-      rememberedPosition = null;
-    }
     if (!currentUrl.startsWith("http") || currentUrl === lastProcessedUrl) {
       return;
     }
@@ -191,8 +176,6 @@
       return;
     }
 
-    if (restoreUrl === currentUrl) restorePosition();
-    restoreUrl = "";
     lastProcessedUrl = currentUrl;
     readinessUrl = "";
     readinessAttempts = 0;
@@ -223,120 +206,6 @@
       throw error;
     }
   }
-
-  /* Reading position: where in the chapter the reader stopped. */
-
-  const MIN_PARAGRAPH_CHARS = 40;
-  let lastSentPosition = null;
-
-  function paragraphs(root) {
-    return [...root.querySelectorAll("p")].filter((node) =>
-      node.textContent.trim().length >= MIN_PARAGRAPH_CHARS &&
-      !node.closest("nav, aside, footer, [hidden], [aria-hidden=true], .comments, #comments, .advertisement"));
-  }
-
-  // FNV-1a over the opening text: tells the paragraph apart after ads or
-  // comments shift how many paragraphs come before it.
-  function paragraphHash(node) {
-    const text = node.textContent.trim().slice(0, 200);
-    let hash = 0x811c9dc5;
-    for (let index = 0; index < text.length; index += 1) hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193) >>> 0;
-    return hash.toString(16);
-  }
-
-  function capturePosition() {
-    const { root, fraction } = readingArea();
-    const list = paragraphs(root);
-    const paragraph = list.findIndex((node) => node.getBoundingClientRect().bottom > 0);
-    return {
-      url: window.location.href,
-      paragraph,
-      hash: paragraph >= 0 ? paragraphHash(list[paragraph]) : "",
-      fraction
-    };
-  }
-
-  function sendMessage(type, payload) {
-    if (!canUseExtensionRuntime()) return Promise.resolve(null);
-    try {
-      return Promise.resolve(extensionApi.runtime.sendMessage({ type, payload })).catch((error) => {
-        if (String(error?.message || error).includes("Extension context invalidated")) invalidate();
-        return null;
-      });
-    } catch (error) {
-      if (String(error?.message || error).includes("Extension context invalidated")) invalidate();
-      return Promise.resolve(null);
-    }
-  }
-
-  // Sent when the page is left or hidden, not while scrolling: one synced
-  // change per sitting rather than a stream of them.
-  function sendPosition(position) {
-    if (lastSentPosition?.url === position.url && Math.abs(lastSentPosition.fraction - position.fraction) < 0.01) return;
-    lastSentPosition = position;
-    sendMessage("novel-tracker:reading-position-save", position);
-  }
-
-  function savePosition() {
-    if (!window.location.href.startsWith("http") || window.location.href === excludedUrl) return;
-    rememberedPosition = null;
-    sendPosition(capturePosition());
-  }
-
-  function showResumedNote() {
-    const host = document.createElement("div");
-    host.style.cssText = "position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483647;";
-    const shadow = host.attachShadow({ mode: "closed" });
-    shadow.innerHTML = `<style>
-      div{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:12px;background:#11343c;color:#f7f2ea;
-        font:500 14px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;box-shadow:0 12px 32px -12px rgba(0,0,0,.45);transition:opacity .3s}
-      button{border:0;padding:0;background:none;color:#f0b48f;font:inherit;cursor:pointer;text-decoration:underline}
-    </style><div role="status">Back where you left off <button type="button">Start of chapter</button></div>`;
-    shadow.querySelector("button").addEventListener("click", () => {
-      window.scrollTo({ top: adapter?.chapterAnchor ? readingArea().start : 0 });
-      host.remove();
-    });
-    document.documentElement.append(host);
-    window.setTimeout(() => {
-      shadow.querySelector("div").style.opacity = "0";
-      window.setTimeout(() => host.remove(), 400);
-    }, 5000);
-  }
-
-  // A browser fragment jump can place a forum post far below the page top.
-  function atChapterStart() {
-    if (!window.location.hash) return window.scrollY <= 50;
-    if (!adapter?.chapterAnchor) return false;
-    const anchor = document.getElementById(window.location.hash.slice(1));
-    return window.scrollY <= 50 || (anchor && Math.abs(anchor.getBoundingClientRect().top) <= 50);
-  }
-
-  async function restorePosition() {
-    if (!atChapterStart()) return;
-    const position = await sendMessage("novel-tracker:reading-position", { url: window.location.href });
-    if (!position?.url || position.fraction < 0.02 || position.fraction > 0.98) return;
-    for (let attempt = 0; attempt < 10; attempt += 1) {
-      if (!atChapterStart() || window.location.href !== position.url) return;
-      const { root, start, range } = readingArea();
-      const list = paragraphs(root);
-      // Old bookmarks may count introductory paragraphs outside the reader.
-      const match = position.hash && list.find((node) => paragraphHash(node) === position.hash);
-      if (match || list.length > position.paragraph || attempt === 9) {
-        const target = match || list[position.paragraph];
-        if (target) target.scrollIntoView({ block: "start" });
-        else window.scrollTo({ top: start + position.fraction * range });
-        lastSentPosition = capturePosition();
-        showResumedNote();
-        return;
-      }
-      await new Promise((resolve) => window.setTimeout(resolve, 300));
-    }
-  }
-
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") savePosition();
-  });
-  window.addEventListener("pagehide", savePosition);
 
   function scheduleProgressUpdate() {
     window.clearTimeout(debounceId);

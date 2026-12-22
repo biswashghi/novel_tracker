@@ -63,8 +63,15 @@ const ao3Novel = {
 const entryFrom = (chapters) => ({ keys: chapters.map((chapter) => chapter.key), latest: chapters.at(-1) });
 
 test("new chapters are counted from the bookmark's place, then its number, then the date", () => {
-  assert.equal(newChapters(ao3Novel, entryFrom(parseAo3Index(AO3_INDEX))).count, 2);
-  assert.equal(newChapters({ ...ao3Novel, lastReadChapterUrl: "https://archiveofourown.org/works/10057010/chapters/22443824" }, entryFrom(parseAo3Index(AO3_INDEX))), null);
+  const ao3 = parseAo3Index(AO3_INDEX);
+  const ao3Entry = { ...entryFrom(ao3), recent: ao3 };
+  const unread = newChapters(ao3Novel, ao3Entry);
+  assert.equal(unread.count, 2);
+  assert.equal(unread.next.url, ao3[1].url, "the pill starts at the next unread, not the newest");
+  assert.equal(newChapters({ ...ao3Novel, lastReadChapterUrl: ao3[2].url }, ao3Entry), null);
+  assert.equal(newChapters({ ...ao3Novel, chapterHistory: [{ url: ao3[2].url }] }, ao3Entry), null, "rereading chapter 1 after finishing");
+  const sinceCheck = { ...ao3Novel, lastReadChapterUrl: "https://archiveofourown.org/works/10057010/chapters/22450000", lastReadOrdinal: { chapter: 4 }, chapterHistory: [{ url: ao3[1].url }] };
+  assert.equal(newChapters(sinceCheck, ao3Entry), null, "read past the cached list since the last check");
 
   // Further back than Royal Road's ten-post feed.
   const royalRoad = {
@@ -76,7 +83,13 @@ test("new chapters are counted from the bookmark's place, then its number, then 
     updatedAt: "2023-01-01T00:00:00.000Z"
   };
   const feed = entryFrom(parseRoyalRoadFeed(ROYAL_ROAD_FEED));
-  assert.equal(newChapters(royalRoad, feed).count, 9);
+  const behindFeed = newChapters(royalRoad, feed);
+  assert.equal(behindFeed.count, 9);
+  assert.equal(behindFeed.next.url, royalRoad.lastReadChapterUrl, "the feed can't reach chapter 101, so continue from the bookmark");
+  const arc = [{ key: "1269100", url: "https://www.royalroad.com/fiction/chapter/1269100", label: "Chapter 1 - Arc Two", publishedAt: "2023-02-09T10:00:00.000Z" }];
+  const restarted = { keys: [...feed.keys, arc[0].key], recent: [...parseRoyalRoadFeed(ROYAL_ROAD_FEED), ...arc], latest: arc[0] };
+  const caughtUp = { ...royalRoad, lastReadChapterUrl: "https://www.royalroad.com/fiction/chapter/1269041", lastReadOrdinal: { chapter: 109 } };
+  assert.equal(newChapters(caughtUp, restarted).count, 1, "a new arc restarting its numbering is still new");
   assert.deepEqual(newChapters({ ...royalRoad, lastReadOrdinal: null }, feed).count, null, "newer than the last read, count unknown");
   assert.equal(newChapters({ ...royalRoad, lastReadOrdinal: null, updatedAt: "2023-03-01T00:00:00.000Z" }, feed), null);
 });
@@ -153,7 +166,7 @@ test("only a newly published chapter past the bookmark is announced", () => {
 
 test("an unread release inserted before the last feed item is announced once", () => {
   const url = (n) => "https://www.royalroad.com/fiction/chapter/" + n;
-  const novel = { ...royalRoadNovels[0], lastReadChapterUrl: url(34), chapterHistory: [{ url: url(33) }] };
+  const novel = { ...royalRoadNovels[0], lastReadChapterUrl: url(34), lastReadChapterLabel: "Chapter 34", chapterHistory: [{ url: url(33) }] };
   const cache = (...numbers) => {
     const recent = numbers.map((n) => ({ key: String(n), url: url(n), label: "Chapter " + n }));
     return { novels: { [novel.id]: { keys: numbers.map(String), recent, latest: recent.at(-1) } } };
@@ -186,6 +199,12 @@ test("a linked site shows on the card only once it is past everything read on th
   assert.equal(ahead.count, null, "a stale bookmark's count is not the reader's");
   assert.equal(ahead.latest.url, linkedUrl(2, 51));
   assert.equal(status({ a: feed(1, 48, 50), b: feed(2, 45, 50) }), null, "chapters read on the root's site");
+  const rootBehind = [linkedRecord("a", 1, 40), linkedRecord("b", 2, 50, { aliasOf: "a" })];
+  const behind = (to) => groupNewChapters(rootBehind, (novel) => newChapters(novel, novel.id === "a" ? feed(1, 38, to) : null));
+  assert.equal(behind(50), null, "the card's own site clears once read that far elsewhere");
+  assert.equal(behind(52).count, null, "its count no longer matches what was read");
+  assert.equal(behind(52).next.url, linkedUrl(1, 51));
+  assert.equal(status({ b: feed(2, 48, 52) }).next.url, linkedUrl(2, 51), "a short linked feed starts past the root bookmark");
   assert.equal(countCardsWithNewChapters([root, linked], (novel) => newChapters(novel, feed(novel === root ? 1 : 2, 48, 51))), 1);
 });
 
@@ -197,7 +216,10 @@ test("one release on two linked sites is announced once", () => {
   assert.deepEqual(chaptersToAnnounce([root, linked], later, both), [], "the second site to publish it stays quiet");
 });
 
-test("dropping a work stops checks on its linked sites", async () => {
+test("dropping a work stops checks on its linked sites and hides what was found", async () => {
+  const found = (novel) => newChapters(novel, feed(novel.id === "a" ? 1 : 2, 48, 52));
+  assert.equal(countCardsWithNewChapters([{ ...root, status: "dropped" }, linked], found), 0);
+  assert.equal(countCardsWithNewChapters([{ ...root, status: "completed" }, linked], found), 0);
   let calls = 0;
   await checkNewChapters({
     novels: [{ ...root, status: "dropped" }, linked], now: Date.UTC(2026, 0, 1), wait: async () => {},

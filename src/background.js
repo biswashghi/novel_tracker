@@ -4,13 +4,11 @@ import {
   deleteNovel,
   findNovelByChapterUrl,
   getNovels,
-  getReadingPosition,
   hasLocalLibraryData,
   isLibraryStorageKey,
   linkNovel,
   restoreNovel,
   saveChapterFromPage,
-  saveReadingPosition,
   updateNovel,
   upsertNovel
 } from "./lib/storage.js";
@@ -53,7 +51,6 @@ const LIBRARY_WRITES = new Map([
   ["novel-tracker:library-delete", (payload) => deleteNovel(payload?.id)],
   ["novel-tracker:library-restore", (payload) => restoreNovel(payload?.id)],
   ["novel-tracker:library-import", (payload) => importNovelsJson(payload?.text)],
-  ["novel-tracker:reading-position-save", (payload) => saveReadingPosition(payload)],
   ["novel-tracker:library-link", (payload) => linkNovel(payload?.id, payload?.aliasOf)]
 ]);
 
@@ -61,17 +58,14 @@ const LIBRARY_WRITES = new Map([
 // but never manage the library or the account.
 const PAGE_MESSAGES = new Set([
   "novel-tracker:auto-progress",
-  "novel-tracker:reading-time",
-  "novel-tracker:reading-position",
-  "novel-tracker:reading-position-save"
+  "novel-tracker:reading-time"
 ]);
 
 function fromExtensionPage(sender) {
   return sender?.url ? sender.url.startsWith(extensionApi.runtime.getURL("")) : !sender?.tab;
 }
 
-// One sync for a burst of writes: leaving a chapter saves its position, and
-// the next one records progress a moment later.
+// Coalesce a burst of library writes into one sync.
 const SYNC_DELAY_MS = 3000;
 let syncTimer = null;
 
@@ -103,15 +97,14 @@ async function runLibraryWrite(write, payload) {
   }
   const recovered = storageFull;
   storageFull = false;
-  // storage.onChanged arrives later than the badge refresh below.
+  // Invalidate immediately, before storage.onChanged arrives.
   novelsCache = null;
   // storage.js announces pending work with a runtime message, which a service
   // worker never receives from itself — schedule the sync here instead.
   // `updated: false` is autoUpdateNovelProgress reporting a no-op.
   if (result?.updated !== false) {
     scheduleSync();
-    // Reading a new chapter lowers the count.
-    refreshNewChapterBadge().catch(() => {});
+    scheduleBadgeRefresh();
   } else if (recovered) {
     refreshNewChapterBadge().catch(() => {});
   }
@@ -198,8 +191,6 @@ async function handleMessage(message) {
     case "novel-tracker:check-new-chapters":
       checkForNewChapters().catch((error) => console.warn("Novel Tracker could not check for new chapters", error));
       return { accepted: true };
-    case "novel-tracker:reading-position":
-      return (await getReadingPosition(message.payload)) || { position: null };
     case "novel-tracker:sync-pending":
       scheduleSync();
       return { accepted: true };
@@ -279,7 +270,7 @@ const checkForNewChapters = createQueuedTask(async () => {
     if (settings?.notify && targets[novel.id]) (next.notificationUrls ||= {})[novel.id] = targets[novel.id];
   }
   if (alerts.length <= MAX_NOTIFICATIONS) {
-    for (const { novel, latest } of alerts) (next.notificationUrls ||= {})[novel.id] = latest.url;
+    for (const alert of alerts) (next.notificationUrls ||= {})[alert.novel.id] = (alert.next || alert.latest).url;
   }
   await storage.set({ [NEW_CHAPTERS_KEY]: next });
   if (alerts.length) await announce(alerts).catch(() => {});
@@ -306,10 +297,20 @@ async function refreshNewChapterBadge() {
   }
 }
 
+// One recount per burst: a chapter change writes the library several times.
+let badgeTimer = null;
+function scheduleBadgeRefresh() {
+  clearTimeout(badgeTimer);
+  badgeTimer = setTimeout(() => refreshNewChapterBadge().catch(() => {}), 500);
+}
+
 extensionApi.storage.onChanged?.addListener((changes, areaName) => {
   if (areaName !== "local") return;
-  if (Object.keys(changes).some(isLibraryStorageKey)) novelsCache = null;
-  if (NEW_CHAPTERS_KEY in changes || NEW_CHAPTER_SETTINGS_KEY in changes) refreshNewChapterBadge().catch(() => {});
+  const libraryChanged = Object.keys(changes).some(isLibraryStorageKey);
+  if (libraryChanged) novelsCache = null;
+  // Reading the newest chapter clears its count, so the badge follows the
+  // library too, not only the next check.
+  if (libraryChanged || NEW_CHAPTERS_KEY in changes || NEW_CHAPTER_SETTINGS_KEY in changes) scheduleBadgeRefresh();
 });
 
 extensionApi.notifications?.onClicked?.addListener(async (notificationId) => {

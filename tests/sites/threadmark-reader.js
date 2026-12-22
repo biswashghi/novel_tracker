@@ -4,7 +4,7 @@ export default {
   header: '<h1 class="p-title-value">Test Book</h1>',
   reader:
     '<div style="height:1400px">Earlier replies</div><a id="post-10{n}"></a><article class="message threadmark-category-1" id="js-post-10{n}"><span class="threadmarkLabel">Chapter {n}</span><div class="message-body"><div class="bbWrapper">{body}</div></div></article>',
-  async afterResume({ reader, library, expect }) {
+  async afterChapter({ reader, library, expect }) {
     await reader.evaluate(() => {
       const next = document.querySelector("#js-post-102").cloneNode(true);
       next.id = "js-post-103";

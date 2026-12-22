@@ -7,6 +7,7 @@ import {
   tickClock
 } from "./sync-core.js";
 import { canLink } from "./linked-novels.js";
+import { isWorkNavigation } from "../sites/identity.js";
 import { findExistingNovelForSave, getHostname, normalizeUrl } from "./novel-matching.js";
 import {
   getNovels,
@@ -16,7 +17,6 @@ import {
   normalizeRating,
   normalizeTags,
   notifyPendingSync,
-  readingPositionFrom,
   recordLocalMutation,
   saveSyncState,
   toEvent
@@ -28,7 +28,8 @@ const EPOCH_CLOCK = { wallMs: 0, logical: 0, actorId: "" };
 const SAFE_ID = /^[A-Za-z0-9_-][A-Za-z0-9:_.-]{0,199}$/;
 
 export async function exportNovelsJson() {
-  const novels = await getNovels();
+  // Positions an older build synced are no longer used.
+  const novels = (await getNovels()).map(({ readingPosition: _position, ...novel }) => novel);
   return JSON.stringify({ exportedAt: new Date().toISOString(), version: IMPORT_VERSION, novels }, null, 2);
 }
 
@@ -66,6 +67,7 @@ function backupReads(item) {
   const history = normalizeChapterHistory(item.chapterHistory);
   if (history.length) return history;
   const url = normalizeUrl(item.lastReadChapterUrl);
+  if (isWorkNavigation(url, item.novelHomeUrl) || (Array.isArray(item.chapterHistory) && !item.chapterHistory.length)) return [];
   return url ? [{ url, label: String(item.lastReadChapterLabel || "").trim(), readAt: String(item.updatedAt || "") }] : [];
 }
 
@@ -116,12 +118,17 @@ export async function importNovelsJson(text) {
     }
     if (typeof item.aliasOf === "string" && item.aliasOf) links.set(novelId, item.aliasOf);
 
+    const reads = backupReads(item);
     if (existing) {
       const changed = Object.fromEntries(Object.entries(stated).filter(([name, value]) =>
         JSON.stringify(value) !== JSON.stringify(existing[name] ?? "")));
       if (Object.keys(changed).length) record(novelId, generation, "novel.patch", localClock(), changed);
     } else {
       const now = new Date().toISOString();
+      if (!reads.length && normalizeUrl(item.lastReadChapterUrl)) {
+        stated.lastReadChapterUrl = normalizeUrl(item.lastReadChapterUrl);
+        stated.lastReadChapterLabel = String(item.lastReadChapterLabel || "").trim();
+      }
       // No `event` in the create: its checkpoint would take the create's clock.
       record(novelId, generation, "novel.create", localClock(), pickKnownFields({
         title: "Untitled Novel",
@@ -138,7 +145,7 @@ export async function importNovelsJson(text) {
 
     const raw = state.novels[novelId];
     const readUrls = new Set(Object.values(raw.chapterHistory).map((event) => event.url));
-    for (const [index, read] of backupReads(item).entries()) {
+    for (const [index, read] of reads.entries()) {
       const event = toEvent(read, novelId, index, state.deviceId);
       if (!event.url || (!read.id && readUrls.has(event.url)) || Object.hasOwn(raw.chapterHistory, event.id)) continue;
       readUrls.add(event.url);
@@ -154,14 +161,6 @@ export async function importNovelsJson(text) {
       : extra ? { at: current?.at || EPOCH_CLOCK, count: currentCount + extra } : null;
     if (floor) record(novelId, generation, "novel.patch", localClock(), { [HISTORY_FLOOR_FIELD]: floor });
 
-    // Ignore a stale position if the local bookmark has moved on.
-    const positionUrl = normalizeUrl(item.readingPosition?.url);
-    if (positionUrl && positionUrl === normalizeUrl(raw.chapterHistory[raw.headCheckpointId]?.url)) {
-      const position = readingPositionFrom(item.readingPosition, positionUrl);
-      if (JSON.stringify(position) !== JSON.stringify(raw.fields.readingPosition?.value)) {
-        record(novelId, generation, "novel.patch", localClock(), { readingPosition: position });
-      }
-    }
     const materialized = materializeNovel(raw);
     if (materialized) library.set(novelId, materialized);
   }

@@ -30,7 +30,7 @@ can be corrected.
 ## Supported Site Profiles
 
 See the [site feature matrix](docs/site-support.md) for automatic progress,
-paragraph resume, new chapter checks, book covers and known limitations.
+chapter history, new chapter checks, book covers and known limitations.
 
 Novel Tracker includes site-specific parsers for:
 

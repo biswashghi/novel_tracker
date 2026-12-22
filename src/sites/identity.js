@@ -37,3 +37,43 @@ export function stripPageAnchor(url) {
   const identity = siteForUrl(url)?.identity;
   if (!identity?.chapterAnchor || !identity.chapter(url)) url.hash = "";
 }
+
+// Normalize the host and path consistently for sync identity and navigation.
+export function urlKey(value) {
+  try {
+    const url = new URL(value);
+    return `${url.hostname.replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "")}`.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+// Work pages and their indexes can change slug or depth. Require the same
+// work ID unless the address matches the saved home directly. A one-shot
+// and an anchored forum post can both be chapters on the work's own page.
+export function isWorkNavigation(url, homeUrl) {
+  const site = siteForUrl(url);
+  if (!site || site.identity.chapter(url) || site.identity.oneShot?.(url)) return false;
+  if (urlKey(url) === urlKey(homeUrl)) return true;
+  const id = site.identity.work(url);
+  return Boolean(id) && siteForUrl(homeUrl) === site && site.identity.work(homeUrl) === id;
+}
+
+/**
+ * Where Continue opens. Older builds could move a bookmark to the work's own
+ * page; the newest chapter read before that is the real place to resume.
+ */
+export function resumePoint(novel) {
+  const url = novel?.lastReadChapterUrl || "";
+  const bookmark = { url, label: novel?.lastReadChapterLabel || "" };
+  if (!isWorkNavigation(url, novel?.novelHomeUrl)) return bookmark;
+  const site = siteForUrl(url);
+  const workId = site.identity.work(novel.novelHomeUrl);
+  const chapter = (novel.chapterHistory || []).findLast((entry) => {
+    if (siteForUrl(entry.url) !== site || !site.identity.chapter(entry.url)) return false;
+    // Some sites use standalone chapter URLs with no work ID.
+    const id = site.identity.work(entry.url);
+    return !workId || !id || id === workId;
+  });
+  return chapter ? { url: chapter.url, label: chapter.label || "" } : bookmark;
+}

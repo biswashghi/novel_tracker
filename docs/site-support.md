@@ -2,8 +2,8 @@
 
 [Latest GitHub checks](https://github.com/biswashghi/novel_tracker/actions/workflows/live-site-check.yml) · [Adding a site](../src/sites/README.md)
 
-Once you save a chapter, **Reader** covers automatic progress, history and
-paragraph resume on recognized pages. **Live** means the parser recognized
+Once you save a chapter, **Reader** covers automatic progress and
+chapter history on recognized pages. **Live** means the parser recognized
 a public chapter in Chromium. **Fixture** means the packaged extension passed
 a local simulation but the public reader blocked the automated check.
 These checks cover selected pages. They cannot guarantee every book, login

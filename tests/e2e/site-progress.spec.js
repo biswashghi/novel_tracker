@@ -1,9 +1,7 @@
 import { test, expect, extensionUrl, stubActiveTab } from "./fixtures/extension.js";
 import { SITES } from "../../src/sites/index.js";
 
-const story = Array.from({ length: 60 }, (_, i) =>
-  `<p style="height:60px">Paragraph ${i} has enough synthetic text to remember a precise reading position.</p>`).join("");
-const outside = "<p>Unrelated page text outside the chapter should never count as a reading position.</p>";
+const story = "<p>Chapter text.</p>";
 
 function delayed(heading) {
   return `<template>${heading}</template><script>
@@ -29,7 +27,7 @@ for (const site of SITES) {
       const chapterContent = n === 2 && fixture.delayedReader ? delayed(content) : content;
       const body = n ? `<title>Test Book | Chapter ${n}</title>${rendered}
         <h1 class="chapter-title chr-title">Chapter ${n}</h1>
-        ${outside}${chapterContent}<footer>${outside}</footer>` : "<title>Index</title><h1>Index</h1>";
+        ${chapterContent}` : "<title>Index</title><h1>Index</h1>";
       await route.fulfill({ contentType: "text/html", body });
     });
     const reader = await context.newPage();
@@ -52,11 +50,7 @@ for (const site of SITES) {
     const library = () => popup.evaluate(async () => (await import("./lib/storage.js")).getNovels());
     await reader.goto(chapter(2));
     await expect.poll(async () => (await library())[0]?.lastReadChapterUrl, { timeout: 5000 }).toBe(chapter(2));
-    await reader.getByText("Paragraph 20 has", { exact: false }).evaluate((node) => node.scrollIntoView());
     await reader.goto(origin + index);
-    await expect.poll(() => popup.evaluate((url) => chrome.runtime.sendMessage({
-      type: "novel-tracker:reading-position", payload: { url }
-    }), chapter(2)), { timeout: 5000 }).toMatchObject({ paragraph: 20 });
     await reader.waitForTimeout(900); // let the content script's debounce and storage write settle
     const novels = await library();
     expect(novels).toHaveLength(1);
@@ -65,10 +59,10 @@ for (const site of SITES) {
       lastReadChapterUrl: chapter(2), lastReadChapterLabel: "Chapter 2",
       lastReadOrdinal: { chapter: 2 }, coverImageUrl: ""
     });
-    await reader.goto(chapter(2));
-    await expect.poll(() => reader.getByText("Paragraph 20 has", { exact: false })
-      .evaluate((node) => Math.abs(node.getBoundingClientRect().top)), { timeout: 5000 }).toBeLessThan(5);
-    if (fixture.afterResume) await fixture.afterResume({ reader, library, expect });
-    expect(new Set(novels[0].chapterHistory.map((event) => event.url))).toEqual(new Set([chapter(1), chapter(2)]));
+    expect(novels[0].chapterHistory.map((event) => event.url)).toEqual([chapter(1), chapter(2)]);
+    if (fixture.afterChapter) {
+      await reader.goto(chapter(2));
+      await fixture.afterChapter({ reader, library, expect });
+    }
   });
 }

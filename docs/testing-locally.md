@@ -45,14 +45,11 @@ production Keycloak realm.
 
 If you only want the local-only specs (no sign-in/sync), `npm run build`
 (the normal production-pointed build) is enough — skip steps 1 and 2 and use
-`npm run build && npm run test:e2e -- library-flow auto-progress`.
+`npm run build && npm run test:e2e:package`.
 
 ## Test layout
 
-- `tests/e2e/extension-smoke.spec.js` — fast component test; mocks the
-  `chrome` global to exercise popup/content-script logic directly. Doesn't
-  load the packaged extension or require the local stack.
-- `tests/e2e/library-flow.spec.js`, `tests/e2e/auto-progress.spec.js` — load
+- `tests/e2e/library-flow.spec.js`, `tests/e2e/library-live-refresh.spec.js` — load
   the real packaged `dist/` extension via `tests/e2e/fixtures/extension.js`
   (a Playwright persistent Chromium context with `--load-extension`). Local
   data only; don't require the stack.
@@ -74,7 +71,7 @@ If you only want the local-only specs (no sign-in/sync), `npm run build`
   (production) keeps the grant disabled, and the extension itself never uses
   it, only authorization-code PKCE.
 
-## Why the real extension still stubs one thing
+## How popup tests use browser tabs
 
 Playwright has no API to simulate a real click on the browser's toolbar icon
 (the actual MV3 action-popup surface), so opening `popup.html` as a normal
@@ -82,10 +79,11 @@ tab is the only way to drive it — but that makes the popup tab itself the
 browser's "active tab," which would break the extension's own
 `chrome.tabs.query({active:true})` lookup for "what page was the reader
 looking at." `tests/e2e/fixtures/extension.js`'s `stubActiveTab()` installs a
-narrow override for that one query, pointed at the real chapter tab. Every
-other API — `chrome.storage`, `chrome.scripting.executeScript` (which runs
-the real site parsers against the real routed page), and `chrome.runtime`
-messaging to the real background service worker — is untouched.
+narrow override for that query, pointed at the real chapter tab. The popup
+Continue test also opens the URL passed to `chrome.tabs.create` through
+`window.open` so Playwright intercepts the first request before it reaches a
+live site. Storage, script injection, site parsers and messaging to the
+background service worker all run in the packaged extension.
 
 ## Requirements
 

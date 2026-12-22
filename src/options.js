@@ -10,9 +10,10 @@ import { SYNC_META_KEY } from "./lib/sync-service.js";
 import { computeReadingHeatmap, computeReadingStats } from "./lib/reading-stats.js";
 import { novelsToCsv } from "./lib/csv.js";
 import { chaptersRead as countChaptersRead, SORT_MODES, sortNovels } from "./lib/library-sort.js";
-import { groupLinkedNovels } from "./lib/linked-novels.js";
+import { groupLinkedNovels, lastReadRecord } from "./lib/linked-novels.js";
 import { FEATURE_REQUEST_URL, siteRequestUrl } from "./lib/requests.js";
 import { siteForUrl } from "./sites/index.js";
+import { resumePoint } from "./sites/identity.js";
 
 import { getExtensionApi, getStorageLocal } from "./lib/extension-api.js";
 import { groupNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTER_SITE_NAMES, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
@@ -548,10 +549,12 @@ function createCard(novel, { expanded = false, preview = false }) {
 
   // Where you are: the chapter to continue from, which is also the card's
   // primary action. The URL lives in the button's tooltip and the edit form.
+  const resume = resumePoint(novel.continueFrom || novel);
   const progress = element("div", "progress-row");
   const chapterPill = element("span", "chapter-pill");
-  chapterPill.title = novel.lastReadChapterLabel || "";
-  chapterPill.append(icon("bookmark"), element("span", "chapter-pill-text", novel.lastReadChapterLabel || "Saved page"));
+  chapterPill.title = novel.continueFrom && novel.continueFrom.id !== novel.id
+    ? `${resume.label || "Saved page"} on ${novel.continueFrom.sourceSite}` : resume.label;
+  chapterPill.append(icon("bookmark"), element("span", "chapter-pill-text", resume.label || "Saved page"));
   const chaptersRead = countChaptersRead(novel);
   progress.append(chapterPill);
   if (novel.newChapters) progress.append(createNewChaptersPill(novel.newChapters, novel.id));
@@ -564,8 +567,9 @@ function createCard(novel, { expanded = false, preview = false }) {
     also.append(element("span", "also-on-label", "Also on"));
     for (const linked of novel.linked) {
       const item = element("span", "also-on-item");
-      const link = element("a", "", `${linked.sourceSite} · ${linked.lastReadChapterLabel || "Saved page"}`);
-      link.href = linked.lastReadChapterUrl;
+      const place = resumePoint(linked);
+      const link = element("a", "", `${linked.sourceSite} · ${place.label || "Saved page"}`);
+      link.href = place.url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       const unlink = element("button", "also-on-unlink", "Unlink");
@@ -600,7 +604,7 @@ function createCard(novel, { expanded = false, preview = false }) {
   const actions = element("div", "actions");
   const open = actionButton("", "open", "external", "primary-card-action");
   open.append(element("span", "continue-label", "Continue"), icon("continue", "continue-icon"));
-  open.title = novel.lastReadChapterUrl;
+  open.title = resume.url;
   open.setAttribute("aria-label", `Continue reading ${novel.title}`);
   actions.append(open, iconButton("Edit", "edit", "edit"), iconButton("Delete", "delete", "trash", "danger"));
 
@@ -861,12 +865,15 @@ function render(rebuild = false) {
   animateEntrance = false;
 }
 
-function createNewChaptersPill({ count, latest, ordinal, source }, novelId) {
+function createNewChaptersPill({ count, latest, next, ordinal, source }, novelId) {
   const pill = element("a", "new-chapters-pill");
-  pill.href = latest.url;
+  const start = next || latest;
+  pill.href = start.url;
   pill.target = "_blank";
   pill.rel = "noopener noreferrer";
-  pill.title = `Latest: ${latest.label || latest.url}`;
+  const startLabel = start.label || start.url;
+  pill.title = start === latest ? `Latest: ${latest.label || latest.url}`
+    : `${start.resume ? "Continue from" : "Next"}: ${startLabel} · Latest: ${latest.label || latest.url}`;
   const minutes = estimateMinutes(readingTime, novelId, count);
   const site = source && (siteForUrl(source.lastReadChapterUrl)?.name || source.sourceSite);
   const text = site ? `${ordinal ? `Ch. ${ordinal.chapter}` : "New"} on ${site}`
@@ -892,10 +899,17 @@ async function refresh() {
   const [view, checked] = await Promise.all([getLibraryView(), readNewChapters()]);
   const deleted = view.deleted;
   novels = view.novels.map((novel) => ({ ...novel, newChapters: newChapters(novel, checked[novel.id]) }));
-  groups = groupLinkedNovels(novels).map((novel) => ({
-    ...novel,
-    newChapters: groupNewChapters([novel, ...novel.linked], (record) => record.newChapters)
-  }));
+  groups = groupLinkedNovels(novels).map((novel) => {
+    // A work read on another site lately continues there and sorts as recent.
+    const group = [novel, ...novel.linked];
+    const continueFrom = lastReadRecord(group);
+    return {
+      ...novel,
+      continueFrom,
+      updatedAt: continueFrom.updatedAt,
+      newChapters: groupNewChapters(group, (record) => record.newChapters)
+    };
+  });
   populateTagFilter(novels);
   renderStats(novels);
   renderActivity(novels);
@@ -938,7 +952,8 @@ library.addEventListener("click", async (event) => {
   }
 
   if (action === "open") {
-    window.open(novel.lastReadChapterUrl, "_blank", "noopener,noreferrer");
+    const continueFrom = groups.find((item) => item.id === id)?.continueFrom || novel;
+    window.open(resumePoint(continueFrom).url, "_blank", "noopener,noreferrer");
     return;
   }
 

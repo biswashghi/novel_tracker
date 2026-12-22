@@ -4,7 +4,9 @@ import { buildSaveCandidate, findExistingNovelForSave, getHostname } from "./lib
 import { getExtensionApi, getStorageLocal, isSafariExtension } from "./lib/extension-api.js";
 import { readTabMetadata } from "./lib/site-parser-files.js";
 import { isAutoTrackedUrl } from "./lib/supported-sites.js";
+import { isWorkNavigation, resumePoint } from "./sites/identity.js";
 import { siteRequestUrl } from "./lib/requests.js";
+import { groupLinkedNovels, lastReadRecord } from "./lib/linked-novels.js";
 
 const extensionApi = getExtensionApi();
 
@@ -35,6 +37,8 @@ const fields = {
 };
 
 let existingNovel = null;
+// The open page when its parser says it isn't a chapter (a novel or index page).
+let nonChapterUrl = "";
 
 /* =========================================================
    DOM CHECK
@@ -157,7 +161,7 @@ function populateForm(data) {
 ========================================================= */
 
 function saveCandidate(source) {
-  return { ...buildSaveCandidate(source), status: source.status || "active" };
+  return { ...buildSaveCandidate(source), status: source.status || "active", isChapterPage: source.isChapterPage };
 }
 
 /* =========================================================
@@ -182,6 +186,12 @@ async function markOnboarding(patch) {
   } catch {
     // Worst case the reader sees the explanation once more.
   }
+}
+
+// Saving a tracked novel from a page that isn't a chapter (its own page, an
+// index) updates its details and keeps the reader's place.
+function keepsPlace(url) {
+  return url === nonChapterUrl || isWorkNavigation(url, existingNovel?.novelHomeUrl);
 }
 
 /**
@@ -241,6 +251,7 @@ function isWebUrl(value) {
 }
 
 function continueItem(novel) {
+  const resume = resumePoint(novel);
   const item = document.createElement("li");
   const button = document.createElement("button");
   button.type = "button";
@@ -267,7 +278,7 @@ function continueItem(novel) {
   const title = document.createElement("strong");
   title.textContent = novel.title;
   const detail = document.createElement("span");
-  detail.textContent = [novel.lastReadChapterLabel || "Saved page", relativeTime(novel.updatedAt)]
+  detail.textContent = [resume.label || "Saved page", relativeTime(novel.updatedAt)]
     .filter(Boolean)
     .join(" · ");
   copy.append(title, detail);
@@ -277,7 +288,7 @@ function continueItem(novel) {
     button.disabled = true;
     try {
       // tabs.create needs no permission; the popup closes once focus moves.
-      await extensionApi.tabs.create({ url: novel.lastReadChapterUrl });
+      await extensionApi.tabs.create({ url: resume.url });
       window.close();
     } catch (error) {
       console.error("Unable to open chapter:", error);
@@ -308,9 +319,17 @@ async function showContinueReading({ pageReadable, currentNovelId = "", library 
     console.error("Unable to load recent novels:", error);
   }
 
-  const recent = novels
-    .filter((novel) => novel.id !== currentNovelId && isWebUrl(novel.lastReadChapterUrl))
-    .filter((novel) => novel.status !== "completed" && novel.status !== "dropped")
+  // One entry per work: a linked site shares its card's status and the
+  // entry continues on whichever site was read last.
+  const recent = groupLinkedNovels(novels)
+    .filter(({ status }) => status !== "completed" && status !== "dropped")
+    .map(({ linked, ...root }) => ({
+      ...lastReadRecord([root, ...linked]),
+      group: [root, ...linked],
+      title: root.title,
+      coverImageUrl: root.coverImageUrl
+    }))
+    .filter(({ group, lastReadChapterUrl }) => !group.some((novel) => novel.id === currentNovelId) && isWebUrl(lastReadChapterUrl))
     .sort((left, right) => new Date(right.updatedAt) - new Date(left.updatedAt))
     .slice(0, CONTINUE_LIMIT);
 
@@ -373,6 +392,7 @@ async function loadCurrentPage() {
     const novels = await getNovels();
 
     existingNovel = findExistingNovelForSave(novels, saveCandidate(metadata)) || null;
+    nonChapterUrl = metadata.isChapterPage === false ? metadata.lastReadChapterUrl : "";
     showContinueReading({ pageReadable: true, currentNovelId: existingNovel?.id, library: novels });
 
     if (existingNovel) {
@@ -387,20 +407,25 @@ async function loadCurrentPage() {
         existingNovel.coverImageUrl ||
         fields.coverUrl.value;
 
+      const onWorkPage = keepsPlace(metadata.lastReadChapterUrl);
       setStatus(
-        `Already tracking "${existingNovel.title}". Saving will move your bookmark forward.`,
+        onWorkPage
+          ? `Already tracking "${existingNovel.title}". This page isn't a chapter, so your bookmark stays at ${resumePoint(existingNovel).label || "your last chapter"}.`
+          : `Already tracking "${existingNovel.title}". Saving will move your bookmark forward.`,
         "existing"
       );
 
       setSaveButton({
-        text: "Update bookmark",
+        text: onWorkPage ? "Update details" : "Update bookmark",
         iconName: "bookmark"
       });
 
       document.body.classList.add("existing-novel");
     } else {
       setStatus(
-        "New novel detected. Save this chapter as your starting point.",
+        isWorkNavigation(metadata.lastReadChapterUrl, metadata.novelHomeUrl)
+          ? "Save this novel now. Your bookmark will move to the first chapter you read."
+          : "New novel detected. Save this chapter as your starting point.",
         "ready"
       );
 
@@ -471,7 +496,7 @@ form.addEventListener("submit", async (event) => {
 
   setStatus(
     wasExisting
-      ? "Moving your bookmark…"
+      ? keepsPlace(fields.chapterUrl.value.trim()) ? "Saving details…" : "Moving your bookmark…"
       : "Adding this novel to your library…"
   );
 
@@ -482,12 +507,15 @@ form.addEventListener("submit", async (event) => {
       throw new Error("Current page URL is required.");
     }
 
+    const keptPlace = wasExisting && keepsPlace(chapterUrl);
+
     // The background service worker is the only writer; see background.js.
     const saved = await sendMessage("novel-tracker:library-upsert", saveCandidate({
       title: fields.title.value,
       novelHomeUrl: fields.homeUrl.value,
       lastReadChapterUrl: chapterUrl,
       lastReadChapterLabel: fields.chapterLabel.value,
+      isChapterPage: chapterUrl !== nonChapterUrl,
       coverImageUrl: fields.coverUrl.value,
       status: fields.status.value
     }));
@@ -496,7 +524,9 @@ form.addEventListener("submit", async (event) => {
     // have merged into an entry that already existed under a different URL.
     existingNovel = saved?.id ? saved : existingNovel;
 
-    const message = await savedMessage(chapterUrl, wasExisting);
+    const message = keptPlace
+      ? { text: `Details saved. Your bookmark stays at ${resumePoint(existingNovel).label || "your last chapter"}.`, type: "success" }
+      : await savedMessage(chapterUrl, wasExisting);
     setStatus(message.text, message.type, message.link);
 
     setSaveButton({
@@ -510,7 +540,7 @@ form.addEventListener("submit", async (event) => {
       saveButton.classList.remove("saved");
 
       setSaveButton({
-        text: "Update bookmark",
+        text: keptPlace ? "Update details" : "Update bookmark",
         iconName: "bookmark"
       });
     }, 1200);

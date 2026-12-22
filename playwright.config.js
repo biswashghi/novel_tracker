@@ -1,8 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// See docs/testing-locally.md. `extension-smoke.spec.js` is a fast
-// mocked-`chrome` component test with no extra requirements.
-// `library-flow.spec.js` / `auto-progress.spec.js` load the real packaged
+// See docs/testing-locally.md.
+// `library-flow.spec.js` / `library-live-refresh.spec.js` load the real packaged
 // `dist/` extension (run `npm run build` first) via
 // `tests/e2e/fixtures/extension.js`, but are still local-only.
 // `sync-flow.spec.js` / `merge-conflict.spec.js` / `account-deletion.spec.js`

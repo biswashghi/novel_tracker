@@ -23,6 +23,7 @@ test("a batch published out of order counts only the chapters not yet read", () 
     status: "active",
     novelHomeUrl: "https://www.royalroad.com/fiction/81168/naruto",
     lastReadChapterUrl: `https://www.royalroad.com/fiction/81168/naruto/chapter/${id[labels.at(-1)]}/ch`,
+    lastReadChapterLabel: `CH_${labels.at(-1)}`,
     chapterHistory: labels.map((label) => ({ url: `https://www.royalroad.com/fiction/81168/naruto/chapter/${id[label]}/ch` })),
     updatedAt: "2026-12-01T00:00:00.000Z"
   });
@@ -30,6 +31,11 @@ test("a batch published out of order counts only the chapters not yet read", () 
   assert.equal(newChapters(readThrough("14.30", "14.31", "14.32", "14.33", "14.34", "14.35"), entry), null);
   const behind = newChapters(readThrough("14.30", "14.31", "14.32", "14.33"), entry);
   assert.equal(behind.count, 2);
+  assert.equal(behind.next.label, "CH_14.34 (564)");
+  assert.equal(newChapters(readThrough("14.34"), entry).next.label, "CH_14.35 (565)", "tracking started inside the batch");
+  assert.equal(newChapters(readThrough("14.35"), entry), null, "the earlier chapter was posted last");
   assert.equal(behind.latest.label, "CH_14.34 (564)");
   assert.equal(newChapters(readThrough("14.30", "14.31", "14.32"), entry).count, 3, "14.33 came out before 14.31 but is unread");
+  assert.equal(newChapters(readThrough("14.30", "14.32", "14.33", "14.34", "14.35"), entry), null, "a skipped chapter is not new once caught up");
+  assert.equal(newChapters(readThrough("14.30", "14.31", "14.32", "14.33", "14.34"), entry).count, 1, "14.35 came out first but is past the bookmark");
 });

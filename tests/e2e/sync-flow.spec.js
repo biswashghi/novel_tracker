@@ -1,6 +1,6 @@
 // Requires the local stack: `npm run e2e:stack:up && npm run build:e2e` first
 // (see docs/testing-locally.md). Unlike library-flow.spec.js and
-// auto-progress.spec.js, this spec depends on Docker/Keycloak and was written
+// library-live-refresh.spec.js, this spec depends on Docker/Keycloak and was written
 // but not executed in this environment (no Docker available here) — verify
 // the Keycloak login form selectors below against your Keycloak version's
 // theme (these match the unmodified default theme) the first time you run it.

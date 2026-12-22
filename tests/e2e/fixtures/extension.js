@@ -26,7 +26,7 @@ export const DIST_DIR = process.env.NOVEL_EXTENSION_DIR
  * failures (a rejected sign-in, a dropped sendMessage, a failed sync POST)
  * that would otherwise only show up as an inscrutable UI-side timeout —
  * this file's real-extension specs have no mocked `chrome` global to log
- * through instead, unlike extension-smoke.spec.js.
+ * through instead.
  */
 export function logConsole(target, label) {
   target.on('console', (msg) => console.log(`[${label}]`, msg.type(), msg.text()));
@@ -45,6 +45,12 @@ export const test = base.extend({
         `--load-extension=${DIST_DIR}`,
         '--no-first-run'
       ]
+    });
+    // Mock readers register more specific routes below. Unmatched cover
+    // and chapter lookups must not reach public sites during local tests.
+    await context.route(/^https:/, (route) => {
+      if (['fetch', 'image'].includes(route.request().resourceType())) return route.fulfill({ status: 204 });
+      return route.fallback();
     });
     context.on('page', (page) => logConsole(page, 'page'));
     await use(context);
@@ -98,16 +104,11 @@ export function extensionUrl(extensionId, pagePath) {
   return `chrome-extension://${extensionId}/${pagePath}`;
 }
 
-/**
- * Routes `https://<hostname>/**` in `context` to return `html` for any
- * request, the same way a real chapter page would look to the extension's
- * content script / site parsers. Mirrors the fixture technique the original
- * mocked-chrome smoke test used, but here it fronts a page the real,
- * unmocked extension will actually parse.
- */
+/** Serve the reader fixture only for navigations, never as a feed or script. */
 export async function mockSitePage(context, url, html) {
   const origin = new URL(url).origin;
   await context.route(`${origin}/**`, async (route) => {
+    if (route.request().resourceType() !== 'document') return route.fulfill({ status: 204 });
     await route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html });
   });
 }
