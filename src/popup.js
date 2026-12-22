@@ -309,12 +309,12 @@ function continueItem(novel) {
  * it collapses (body.no-page) and the list opens. On a chapter, the list
  * stays a one-line disclosure under the form.
  */
-async function showContinueReading({ pageReadable, currentNovelId = "" }) {
+async function showContinueReading({ pageReadable, currentNovelId = "", library }) {
   document.body.classList.toggle("no-page", !pageReadable);
 
   let novels = [];
   try {
-    novels = await getNovels();
+    novels = library ?? await getNovels();
   } catch (error) {
     console.error("Unable to load recent novels:", error);
   }
@@ -393,7 +393,7 @@ async function loadCurrentPage() {
 
     existingNovel = findExistingNovelForSave(novels, saveCandidate(metadata)) || null;
     nonChapterUrl = metadata.isChapterPage === false ? metadata.lastReadChapterUrl : "";
-    showContinueReading({ pageReadable: true, currentNovelId: existingNovel?.id });
+    showContinueReading({ pageReadable: true, currentNovelId: existingNovel?.id, library: novels });
 
     if (existingNovel) {
       fields.status.value =

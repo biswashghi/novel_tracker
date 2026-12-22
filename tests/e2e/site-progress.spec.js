@@ -23,9 +23,11 @@ for (const site of SITES) {
       const n = url === chapter(1).split("#")[0] ? 1 : url === chapter(2).split("#")[0] ? 2 : 0;
       const heading = header.replaceAll("{n}", n);
       const rendered = n === 2 && fixture.delayed ? delayed(heading) : heading;
+      const content = fixture.reader.replaceAll("{n}", n).replace("{body}", story);
+      const chapterContent = n === 2 && fixture.delayedReader ? delayed(content) : content;
       const body = n ? `<title>Test Book | Chapter ${n}</title>${rendered}
         <h1 class="chapter-title chr-title">Chapter ${n}</h1>
-        ${fixture.reader.replaceAll("{n}", n).replace("{body}", story)}` : "<title>Index</title><h1>Index</h1>";
+        ${chapterContent}` : "<title>Index</title><h1>Index</h1>";
       await route.fulfill({ contentType: "text/html", body });
     });
     const reader = await context.newPage();

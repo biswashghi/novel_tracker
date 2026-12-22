@@ -111,7 +111,7 @@ jobs:
       - name: Check reader layouts and public chapter sources
         env:
           SITE_HEALTH_REPORT: "1"
-        run: npm run test:e2e:live -- tests/e2e/live/site-layouts.spec.js tests/e2e/live/chapter-sources.spec.js --workers=4
+        run: npm run test:e2e:live -- tests/e2e/live/site-layouts.spec.js tests/e2e/live/chapter-sources.spec.js tests/e2e/live/site-covers.spec.js --workers=4
 
       - name: Save site health even when a layout fails
         if: always()

@@ -54,4 +54,15 @@ test('a linked site that publishes first shows on the card, counted once in the 
   await expect(pill).toHaveCount(0);
   await expect(page.locator('.chapter-pill')).toHaveText('Chapter 52');
   await expect.poll(badge).toBe('');
+
+  // Rebuilding a filtered card must keep Continue on the linked chapter.
+  await page.locator('#search').fill('unrelated');
+  await expect(page.locator('.card')).toHaveCount(0);
+  await page.locator('#search').fill('wattpad');
+  const resume = page.locator('.card [data-action="open"]');
+  await expect(resume).toHaveAttribute('title', wattpad(52));
+  await context.route('https://**', (route) => route.fulfill({ contentType: 'text/html', body: '<p>Chapter</p>' }));
+  const opened = context.waitForEvent('page');
+  await resume.click();
+  await expect(await opened).toHaveURL(wattpad(52));
 });

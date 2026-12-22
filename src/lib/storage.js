@@ -392,13 +392,15 @@ export function normalizeChapterHistory(history) {
  */
 export async function saveChapterFromPage(metadata) {
   const candidate = buildSaveCandidate(metadata);
-  const existing = findExistingNovelForSave(await getNovels(), candidate);
+  const state = await getSyncState();
+  const novels = materializeNovels(state);
+  const existing = findExistingNovelForSave(novels, candidate);
   if (existing) {
     candidate.novelHomeUrl = existing.novelHomeUrl || candidate.novelHomeUrl;
     candidate.coverImageUrl = existing.coverImageUrl || candidate.coverImageUrl;
   }
   candidate.isChapterPage = metadata.isChapterPage;
-  return upsertNovel(candidate);
+  return upsertInLibrary(state, novels, candidate);
 }
 
 const MAX_TAG_LENGTH = 40;
@@ -442,8 +444,11 @@ export async function getNovels() {
 }
 
 export async function upsertNovel(input) {
-  let state = await getSyncState();
-  const novels = materializeNovels(state);
+  const state = await getSyncState();
+  return upsertInLibrary(state, materializeNovels(state), input);
+}
+
+async function upsertInLibrary(state, novels, input) {
   const now = new Date().toISOString();
   const existing = findExistingNovelForSave(novels, input);
   const novelId = existing?.id || globalThis.crypto.randomUUID();
@@ -532,11 +537,11 @@ export async function autoUpdateNovelProgress(input) {
 
 export async function updateNovel(id, patch) {
   let state = await getSyncState();
-  const novels = materializeNovels(state);
-  const now = new Date().toISOString();
-  const existing = novels.find((novel) => novel.id === id);
   const raw = rawNovel(state, id);
-  if (!existing || !raw) return;
+  if (!raw || raw.id !== id) return;
+  const existing = materializeNovel(raw);
+  if (!existing) return;
+  const now = new Date().toISOString();
   state = enqueue(state, { novelId: id, generation: raw.generation, type: "novel.patch", payload: novelFields(patch, existing, now) });
   if (normalizeUrl(patch.lastReadChapterUrl) && normalizeUrl(patch.lastReadChapterUrl) !== normalizeUrl(existing.lastReadChapterUrl)) {
     const event = toEvent({ url: patch.lastReadChapterUrl, label: patch.lastReadChapterLabel, readAt: now }, id, Date.now(), state.deviceId);

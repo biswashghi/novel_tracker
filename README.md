@@ -29,6 +29,9 @@ can be corrected.
 
 ## Supported Site Profiles
 
+See the [site feature matrix](docs/site-support.md) for automatic progress,
+chapter history, new chapter checks, book covers and known limitations.
+
 Novel Tracker includes site-specific parsers for:
 
 - Royal Road
@@ -56,9 +59,23 @@ Novel Tracker includes site-specific parsers for:
 - Syosetu
 - Kakuyomu
 - WEBTOON
+- FreeWebNovel.net
+- FreeWebNovel.com
+- Novel Phoenix
+- Vanish Into Fiction
+- Fringe Capybara
+- Vanilla Muse Novels
+- BornToBeNovel
+- Fenrir Realm
+- Peaches at Dusk
+- Jadefish Translation
+- WTR-LAB
+- Chrysanthemum Garden
+- Boti Translation
+- Empire Novel
 
 Other sites fall back to generic page metadata and can still be saved manually.
-[Chapter discovery](docs/chapter-catalog.md) supports fifteen public sources.
+[Chapter discovery](docs/chapter-catalog.md) supports nineteen public sources.
 Direct checks are the default. Signed-in readers can opt into shared
 checks in library settings. Unread counts are computed on the device.
 

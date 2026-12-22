@@ -86,3 +86,29 @@ export function chapterPath(pattern) {
     return /(?:^|\/)(?:reviews?|comments?|catalog|chapters|index|author(?:-notes)?|login|forum|bookmarks|ratings|about|toc|settings|profile|discussion|updates|news|characters|details|subscribe|navigate)(?:\.html)?$/i.test(key) ? "" : key;
   };
 }
+
+// Only accept the site's marked chapter anchors for this book. Navigation,
+// recommendations, foreign hosts and duplicate links are not releases.
+export function chapterLinks(html, feedUrl, marker, route) {
+  const home = new URL(feedUrl);
+  const work = home.pathname.split("/").filter(Boolean).pop().replace(/\.html$/, "");
+  const entries = new Map();
+  for (const [, attrs, text] of html.matchAll(/<a\b([^>]{1,2048})>([\s\S]{1,512}?)<\/a>/gi)) {
+    if (!marker.test(attrs)) continue;
+    const href = attrs.match(/\shref=["']([^"']+)["']/i)?.[1];
+    if (!href) continue;
+    let link;
+    try {
+      link = new URL(href, home);
+    } catch {
+      continue;
+    }
+    if (link.origin !== home.origin || link.username || link.password) continue;
+    const match = link.pathname.match(route);
+    if (!match || match[1] !== work) continue;
+    const key = match[2];
+    const label = decodeEntities(text.replace(/<[^>]*>/g, "")).trim();
+    if (label && !entries.has(key)) entries.set(key, { key, url: link.origin + link.pathname, label, publishedAt: "" });
+  }
+  return [...entries.values()];
+}
