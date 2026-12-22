@@ -32,9 +32,26 @@ import syosetu from "./syosetu/site.js";
 import kakuyomu from "./kakuyomu/site.js";
 import webtoons from "./webtoons/site.js";
 
+import freewebnovelnet from "./freewebnovelnet/site.js";
+import freewebnovel from "./freewebnovel/site.js";
+import novelphoenix from "./novelphoenix/site.js";
+import vanishintofiction from "./vanishintofiction/site.js";
+import fringecapybara from "./fringecapybara/site.js";
+import vmnovels from "./vmnovels/site.js";
+import borntobenovel from "./borntobenovel/site.js";
+import fenrirealm from "./fenrirealm/site.js";
+import peachesatdusk from "./peachesatdusk/site.js";
+import jadefishing from "./jadefishing/site.js";
+import wtrlab from "./wtrlab/site.js";
+import chrysanthemum from "./chrysanthemum/site.js";
+import botitranslation from "./botitranslation/site.js";
+import empirenovel from "./empirenovel/site.js";
+
 export const SITES = Object.freeze([
   royalroad, patreon, wuxiaworld, novelbin, scribblehub, creativenovels, lightnovelstranslations, shintranslations, chikari, archiveofourown, wattpad, webnovel, novelfire, readnovelfull,
-  honeyfeed, relibrary, konkon, fanfiction, tapas, spacebattles, sufficientvelocity, wanderinginn, syosetu, kakuyomu, webtoons
+  honeyfeed, relibrary, konkon, fanfiction, tapas, spacebattles, sufficientvelocity, wanderinginn, syosetu, kakuyomu, webtoons,
+  freewebnovelnet, freewebnovel, novelphoenix, vanishintofiction, fringecapybara, vmnovels,
+  borntobenovel, fenrirealm, peachesatdusk, jadefishing, wtrlab, chrysanthemum, botitranslation, empirenovel
 ]);
 
 /** The manifest match pattern for each site: its hosts, and their subdomains unless a site opts out. */

@@ -13,12 +13,12 @@ const PINS = new URL("./fixtures/identity-pins.json", import.meta.url);
 async function pairs() {
   const result = [];
   for (const site of SITES) {
-    const { home, path, prefix = "", post } = (await import(`./sites/${site.id}/reader.js`)).default;
+    const { home, path, otherWork, prefix = "", post } = (await import(`./sites/${site.id}/reader.js`)).default;
     const origin = "https://" + prefix + site.hosts[0];
     const chapter = (n) => origin + path.replaceAll("{n}", n);
     const record = (n, novelHomeUrl) => ({ title: "Test Book", sourceSite: site.hosts[0], novelHomeUrl, lastReadChapterUrl: chapter(n) });
     const book = record(1, post ? chapter(1) : origin + home);
-    const other = (value) => value.replace("test-book", "another-title").replace(/\d+/g, "888");
+    const other = otherWork || ((value) => value.replace("test-book", "another-title").replace(/\d+/g, "888"));
     result.push(
       [`${site.id}: next chapter`, book, record(2, post ? chapter(2) : origin + home)],
       [`${site.id}: another work`, book, { ...book, title: "Another Title", novelHomeUrl: other(book.novelHomeUrl), lastReadChapterUrl: other(chapter(1)) }],
