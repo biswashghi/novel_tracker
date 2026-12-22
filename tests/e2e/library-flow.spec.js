@@ -76,7 +76,7 @@ test('library page lists, edits, and deletes a saved novel', async ({ context, e
   await expect(card.locator('button[data-action="open"]')).toHaveAttribute('title', CHAPTER_URL);
   await expect(card.locator('button[data-action="edit"]')).toHaveAttribute('aria-label', 'Edit');
   // One set of status names everywhere: the pill, the edit form and the filter.
-  await expect(card.locator('select[name="status"] option[value="active"]')).toHaveText('Reading');
+  await expect(card.locator('.edit-grid')).toHaveCount(0);
   await expect(optionsPage.locator('#status-filter option[value="active"]')).toHaveText('Reading');
   // Sign-in buttons keep a name when their visible label is hidden.
   await optionsPage.setViewportSize({ width: 600, height: 800 });
@@ -90,6 +90,7 @@ test('library page lists, edits, and deletes a saved novel', async ({ context, e
   // Edit: rename the novel and confirm the change persists after re-render.
   await card.locator('.card-toggle').click();
   await card.locator('button[data-action="edit"]').click();
+  await expect(card.locator('select[name="status"] option[value="active"]')).toHaveText('Reading');
   const titleInput = card.locator('input[name="title"]');
   await titleInput.fill('Test Fiction (renamed)');
   await card.locator('form[data-form="edit"]').locator('button[type="submit"]').click();

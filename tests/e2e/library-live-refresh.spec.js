@@ -69,13 +69,19 @@ test('a live update keeps an open chapter history open', async ({ context, exten
   await expect(card.locator('.chapter-pill')).toHaveText(/Chapter 8/, { timeout: 20_000 });
 
   await card.locator('.card-toggle').click();
+  const links = card.locator('.history-item a');
+  await expect(links).toHaveCount(0);
   await card.locator('details.history summary').click();
+  await expect(links).toHaveCount(2);
+  await expect(links.first()).toHaveAttribute('href', chapterUrl(8));
   await expect(card.locator('details.history')).toHaveAttribute('open', '');
 
   await sitePage.goto(chapterUrl(9));
   await expect(card.locator('.chapter-pill')).toHaveText(/Chapter 9/, { timeout: 20_000 });
   await expect(card.locator('details.history')).toHaveAttribute('open', '');
   await expect(card.locator('details.history summary')).toContainText('History (3)');
+  await expect(links).toHaveCount(3);
+  await expect(links.first()).toHaveAttribute('href', chapterUrl(9));
 });
 
 test('a live update waits while a novel is being edited, then catches up', async ({ context, extensionId, serviceWorker }) => {
@@ -100,4 +106,36 @@ test('a live update waits while a novel is being edited, then catches up', async
 
   await card.locator('button[data-action="cancel"]').click();
   await expect(card.locator('.chapter-pill')).toHaveText(/Chapter 8/);
+});
+
+test('sorting preserves a draft and clearing search restores the full library', async ({ context, extensionId }) => {
+  const page = await context.newPage();
+  await page.goto(extensionUrl(extensionId, 'options.html'));
+  await page.evaluate(async () => {
+    for (const title of ['Alpha', 'Beta', 'Gamma']) {
+      await chrome.runtime.sendMessage({
+        type: 'novel-tracker:library-upsert',
+        payload: { title, sourceSite: 'example.org', lastReadChapterUrl: 'https://example.org/' + title }
+      });
+    }
+  });
+  const titles = page.locator('#library .card h2');
+  await expect(titles).toHaveCount(3);
+  const card = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Alpha' }) });
+  await card.locator('.card-toggle').click();
+  await card.locator('[data-action="edit"]').click();
+  const input = card.locator('input[name="title"]');
+  await input.fill('Draft title');
+  await page.locator('#sort').selectOption('title');
+  await expect(titles).toHaveText(['Alpha', 'Beta', 'Gamma']);
+  await expect(input).toHaveValue('Draft title');
+  await card.locator('[data-action="cancel"]').click();
+  await expect(input).toHaveCount(0);
+  const search = page.locator('#search');
+  await search.fill('Beta');
+  await expect(titles).toHaveText(['Beta']);
+  await search.fill('no such book');
+  await expect(titles).toHaveCount(0);
+  await search.clear();
+  await expect(titles).toHaveText(['Alpha', 'Beta', 'Gamma']);
 });
