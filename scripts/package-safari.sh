@@ -573,6 +573,9 @@ node --input-type=module -e '
 
 # After the patches above: the widget takes its version, build number and
 # signing from the finished extension targets.
+mkdir -p "$generated_app_dir/Native"
+node "$root_dir/scripts/share-page.mjs" > "$generated_app_dir/Native/share-page.js"
+node "$root_dir/scripts/share-page.mjs" --sites > "$generated_app_dir/Native/share-sites.json"
 bundle exec ruby "$root_dir/scripts/apple-app-targets.rb" "$generated_app_dir" "$root_dir/safari-native"
 
 echo "Configured Xcode project:"

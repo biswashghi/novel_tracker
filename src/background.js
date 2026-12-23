@@ -47,6 +47,8 @@ const extensionApi = getExtensionApi();
 const LIBRARY_WRITES = new Map([
   ["novel-tracker:auto-progress", (payload) => autoUpdateNovelProgress(payload)],
   ["novel-tracker:library-upsert", (payload) => upsertNovel(payload)],
+  // A chapter shared to the iPhone app, handed over by app-bridge.js.
+  ["novel-tracker:library-save-shared", (payload) => saveChapterFromPage(payload)],
   ["novel-tracker:library-update", (payload) => updateNovel(payload?.id, payload?.patch)],
   ["novel-tracker:library-delete", (payload) => deleteNovel(payload?.id)],
   ["novel-tracker:library-restore", (payload) => restoreNovel(payload?.id)],

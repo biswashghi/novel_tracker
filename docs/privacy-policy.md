@@ -49,6 +49,13 @@ deleting the account from the app removes both. Removing the app from an iPhone
 or iPad also removes the library copy. As the extension does in a browser, the app contacts supported
 reading sites directly for covers and new chapters, without cookies.
 
+On iPhone and iPad, choosing **Novel Tracker** in the share menu reads the
+page's address and, in Safari, its title, chapter and cover link, only when the
+reader chooses it. When only a link to a supported site is shared, it opens that
+page out of sight, without cookies, to read the same details. What the reader
+saves waits in the device's keychain until the app adds it to their library, and
+then syncs like any other chapter.
+
 If a reader chooses **Sign in with Google** or **Sign in with Apple**, Novel
 Tracker receives the account identifier, name, and email supplied through
 Keycloak. Readers who use Sign in with Apple may choose Apple's private email

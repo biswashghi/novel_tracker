@@ -69,6 +69,16 @@ Yes. Sign in to the Novel Tracker app and open its **Library** tab once, then ad
 the **Continue reading** widget to your Home Screen, Lock Screen (iPhone and iPad)
 or Mac desktop. It needs iOS 17, iPadOS 17 or macOS 14.
 
+### Can I save a chapter without the Safari extension?
+
+Yes, on iPhone and iPad. Sign in to the Novel Tracker app, then on a chapter tap
+**Share → Novel Tracker**. If it isn't in the list, tap **More** at the end of the
+row of apps. The title and chapter are filled in from the page. When only a link
+is shared and its page can't be read, for example because the site first shows a
+sign-in or an adult content warning, you add them yourself. The chapter joins
+your library the next time you open the app. Unlike the extension, this saves one
+chapter at a time and doesn't follow you as you read.
+
 ### Do I need an account?
 
 No. Novel Tracker works entirely without one, and your reading data stays in your

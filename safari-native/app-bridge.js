@@ -98,7 +98,21 @@
 
   // Safari's alarms and startup events have no equivalent here; the app asks
   // for a sync when it opens, returns to the front or goes to the background.
-  globalThis.novelTrackerSync = () => browser.runtime.sendMessage({ type: "novel-tracker:sync-now" });
+  let turn = Promise.resolve();
+  globalThis.novelTrackerSync = () => (turn = turn.then(importShared).catch((error) => {
+    console.warn("Novel Tracker could not add shared chapters yet", error);
+  }).then(() => browser.runtime.sendMessage({ type: "novel-tracker:sync-now" })));
+
+  // Chapters saved from the share menu wait in the keychain until the library
+  // has them. Adding one twice, after an interruption, changes nothing.
+  async function importShared() {
+    for (const { id, chapter } of await native("shared.list")) {
+      const saved = await browser.runtime.sendMessage({ type: "novel-tracker:library-save-shared", payload: JSON.parse(chapter) });
+      if (saved?.error) throw new Error(saved.error);
+      await native("shared.remove", { id });
+    }
+  }
+
   addEventListener("load", () => {
     scheduleSnapshot();
     globalThis.novelTrackerSync();

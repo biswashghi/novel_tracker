@@ -775,6 +775,27 @@ test("saveChapterFromPage keeps a tracked novel's status, novel page and cover",
   assert.equal(result.coverImageUrl, "https://example.com/covers/some-novel.jpg");
 });
 
+test("a chapter shared to the app keeps the time it was read and never moves a newer bookmark", async () => {
+  globalThis.localStorage.clear();
+  const chapter = (number) => `https://www.royalroad.com/fiction/21220/mother-of-learning/chapter/${number}/c`;
+  const shared = { title: "Mother of Learning", lastReadChapterUrl: chapter(1), lastReadChapterLabel: "1", readAt: "2026-01-02T10:00:00.000Z" };
+
+  await saveChapterFromPage(shared);
+  await saveChapterFromPage({ ...shared, lastReadChapterUrl: chapter(3), lastReadChapterLabel: "3", readAt: undefined });
+  // Shared before chapter 3 was read, delivered after it, with a title typed by hand.
+  const late = { ...shared, title: "mol", titleTyped: true, lastReadChapterUrl: chapter(2), lastReadChapterLabel: "2", readAt: "2026-01-03T10:00:00.000Z" };
+  await saveChapterFromPage(late);
+
+  const novels = await getNovels();
+  assert.equal(novels.length, 1);
+  assert.equal(novels[0].title, "Mother of Learning");
+  assert.equal(novels[0].lastReadChapterUrl, chapter(3));
+  assert.deepEqual(novels[0].chapterHistory.slice(0, 2).map((entry) => entry.readAt), [shared.readAt, late.readAt]);
+  // What sync sends is what dates the read on other devices.
+  const reads = (await getSyncState()).pendingMutations.filter((mutation) => mutation.payload.event);
+  assert.deepEqual(reads.map((mutation) => mutation.clock.wallMs === mutation.payload.event.readAt.wallMs), [true, true, true]);
+});
+
 test("getDeletedNovels lists restorable novels until restoreNovel brings them back", async () => {
   globalThis.localStorage.clear();
 

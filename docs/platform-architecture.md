@@ -136,8 +136,20 @@ tracked last if that is newer. No snapshot means signed out. A tap opens
 `noveltracker://continue?id=…`, which the app resolves against its own snapshot,
 so a link from elsewhere can't choose the address.
 
-`scripts/apple-app-targets.rb` adds these sources and the widget targets to the
-converter's project.
+### Share menu
+
+`ShareViewController` is an iOS-only target. In Safari, iOS runs `share-page.js`
+in the page and passes on the result. `scripts/share-page.mjs` builds that file
+from the site registry's parsers, so a new site works here too. When only a
+link is shared, `ChapterReader.swift` opens it in a hidden web view, on the
+registry's hosts only, and runs the same file once the chapter's text is on the
+page. The share menu can't open the library, so each save waits as its own keychain item
+(`SharedSaves.swift`). The app's page adds them before it syncs, through the same
+save as the toolbar shortcut, clocked at the time of sharing: a late one never
+overrules a newer bookmark or edit.
+
+`scripts/apple-app-targets.rb` adds these sources and the widget and share
+targets to the converter's project.
 
 `npm run package:safari` always converts into a temporary directory and emits a
 versioned Xcode-project ZIP under `release/`. This prevents regeneration from

@@ -15,6 +15,24 @@ enum SharedKeychain {
         return data
     }
 
+#if os(iOS)
+    /// Every record of one service, by account.
+    static func readAll(service: String) throws -> [String: Data] {
+        var query = item(service, "")
+        query[kSecAttrAccount as String] = nil
+        query[kSecReturnData as String] = true
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [:] }
+        guard status == errSecSuccess, let items = result as? [[String: Any]] else { throw failure(status) }
+        return items.reduce(into: [:]) { records, item in
+            if let account = item[kSecAttrAccount as String] as? String { records[account] = item[kSecValueData as String] as? Data }
+        }
+    }
+#endif
+
     static func write(_ data: Data, service: String, account: String) throws {
         let query = item(service, account)
         let attributes: [String: Any] = [
@@ -114,7 +132,7 @@ enum LastTrackedStore {
               let chapterLabel = status["chapterLabel"] as? String, chapterLabel.count <= 300,
               let chapterUrl = status["chapterUrl"] as? String, chapterUrl.count <= 2048,
               let url = URL(string: chapterUrl), ["http", "https"].contains(url.scheme ?? ""),
-              let source = status["source"] as? String, ["auto", "manual"].contains(source),
+              let source = status["source"] as? String, ["auto", "manual", "share"].contains(source),
               let at = status["at"] as? String, at.count <= 40
         else { return nil }
         return ["title": title, "chapterLabel": chapterLabel, "chapterUrl": chapterUrl, "source": source, "at": at]

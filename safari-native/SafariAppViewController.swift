@@ -79,7 +79,7 @@ private struct LastTracked {
     let title: String
     let chapterLabel: String
     let chapterURL: URL
-    let automatic: Bool
+    let source: String
     let at: Date
 
     static func read() -> LastTracked? {
@@ -91,7 +91,7 @@ private struct LastTracked {
             title: value["title"] ?? "",
             chapterLabel: value["chapterLabel"] ?? "",
             chapterURL: url,
-            automatic: value["source"] == "auto",
+            source: value["source"] ?? "",
             at: at
         )
     }
@@ -112,22 +112,21 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     private let extensionTitleLabel = UILabel()
     private let extensionDetailLabel = UILabel()
     private let extensionActionButton = UIButton(type: .system)
-    private var enableStepBadge: UILabel?
     private let lastTrackedCard = UIView()
     private let lastTrackedKicker = UILabel()
     private let lastTrackedTitle = UILabel()
     private let lastTrackedDetail = UILabel()
     private let lastTrackedButton = UIButton(type: .system)
-    private let sitesButton = UIButton(type: .system)
     private var lastTracked: LastTracked?
     private var extensionEnabled: Bool?
     private let statusCard = UIView()
     private let statusIconView = UIImageView()
     private let statusTitleLabel = UILabel()
     private let statusDetailLabel = UILabel()
-    private let guideButton = UIButton(type: .system)
-    private var guideExpanded: Bool?
-    private let setupStack = UIStackView()
+    private let stepStack = UIStackView()
+    private var shownStage: SetupStage?
+    /// Before iOS 26.2 the reader says when the extension is on.
+    private var saysExtensionIsOn = false
     private let signInStack = UIStackView()
     private var signInButtons: [UIButton] = []
     private let signOutButton = UIButton(type: .system)
@@ -454,9 +453,10 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         row.spacing = 14
         row.alignment = .center
 
-        configureGuide()
+        stepStack.axis = .vertical
+        stepStack.spacing = 14
         extensionStack.addArrangedSubview(row)
-        extensionStack.addArrangedSubview(guideButton)
+        extensionStack.addArrangedSubview(stepStack)
         extensionStack.axis = .vertical
         extensionStack.spacing = 16
         extensionStack.translatesAutoresizingMaskIntoConstraints = false
@@ -470,13 +470,8 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
             extensionStack.trailingAnchor.constraint(equalTo: extensionCard.trailingAnchor, constant: -18),
             extensionStack.bottomAnchor.constraint(equalTo: extensionCard.bottomAnchor, constant: -18)
         ])
-
-        applyExtensionState(nil)
     }
 
-    /// iOS 26.2 lets the app ask Safari whether the extension is switched on,
-    /// so the card can say so instead of always showing setup. Earlier
-    /// versions can't tell; there the card points at the steps below.
     @objc private func refreshFromSafari() {
         lastTracked = LastTracked.read()
         applyLastTracked()
@@ -492,39 +487,166 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         }
     }
 
-    /// `true`: on; `false`: installed but switched off; `nil`: unknown.
+    /// `true`: on; `false`: installed but switched off; `nil`: unknown, which
+    /// is always so before iOS 26.2.
     private func applyExtensionState(_ reported: Bool?) {
         extensionEnabled = reported
-        // Before iOS 26.2 Safari can't be asked, but a chapter the extension
-        // reported is proof enough that it has been switched on.
-        let enabled = reported ?? (lastTracked == nil ? nil : true)
-        switch enabled {
-        case true?:
-            extensionIconView.image = UIImage(systemName: "checkmark.circle.fill")
-            extensionIconView.tintColor = AppTheme.success
-            extensionTitleLabel.text = "Novel Tracker is on in Safari"
-            extensionDetailLabel.text = "You’re ready to try a chapter."
-            extensionActionButton.isHidden = true
-        case false?:
-            extensionIconView.image = UIImage(systemName: "exclamationmark.circle.fill")
-            extensionIconView.tintColor = AppTheme.copper
-            extensionTitleLabel.text = "Novel Tracker is off in Safari"
-            extensionDetailLabel.text = "Turn it on once, then allow access on each reading site."
-            extensionActionButton.isHidden = false
-        case nil:
-            extensionIconView.image = UIImage(systemName: "safari")
-            extensionIconView.tintColor = AppTheme.muted
-            extensionTitleLabel.text = "Turn on Novel Tracker in Safari"
-            extensionDetailLabel.text = "Open the Safari guide for setup and your first bookmark."
-            if #available(iOS 26.2, *) { extensionActionButton.isHidden = false }
-            else { extensionActionButton.isHidden = true }
-        }
+        // Only the extension proves it works; the share menu saves without it.
+        if let tracked = lastTracked, tracked.source != "share" { UserDefaults.standard.set(true, forKey: "setup.finished") }
+        show(stage)
+    }
 
-        updateGuide()
-        let done = enabled == true
-        enableStepBadge?.text = done ? "\u{2713}" : "1"
-        enableStepBadge?.backgroundColor = done ? AppTheme.success : AppTheme.copperDark
-        enableStepBadge?.accessibilityLabel = done ? "Done" : "Step 1"
+    // MARK: - Setup, one step at a time
+
+    private enum SetupStage { case turnOn, firstChapter, confirmed, done }
+
+    private var stage: SetupStage {
+        let defaults = UserDefaults.standard
+        if extensionEnabled == false { return .turnOn }
+        if defaults.bool(forKey: "setup.finished") {
+            // Readers who were set up before this screen existed have nothing to confirm.
+            return defaults.bool(forKey: "setup.unconfirmed") && lastTracked != nil ? .confirmed : .done
+        }
+        return extensionEnabled == true || saysExtensionIsOn ? .firstChapter : .turnOn
+    }
+
+    private func show(_ stage: SetupStage) {
+        // Coming back to the app must not fold up the pictures being read.
+        guard stage != shownStage else { return }
+        shownStage = stage
+        stepStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let finished = stage == .confirmed || stage == .done
+        extensionIconView.image = UIImage(systemName: finished ? "checkmark.circle.fill" : stage == .turnOn ? "1.circle.fill" : "2.circle.fill")
+        extensionIconView.tintColor = finished ? AppTheme.success : AppTheme.copper
+        switch stage {
+        case .turnOn: showTurnOn()
+        case .firstChapter: showFirstChapter()
+        case .confirmed:
+            extensionTitleLabel.text = "You’re all set"
+            // A chapter label can be just "1.00", so it needs the title beside it.
+            let saved = [lastTracked?.title, lastTracked?.chapterLabel].compactMap { $0 }.filter { !$0.isEmpty }
+            extensionDetailLabel.text = "We saved \(saved.joined(separator: ", ")). Keep reading, and your place follows you."
+            add(button("Done", symbol: nil, #selector(confirmSetup)))
+        case .done:
+            extensionTitleLabel.text = "Novel Tracker is on in Safari"
+            extensionDetailLabel.text = "Your place is saved as you read."
+        }
+        stepStack.isHidden = stepStack.arrangedSubviews.isEmpty
+        if !finished, !UserDefaults.standard.bool(forKey: "setup.finished") {
+            UserDefaults.standard.set(true, forKey: "setup.unconfirmed")
+        }
+    }
+
+    private func showTurnOn() {
+        extensionTitleLabel.text = "Turn on Novel Tracker"
+        if #available(iOS 26.2, *) {
+            extensionDetailLabel.text = "Step 1 of 2. Safari keeps extensions off until you allow them."
+            add(instructions([
+                "Switch on Allow Extension. If Settings opens on its main page, go to Apps → Safari → Extensions → Novel Tracker.",
+                "Come back here. Leave Permissions as they are: step 2 allows them all at once."
+            ]))
+            add(extensionActionButton)
+        } else {
+            extensionDetailLabel.text = "Step 1 of 2. You can do this from any chapter in Safari."
+            add(instructions([
+                "Open the chapter below, then tap the Page Menu beside the address. On older versions, it’s aA.",
+                "Tap Manage Extensions, switch on Novel Tracker, then come back here."
+            ]))
+            add(button("Open a chapter in Safari", symbol: "safari", #selector(openSampleChapter)))
+            add(pictures([
+                SafariGuideImage("SafariBar", width: 248, visible: 0...48, highlight: CGRect(x: 3, y: 3, width: 42, height: 42)),
+                SafariGuideImage("SafariMenu", width: 428, visible: 725...860, highlight: CGRect(x: 19, y: 740, width: 390, height: 50))
+            ]))
+            add(linkButton("It’s on, continue", #selector(extensionIsOn)))
+        }
+    }
+
+    private func showFirstChapter() {
+        extensionTitleLabel.text = "Save your first chapter"
+        extensionDetailLabel.text = "Step 2 of 2. Open a chapter in Safari, then:"
+        add(instructions([
+            "Tap the Page Menu beside the address, then Novel Tracker.",
+            "If Safari asks, tap Always Allow…, then Every Website. Allowing one day stops tracking tomorrow. Novel Tracker only asks for the novel sites it supports.",
+            "Tap Save bookmark, then come back here."
+        ]))
+        add(button("Try a chapter in Safari", symbol: "safari", #selector(openSampleChapter)))
+        add(pictures([
+            SafariGuideImage("SafariBar", width: 248, visible: 0...48, highlight: CGRect(x: 3, y: 3, width: 42, height: 42)),
+            SafariGuideImage("SafariMenu", width: 428, visible: 725...860, highlight: CGRect(x: 19, y: 788, width: 390, height: 57)),
+            SafariGuideImage("SafariPermission", width: 320, visible: 203...378, highlight: CGRect(x: 12, y: 262, width: 296, height: 56)),
+            SafariGuideImage("SafariPopup", width: 428, visible: 638...846, highlight: CGRect(x: 17, y: 785, width: 394, height: 54))
+        ]))
+        add(linkButton("Supported sites", #selector(showSupportedSites)))
+    }
+
+    private func add(_ view: UIView) { stepStack.addArrangedSubview(view) }
+
+    private func instructions(_ lines: [String]) -> UIView {
+        let stack = UIStackView(arrangedSubviews: lines.enumerated().map { index, line in
+            let bullet = UILabel()
+            bullet.text = ["a", "b", "c"][index]
+            bullet.font = .preferredFont(forTextStyle: .headline)
+            bullet.textColor = AppTheme.copperDark
+            bullet.widthAnchor.constraint(equalToConstant: 32).isActive = true
+            bullet.textAlignment = .center
+            let text = UILabel()
+            text.text = line
+            text.font = .preferredFont(forTextStyle: .subheadline)
+            text.textColor = AppTheme.ink
+            text.numberOfLines = 0
+            [bullet, text].forEach { $0.adjustsFontForContentSizeCategory = true }
+            let row = UIStackView(arrangedSubviews: [bullet, text])
+            row.spacing = 14
+            row.alignment = .firstBaseline
+            return row
+        })
+        stack.axis = .vertical
+        stack.spacing = 10
+        return stack
+    }
+
+    private func button(_ title: String, symbol: String?, _ action: Selector) -> UIButton {
+        let button = UIButton(type: .system)
+        button.configuration = extensionActionButton.configuration
+        button.configuration?.title = title
+        button.configuration?.image = symbol.flatMap { UIImage(systemName: $0) }
+        button.addTarget(self, action: action, for: .touchUpInside)
+        return button
+    }
+
+    private func linkButton(_ title: String, _ action: Selector?) -> UIButton {
+        let button = UIButton(type: .system)
+        button.setTitle(title, for: .normal)
+        if let action { button.addTarget(self, action: action, for: .touchUpInside) }
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        return button
+    }
+
+    /// The same instructions as Safari shows them, closed until asked for.
+    private func pictures(_ images: [SafariGuideImage]) -> UIView {
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 10
+        let toggle = linkButton("Show me where to tap", nil)
+        toggle.addAction(UIAction { [unowned toggle, unowned stack] _ in
+            // Added and removed, not hidden: a zero height would squeeze the
+            // width of the whole page through the pictures' aspect ratios.
+            let open = stack.arrangedSubviews.count == 1
+            if open { images.forEach(stack.addArrangedSubview) } else { images.forEach { $0.removeFromSuperview() } }
+            toggle.setTitle(open ? "Hide pictures" : "Show me where to tap", for: .normal)
+        }, for: .touchUpInside)
+        stack.addArrangedSubview(toggle)
+        return stack
+    }
+
+    @objc private func extensionIsOn() {
+        saysExtensionIsOn = true
+        show(stage)
+    }
+
+    @objc private func confirmSetup() {
+        UserDefaults.standard.set(false, forKey: "setup.unconfirmed")
+        show(stage)
     }
 
     private func configureLastTrackedCard() {
@@ -558,13 +680,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         lastTrackedButton.configuration = config
         lastTrackedButton.addTarget(self, action: #selector(openLastTrackedInSafari), for: .touchUpInside)
 
-        sitesButton.setTitle("Supported sites", for: .normal)
-        let sitesHeight = sitesButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
-        sitesHeight.priority = UILayoutPriority(999) // Allow the stack to hide it after the first save.
-        sitesHeight.isActive = true
-        sitesButton.addTarget(self, action: #selector(showSupportedSites), for: .touchUpInside)
-
-        let stack = UIStackView(arrangedSubviews: [lastTrackedKicker, lastTrackedTitle, lastTrackedDetail, lastTrackedButton, sitesButton])
+        let stack = UIStackView(arrangedSubviews: [lastTrackedKicker, lastTrackedTitle, lastTrackedDetail, lastTrackedButton])
         stack.axis = .vertical
         stack.spacing = 6
         stack.setCustomSpacing(14, after: lastTrackedDetail)
@@ -580,31 +696,26 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     }
 
     private func applyLastTracked() {
-        sitesButton.isHidden = lastTracked != nil
-        lastTrackedDetail.isHidden = lastTracked == nil
-        lastTrackedKicker.isHidden = lastTracked == nil
+        // Until then, setup is the only thing to do.
+        lastTrackedCard.isHidden = lastTracked == nil
         if let tracked = lastTracked {
             lastTrackedKicker.text = "LAST TRACKED"
             lastTrackedTitle.text = tracked.title.isEmpty ? tracked.chapterURL.host ?? "Your novel" : tracked.title
             let when = RelativeDateTimeFormatter().localizedString(for: tracked.at, relativeTo: Date())
-            let how = tracked.automatic ? "followed automatically" : "saved"
+            let how = tracked.source == "auto" ? "followed automatically" : "saved"
             lastTrackedDetail.text = [tracked.chapterLabel, "\(how) \(when)"]
                 .filter { !$0.isEmpty }
                 .joined(separator: " \u{00B7} ")
             lastTrackedButton.configuration?.title = "Continue in Safari"
-        } else {
-            lastTrackedTitle.text = "Save your first chapter"
-            lastTrackedButton.configuration?.title = "Browse Royal Road"
         }
         // Re-apply with the new evidence, keeping what Safari last reported.
         applyExtensionState(extensionEnabled)
     }
 
-    /// Opens the last chapter, or a supported site to try it on, in Safari
-    /// specifically: the extension only runs there, and a plain https link
+    /// Opens the last chapter in Safari specifically: the extension only runs there, and a plain https link
     /// would go to whatever the reader's default browser is.
     @objc private func openLastTrackedInSafari() {
-        openInSafari(lastTracked?.chapterURL ?? URL(string: "https://www.royalroad.com/fictions/best-rated")!)
+        if let url = lastTracked?.chapterURL { openInSafari(url) }
     }
 
     @objc private func showSupportedSites() {
@@ -641,181 +752,11 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     }
 
     private func showSettingsPath() {
-        guideExpanded = true
-        updateGuide()
         let alert = UIAlertController(title: "Open Settings manually",
-            message: "Go to Safari → Extensions → Novel Tracker. On iOS 18 or later, look under Apps for Safari.",
+            message: "Go to Apps → Safari → Extensions → Novel Tracker.",
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default))
         present(alert, animated: true)
-    }
-
-    private func configureGuide() {
-        var config = UIButton.Configuration.tinted()
-        config.baseForegroundColor = AppTheme.copperDark
-        config.imagePlacement = .trailing
-        config.imagePadding = 10
-        config.title = "Step-by-step Safari guide"
-        guideButton.configuration = config
-        guideButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        guideButton.addTarget(self, action: #selector(toggleGuide), for: .touchUpInside)
-
-        setupStack.axis = .vertical
-        setupStack.spacing = 18
-        let settingsHelp: String
-        if #available(iOS 26.2, *) {
-            settingsHelp = "Switch on Allow Extension, then return here."
-        } else {
-            settingsHelp = "In Settings, open Safari → Extensions → Novel Tracker and switch on Allow Extension. On iOS 18 or later, find Safari under Apps."
-        }
-        let enable = makeSetupRow(
-            number: "1", title: "Turn on Novel Tracker",
-            detail: settingsHelp, example: extensionActionButton
-        )
-        enableStepBadge = enable.badge
-        setupStack.addArrangedSubview(enable.view)
-
-        let sample = UIButton(type: .system)
-        var link = UIButton.Configuration.tinted()
-        link.title = "Try a chapter in Safari"
-        link.image = UIImage(systemName: "safari")
-        link.imagePadding = 6
-        link.baseForegroundColor = AppTheme.copperDark
-        sample.configuration = link
-        sample.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        sample.addTarget(self, action: #selector(openSampleChapter), for: .touchUpInside)
-        setupStack.addArrangedSubview(makeSetupRow(
-            number: "2", title: "Open a chapter",
-            detail: "Use your own novel or try chapter 1.00 of The Wandering Inn.", example: sample
-        ).view)
-        setupStack.addArrangedSubview(makeSetupRow(
-            number: "3", title: "Allow site access",
-            detail: "Tap the Page Menu beside the address in Safari. On older versions, look for aA.",
-            example: accessExamples()
-        ).view)
-        setupStack.addArrangedSubview(makeSetupRow(
-            number: "4", title: "Save your place",
-            detail: "Check the title and chapter in the Safari popup, then tap Save bookmark.",
-            example: SafariGuideImage("SafariPopup", width: 428, visible: 638...846,
-                highlight: CGRect(x: 17, y: 785, width: 394, height: 54))
-        ).view)
-        setupStack.addArrangedSubview(makeSetupRow(
-            number: "5", title: "Return to your chapter",
-            detail: "Open Novel Tracker again and tap the books icon at the top right.",
-            example: libraryExamples()
-        ).view)
-    }
-
-    private func accessExamples() -> UIStackView {
-        let stack = UIStackView()
-        stack.axis = .vertical
-        stack.spacing = 8
-        stack.addArrangedSubview(SafariGuideImage("SafariBar", width: 248, visible: 0...48,
-            highlight: CGRect(x: 3, y: 3, width: 42, height: 42)))
-        stack.addArrangedSubview(guideCaption("Tap Novel Tracker. If it’s missing, turn it on in Manage Extensions."))
-        stack.addArrangedSubview(SafariGuideImage("SafariMenu", width: 428, visible: 561...926,
-            highlight: CGRect(x: 19, y: 788, width: 390, height: 57)))
-        stack.addArrangedSubview(guideCaption("If asked, tap Always Allow… and choose just this site. For temporary access, choose Allow for One Day."))
-        stack.addArrangedSubview(SafariGuideImage("SafariPermission", width: 320, visible: 203...378,
-            highlight: CGRect(x: 12, y: 262, width: 296, height: 56)))
-        return stack
-    }
-
-    private func libraryExamples() -> UIStackView {
-        let stack = UIStackView()
-        stack.axis = .vertical
-        stack.spacing = 8
-        stack.addArrangedSubview(SafariGuideImage("SafariPopup", width: 428, visible: 430...567,
-            highlight: CGRect(x: 365, y: 509, width: 47, height: 47)))
-        stack.addArrangedSubview(guideCaption("Tap the right arrow beside your novel to reopen the saved chapter."))
-        stack.addArrangedSubview(SafariGuideImage("SafariLibrary", width: 428, visible: 289...394,
-            highlight: CGRect(x: 362, y: 334, width: 56, height: 56)))
-        return stack
-    }
-
-    private func guideCaption(_ text: String) -> UILabel {
-        let label = UILabel()
-        label.text = text
-        label.font = .preferredFont(forTextStyle: .subheadline)
-        label.adjustsFontForContentSizeCategory = true
-        label.textColor = AppTheme.muted
-        label.numberOfLines = 0
-        return label
-    }
-
-    @objc private func toggleGuide() {
-        guideExpanded = setupStack.superview == nil
-        updateGuide()
-    }
-
-    private func updateGuide() {
-        // Stay open for a new reader returning from Settings. Respect manual
-        // toggles even when Safari reports a state change in the background.
-        let expanded = guideExpanded ?? (lastTracked == nil || extensionEnabled == false)
-        // Hiding the arranged stack forces its height to zero. The guide images'
-        // aspect ratios would then squeeze the width of the entire page.
-        if expanded {
-            if setupStack.superview == nil { extensionStack.addArrangedSubview(setupStack) }
-        } else {
-            setupStack.removeFromSuperview()
-        }
-        guideButton.configuration?.image = UIImage(systemName: expanded ? "chevron.up" : "chevron.down")
-        guideButton.accessibilityValue = expanded ? "Expanded" : "Collapsed"
-    }
-
-    private func makeSetupRow(
-        number: String,
-        title: String,
-        detail: String,
-        example: UIView
-    ) -> (view: UIView, badge: UILabel) {
-        let numberLabel = UILabel()
-        numberLabel.text = number
-        numberLabel.textAlignment = .center
-        numberLabel.font = .systemFont(ofSize: 14, weight: .bold)
-        numberLabel.textColor = .white
-        numberLabel.backgroundColor = AppTheme.copperDark
-        numberLabel.layer.cornerRadius = 14
-        numberLabel.layer.masksToBounds = true
-        numberLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        NSLayoutConstraint.activate([
-            numberLabel.widthAnchor.constraint(equalToConstant: 28),
-            numberLabel.heightAnchor.constraint(equalToConstant: 28)
-        ])
-
-        let titleLabel = UILabel()
-        titleLabel.text = title
-        titleLabel.font = .preferredFont(forTextStyle: .headline)
-        titleLabel.adjustsFontForContentSizeCategory = true
-        titleLabel.textColor = AppTheme.ink
-        titleLabel.numberOfLines = 0
-
-        let detailLabel = UILabel()
-        detailLabel.text = detail
-        detailLabel.font = .preferredFont(forTextStyle: .subheadline)
-        detailLabel.adjustsFontForContentSizeCategory = true
-        detailLabel.textColor = AppTheme.muted
-        detailLabel.numberOfLines = 0
-
-        let textStack = UIStackView(arrangedSubviews: [
-            titleLabel,
-            detailLabel,
-            example
-        ])
-        textStack.axis = .vertical
-        textStack.spacing = 4
-        textStack.setCustomSpacing(8, after: detailLabel)
-
-        let row = UIStackView(arrangedSubviews: [
-            numberLabel,
-            textStack
-        ])
-        row.axis = .horizontal
-        row.spacing = 12
-        row.alignment = .top
-
-        return (row, numberLabel)
     }
 
     private func refreshIOSView(message: String? = nil) {

@@ -119,7 +119,15 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
         // the app would keep showing a signed-in state for it.
         try? SharedSession.clear()
         sessionChanged()
-        if let subject { LibraryStore.erase(subject: subject) }
+        if let subject { eraseLibrary(of: subject) }
+    }
+
+    /// Everything this device keeps for a deleted account.
+    func eraseLibrary(of subject: String) {
+        LibraryStore.erase(subject: subject)
+#if os(iOS)
+        SharedSave.removeAll(for: subject)
+#endif
     }
 
     /// Call after anything else, such as the library page, changed the session.

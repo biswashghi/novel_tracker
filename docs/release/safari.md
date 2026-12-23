@@ -56,11 +56,12 @@ certificates. It fails with an explicit message if no matching certificate
 exists; a misleading P12 filename cannot substitute for a matching identity.
 Fastlane then creates
 or repairs dedicated CI-managed iOS and macOS App Store profiles for the
-containing app, extension and widget, bound to the Apple Distribution
-certificate. The widget has its own bundle id,
-`app.noveltracker.extension.Widget`; the first release that includes it registers
-that id, so the App Store Connect API key needs permission to create identifiers
-(or add the id by hand first). It needs no App Group or other capability. Fastlane
+containing app, extension, widget and (iOS only) share menu item, bound to the
+Apple Distribution certificate. The last two have their own bundle ids,
+`app.noveltracker.extension.Widget` and `app.noveltracker.extension.Share`; the
+first release that includes them registers those ids, so the App Store Connect
+API key needs permission to create identifiers (or add the ids by hand first).
+They need no App Group or other capability. Fastlane
 configures only the Release targets for explicit signing; Debug/local
 development remains automatic. This avoids Apple's Xcode-managed profiles,
 which cannot be selected by a manually signed CI archive:

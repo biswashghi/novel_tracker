@@ -346,13 +346,14 @@ function rawNovel(state, id) {
 
 // Every state here was just read from storage and is owned by its caller, so
 // mutations apply in place instead of copying the whole library each time.
-function enqueue(state, draft) {
-  return recordLocalMutation(state, createLocalMutation(state, draft));
+function enqueue(state, { clock, ...draft }) {
+  const mutation = createLocalMutation(state, draft);
+  return recordLocalMutation(state, clock ? { ...mutation, clock } : mutation);
 }
 
-function enqueueCheckpoint(state, novelId, event) {
+function enqueueCheckpoint(state, novelId, event, clock) {
   const raw = rawNovel(state, novelId);
-  const next = enqueue(state, { novelId, generation: raw.generation, type: "checkpoint.record", payload: { event } });
+  const next = enqueue(state, { novelId, generation: raw.generation, clock, type: "checkpoint.record", payload: { event } });
   const floor = nextHistoryFloor(rawNovel(next, novelId));
   return floor
     ? enqueue(next, { novelId, generation: raw.generation, type: "novel.patch", payload: { [HISTORY_FLOOR_FIELD]: floor } })
@@ -398,7 +399,10 @@ export async function saveChapterFromPage(metadata) {
   if (existing) {
     candidate.novelHomeUrl = existing.novelHomeUrl || candidate.novelHomeUrl;
     candidate.coverImageUrl = existing.coverImageUrl || candidate.coverImageUrl;
+    // Typed in the share menu for a page that couldn't be read.
+    if (metadata.titleTyped) candidate.title = existing.title;
   }
+  candidate.readAt = metadata.readAt;
   candidate.isChapterPage = metadata.isChapterPage;
   return upsertInLibrary(state, novels, candidate);
 }
@@ -449,7 +453,9 @@ export async function upsertNovel(input) {
 }
 
 async function upsertInLibrary(state, novels, input) {
-  const now = new Date().toISOString();
+  // A chapter shared to the app is saved here later, but was read at `readAt`.
+  const shared = Date.parse(input.readAt || "") <= Date.now();
+  const now = new Date(shared ? input.readAt : Date.now()).toISOString();
   const existing = findExistingNovelForSave(novels, input);
   const novelId = existing?.id || globalThis.crypto.randomUUID();
   const raw = rawNovel(state, novelId);
@@ -471,14 +477,16 @@ async function upsertInLibrary(state, novels, input) {
       fields.event = event;
     }
   }
+  const clock = shared ? event.readAt : undefined;
   state = enqueue(state, {
     novelId,
     generation: raw?.generation || 1,
+    clock,
     type: existing ? "novel.patch" : "novel.create",
     payload: fields
   });
   if (existing && !navigation && (!raw.headCheckpointId || normalizeUrl(existing.lastReadChapterUrl) !== event.url)) {
-    state = enqueueCheckpoint(state, novelId, event);
+    state = enqueueCheckpoint(state, novelId, event, clock);
   }
   await saveSyncState(state);
   notifyPendingSync();
