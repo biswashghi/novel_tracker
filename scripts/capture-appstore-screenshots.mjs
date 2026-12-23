@@ -419,7 +419,7 @@ function captureHarness(optionsHtml) {
           const top = element.getBoundingClientRect().top + scrollY;
           scrollTo({ top: Math.max(0, top - stuck - 20), behavior: "instant" });
         };
-        if (params.has("settings")) document.getElementById("settings-menu").open = true;
+        if (params.has("settings")) location.hash = "settings";
         const q = params.get("q");
         if (q) {
           const search = document.querySelector("#search");
@@ -1012,11 +1012,7 @@ async function captureBrowser(device, shots, state) {
               const signIn = document
                 .querySelector("#sign-in-app")
                 .getBoundingClientRect();
-              const panel = document
-                .querySelector("#settings-menu[open] .data-menu-panel")
-                ?.getBoundingClientRect();
               return (
-                (panel && (panel.left < 0 || panel.right > innerWidth)) ||
                 signIn.left < logo.right ||
                 document.documentElement.scrollWidth > innerWidth + 1
               );

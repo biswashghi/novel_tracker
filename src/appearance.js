@@ -58,14 +58,12 @@ export function initAppearance(createCard) {
     $("#accent-choices").append(swatch);
   }
 
-  const settings = $("#settings-menu");
   editor.addEventListener("close", () => {
     sample.replaceChildren();
-    settings.querySelector("summary").focus();
+    $("#appearance-open").focus();
   });
   $("#appearance-open").addEventListener("click", () => {
     editAppearance(appearance.current());
-    settings.open = false;
     // Use the same responsive markup as saved books, with inert sample data.
     const updatedAt = new Date().toISOString();
     sample.replaceChildren(createCard({

@@ -75,6 +75,7 @@ const signInActions = document.querySelector("#sign-in-actions");
 const signOutButton = document.querySelector("#sign-out");
 const syncNowButton = document.querySelector("#sync-now");
 const deleteAccountButton = document.querySelector("#delete-account");
+const accountDetails = document.querySelector("#account-details");
 
 let novels = [];
 let newChapterChecks = true;
@@ -125,6 +126,8 @@ const syncLineDot = document.querySelector("#sync-line-dot");
 function mirrorSyncLine() {
   syncLineText.textContent = `${accountTitle.textContent.trim()} · ${syncDetail.textContent.trim()}`;
   syncLineDot.className = syncIndicator.className;
+  document.querySelector("#settings-account").textContent = accountTitle.textContent.trim();
+  document.querySelector("#settings-sync").textContent = syncDetail.textContent.trim();
 }
 
 new MutationObserver(mirrorSyncLine).observe(document.querySelector(".account-summary"), {
@@ -146,23 +149,22 @@ function renderAccount(snapshot) {
   const sync = snapshot?.sync || {};
   const signedIn = Boolean(account.signedIn);
 
-  // Signed out: only the sign-in buttons are shown. Signed in: Sync / Sign out / Delete.
+  // Signed out: only the sign-in buttons are shown. Signed in: Sync, and the account in Settings.
   setVisible(signInActions, !signedIn);
   setVisible(syncNowButton, signedIn);
-  setVisible(signOutButton, signedIn);
-  setVisible(deleteAccountButton, signedIn);
+  setVisible(accountDetails, signedIn);
 
   syncIndicator?.classList.remove("syncing", "error", "signed-out");
 
   if (signedIn) {
     accountTitle.textContent = account.name || account.email || "Novel Tracker account";
   } else {
-    accountTitle.textContent = "Stored locally";
+    accountTitle.textContent = "On this device";
     syncIndicator?.classList.add("signed-out");
   }
 
   if (!signedIn) {
-    syncDetail.textContent = "No account required";
+    syncDetail.textContent = "No account needed";
   } else if (sync.state === "syncing") {
     syncDetail.textContent = "Synchronizing…";
     syncIndicator?.classList.add("syncing");
@@ -299,7 +301,7 @@ function renderStats(items) {
   statStreak.textContent = String(stats.streakDays);
   statWeek.textContent = String(stats.chaptersThisWeek);
   const minutes = Math.round(readingSecondsThisWeek(readingTime) / 60);
-  statWeekLabel.textContent = minutes ? `Chapters this week · ${formatMinutes(minutes).replaceAll(" ", "\u00a0")} reading` : "Chapters this week";
+  statWeekLabel.textContent = minutes ? `Read this week · ${formatMinutes(minutes).replaceAll(" ", "\u00a0")}` : "Read this week";
   statMonth.textContent = String(stats.chaptersThisMonth);
   statCompleted.textContent = String(stats.completedCount);
   statTotal.textContent = String(stats.totalNovels);
@@ -534,7 +536,12 @@ function createCard(novel, { expanded = false, preview = false }) {
   statusPill.dataset.status = status;
   const updated = element("span", "meta-updated", `Updated ${formatRelativeDate(novel.updatedAt)}`);
   updated.title = formatDate(novel.updatedAt);
-  meta.append(statusPill, element("span", "meta-source", novel.sourceSite), updated);
+  const autoTracked = Boolean(siteForUrl(novel.lastReadChapterUrl)) || preview;
+  const tracking = element("span", "tracking-tag");
+  tracking.dataset.mode = autoTracked ? "auto" : "manual";
+  tracking.title = autoTracked ? "Your place updates as you read" : "Save each new chapter yourself";
+  tracking.append(icon(autoTracked ? "sync" : "hand"), element("span", "", autoTracked ? "Auto" : "Manual"));
+  meta.append(statusPill, tracking, element("span", "meta-source", novel.sourceSite), updated);
 
   if (novel.rating > 0) {
     const ratingDisplay = element("span", "rating-display");
@@ -715,7 +722,7 @@ function createEmptyState() {
   inner.append(
     image,
     element("h2", "", "No novels here yet"),
-    element("p", "", "Open a chapter, use the extension popup, and save your first reading checkpoint.")
+    element("p", "", "Save a chapter with the Novel Tracker button.")
   );
 
   empty.append(inner);
@@ -1045,30 +1052,23 @@ sortSelect.addEventListener("change", () => {
 });
 
 /* =========================================================
-   BACKUP MENU
+   SETTINGS PAGE
 ========================================================= */
 
-const dataMenu = document.querySelector("#data-menu");
+const libraryPage = document.querySelector("#library-page");
+const settingsPage = document.querySelector("#settings-page");
 
-function closeDataMenu() {
-  dataMenu.open = false;
+function showPage() {
+  const settings = location.hash === "#settings";
+  if (settings === !settingsPage.hidden) return;
+  settingsPage.hidden = !settings;
+  libraryPage.hidden = settings;
+  if (settings) window.scrollTo(0, 0);
+  document.querySelector(settings ? "#settings-title" : "#settings-open").focus({ preventScroll: true });
 }
 
-// A choice has been made, so get out of the way of the file picker or
-// download that follows.
-dataMenu.querySelector(".data-menu-panel").addEventListener("click", (event) => {
-  if (event.target.closest("button")) closeDataMenu();
-});
-
-document.addEventListener("click", (event) => {
-  if (dataMenu.open && !dataMenu.contains(event.target)) closeDataMenu();
-});
-
-dataMenu.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || !dataMenu.open) return;
-  closeDataMenu();
-  dataMenu.querySelector("summary").focus();
-});
+window.addEventListener("hashchange", showPage);
+showPage();
 
 /* =========================================================
    EXPORT
@@ -1110,6 +1110,7 @@ importFileInput.addEventListener("change", async (event) => {
     const text = await file.text();
     await sendMessage("novel-tracker:library-import", { text });
     await refresh();
+    location.hash = "";
   } catch (error) {
     console.error(error);
     window.alert("Could not import that JSON backup.");
@@ -1256,11 +1257,9 @@ const THEME_KEY = "novel-tracker:theme";
 const THEME_CHOICES = ["system", "light", "dark"];
 const THEME_LABELS = { system: "match system", light: "light", dark: "dark" };
 const themeToggle = document.querySelector("#theme-toggle");
-const settingsMenu = document.querySelector("#settings-menu");
-const newChapterSites = new Intl.ListFormat("en", { type: "conjunction" }).format(NEW_CHAPTER_SITE_NAMES);
 document.querySelector("#request-site").href = siteRequestUrl("");
 document.querySelector("#request-feature").href = FEATURE_REQUEST_URL;
-document.querySelector("#new-chapter-sites").textContent = `${newChapterSites}, every few hours`;
+document.querySelector("#new-chapter-sites").textContent = `On ${NEW_CHAPTER_SITE_NAMES.length} sites, every few hours`;
 const READING_SETTINGS_KEY = "novel-tracker:reading-settings";
 const countWhenMostlyReadInput = document.querySelector("#count-when-mostly-read");
 const checkNewChaptersInput = document.querySelector("#check-new-chapters");
@@ -1312,9 +1311,6 @@ getStorageLocal()?.get(READING_SETTINGS_KEY).then((stored) => {
   countWhenMostlyReadInput.checked = Boolean(stored?.[READING_SETTINGS_KEY]?.countWhenMostlyRead);
 }).catch(() => {});
 
-document.addEventListener("click", (event) => {
-  if (settingsMenu.open && !settingsMenu.contains(event.target)) settingsMenu.open = false;
-});
 let themeFadeTimer = null;
 
 function readThemeChoice() {

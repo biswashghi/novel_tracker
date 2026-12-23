@@ -67,7 +67,7 @@ private struct ContinueReadingView: View {
             default: single(first).widgetURL(link(first))
             }
         } else {
-            message(entry.items == nil ? "Sign in to Novel Tracker to see your reading here." : "Save a chapter to see it here.")
+            message(entry.items == nil ? "Sign in to see your reading" : "Save a chapter to start")
                 .widgetURL(URL(string: "noveltracker://library"))
         }
     }

@@ -172,6 +172,18 @@ for source in "$root_dir"/safari-native/Guide/*.png; do
 EOF
 done
 
+# The app's library icon is the extension's own, so the two always match.
+library_icon="$generated_app_dir/Shared (App)/Assets.xcassets/LibraryIcon.imageset"
+mkdir -p "$library_icon"
+node "$root_dir/scripts/library-icon.mjs" > "$library_icon/LibraryIcon.svg"
+cat > "$library_icon/Contents.json" <<EOF
+{
+  "images": [{ "idiom": "universal", "filename": "LibraryIcon.svg" }],
+  "info": { "author": "xcode", "version": 1 },
+  "properties": { "preserves-vector-representation": true, "template-rendering-intent": "template" }
+}
+EOF
+
 echo "Installed Safari native authentication and session bridge"
 
 # Verify the correct handler was copied.

@@ -18,7 +18,7 @@ image URL to display the cover and remembers the lookup only while the
 library is open. Turn off **Find missing covers** in Settings to stop these
 page requests.
 
-**Use shared chapter checks** is optional and off by default on each device.
+**Shared chapter checks** is optional and off by default on each device.
 When signed in, the extension sends the site and public book identifier to
 Novel Tracker with the authenticated request. This can reveal reading interests.
 The request omits bookmarks and reading history. The shared catalog keeps

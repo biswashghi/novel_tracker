@@ -62,7 +62,7 @@ test('the library shows new chapters, and turning checks off forgets them', asyn
   }
 
   await page.setViewportSize({ width: 375, height: 420 });
-  await page.locator('#settings-menu summary').click();
+  await page.locator('#settings-open').click();
   await page.locator('#count-when-mostly-read').scrollIntoViewIfNeeded();
   await expect(page.locator('#count-when-mostly-read')).toBeInViewport();
   const catalog = page.locator('#chapter-catalog');
@@ -81,7 +81,7 @@ test('the library shows new chapters, and turning checks off forgets them', asyn
 test('chapter badges match the resume arrow and retain text contrast in both modes', async ({ context, extensionId }) => {
   const page = await context.newPage();
   await page.goto(extensionUrl(extensionId, 'options.html'));
-  await page.locator('#settings-menu summary').click();
+  await page.locator('#settings-open').click();
   await page.locator('#appearance-open').click();
   const preview = page.locator('.appearance-preview');
   const badge = preview.locator('.new-chapters-pill');

@@ -1,7 +1,7 @@
 import { getNovels } from "./lib/storage.js";
 import { buildSaveCandidate, findExistingNovelForSave, getHostname } from "./lib/novel-matching.js";
 
-import { getExtensionApi, getStorageLocal, isSafariExtension } from "./lib/extension-api.js";
+import { getExtensionApi, isSafariExtension } from "./lib/extension-api.js";
 import { readTabMetadata } from "./lib/site-parser-files.js";
 import { isAutoTrackedUrl } from "./lib/supported-sites.js";
 import { isWorkNavigation, resumePoint } from "./sites/identity.js";
@@ -19,10 +19,10 @@ async function sendMessage(type, payload) {
 
 const form = document.querySelector("#novel-form");
 const sitePill = document.querySelector("#site-pill");
+const trackingTag = document.querySelector("#tracking-tag");
 const statusMessage = document.querySelector("#status-message");
 const saveButton = document.querySelector("#save-button");
 const openLibraryButton = document.querySelector("#open-library");
-const openLibraryFooterButton = document.querySelector("#open-library-footer");
 const continueSection = document.querySelector("#continue-reading");
 const continueList = document.querySelector("#continue-list");
 const continueCount = document.querySelector("#continue-count");
@@ -168,26 +168,6 @@ function saveCandidate(source) {
    AFTER-SAVE GUIDANCE
 ========================================================= */
 
-// Per-browser, never synced: it records what this install has already told
-// the reader, not anything about their library.
-const ONBOARDING_KEY = "novel-tracker:onboarding";
-
-async function readOnboarding() {
-  try {
-    return (await getStorageLocal()?.get(ONBOARDING_KEY))?.[ONBOARDING_KEY] || {};
-  } catch {
-    return {};
-  }
-}
-
-async function markOnboarding(patch) {
-  try {
-    await getStorageLocal()?.set({ [ONBOARDING_KEY]: { ...(await readOnboarding()), ...patch } });
-  } catch {
-    // Worst case the reader sees the explanation once more.
-  }
-}
-
 // Saving a tracked novel from a page that isn't a chapter (its own page, an
 // index) updates its details and keeps the reader's place.
 function keepsPlace(url) {
@@ -195,34 +175,25 @@ function keepsPlace(url) {
 }
 
 /**
- * What to say after a save. Readers otherwise assume they have to come back
- * and save every chapter by hand, which is the chore this extension exists
- * to remove, so the first save on a followed site says that it's automatic
- * from here. On a site the content script doesn't run on, every save says
- * the opposite, because there it's true every time.
+ * Readers otherwise assume they have to come back and save every chapter by
+ * hand, so the popup says whether this site's chapters are followed for them.
  */
-async function savedMessage(chapterUrl, wasExisting) {
-  const saved = wasExisting ? "Bookmark updated." : "Added to your library.";
-  const autoTracked = isAutoTrackedUrl(chapterUrl);
-  const site = getHostname(chapterUrl) || "this site";
+const TRACKING = {
+  auto: { iconName: "sync", tag: "Auto", saved: "Saved · Auto-tracked", hint: "Your place updates as you read" },
+  manual: { iconName: "hand", tag: "Manual", saved: "Saved · Manual", hint: "Save each new chapter yourself" }
+};
 
-  if (autoTracked === false) {
-    return {
-      text: `${saved} ${site} isn't followed automatically, so save here again when you move on to a new chapter.`,
-      type: "manual",
-      link: { text: `Request automatic tracking for ${site}`, url: siteRequestUrl(chapterUrl) }
-    };
-  }
+function trackingMode(url) {
+  const autoTracked = isAutoTrackedUrl(url);
+  return autoTracked === null ? "" : autoTracked ? "auto" : "manual";
+}
 
-  if (autoTracked && !(await readOnboarding()).autoTrackExplained) {
-    await markOnboarding({ autoTrackExplained: true });
-    return {
-      text: `${saved} From here on, just keep reading: your place updates by itself each time you open a new chapter on ${site}.`,
-      type: "tracking"
-    };
-  }
-
-  return { text: saved, type: "success" };
+function showTracking(mode) {
+  trackingTag.hidden = !mode;
+  if (!mode) return;
+  trackingTag.dataset.mode = mode;
+  trackingTag.title = TRACKING[mode].hint;
+  trackingTag.replaceChildren(icon(TRACKING[mode].iconName), document.createTextNode(TRACKING[mode].tag));
 }
 
 /* =========================================================
@@ -360,7 +331,7 @@ async function loadCurrentPage() {
       setSitePill("No novel page", "error");
 
       setStatus(
-        "Open a novel chapter in a normal browser tab first.",
+        "Open a novel chapter first.",
         "error"
       );
 
@@ -389,6 +360,8 @@ async function loadCurrentPage() {
       "ready"
     );
 
+    showTracking(trackingMode(metadata.lastReadChapterUrl));
+
     const novels = await getNovels();
 
     existingNovel = findExistingNovelForSave(novels, saveCandidate(metadata)) || null;
@@ -410,8 +383,8 @@ async function loadCurrentPage() {
       const onWorkPage = keepsPlace(metadata.lastReadChapterUrl);
       setStatus(
         onWorkPage
-          ? `Already tracking "${existingNovel.title}". This page isn't a chapter, so your bookmark stays at ${resumePoint(existingNovel).label || "your last chapter"}.`
-          : `Already tracking "${existingNovel.title}". Saving will move your bookmark forward.`,
+          ? `Already tracking. Your place stays at ${resumePoint(existingNovel).label || "your last chapter"}.`
+          : "Already tracking. Save to move your place here.",
         "existing"
       );
 
@@ -424,8 +397,8 @@ async function loadCurrentPage() {
     } else {
       setStatus(
         isWorkNavigation(metadata.lastReadChapterUrl, metadata.novelHomeUrl)
-          ? "Save this novel now. Your bookmark will move to the first chapter you read."
-          : "New novel detected. Save this chapter as your starting point.",
+          ? "New novel. Starts at the first chapter you read."
+          : "New novel. Save to start here.",
         "ready"
       );
 
@@ -446,8 +419,8 @@ async function loadCurrentPage() {
     // that doesn't let extensions in at all.
     setStatus(
       isSafariExtension()
-        ? "Novel Tracker isn't allowed to read this page yet. Close this, open Novel Tracker from Safari again, and choose Always Allow for this website."
-        : "Novel Tracker can't read this page. Some sites and browser pages don't let extensions in.",
+        ? "Safari blocked this page. Reopen this and tap Always Allow."
+        : "This page can't be read.",
       "error"
     );
 
@@ -525,25 +498,29 @@ form.addEventListener("submit", async (event) => {
     existingNovel = saved?.id ? saved : existingNovel;
 
     const message = keptPlace
-      ? { text: `Details saved. Your bookmark stays at ${resumePoint(existingNovel).label || "your last chapter"}.`, type: "success" }
-      : await savedMessage(chapterUrl, wasExisting);
-    setStatus(message.text, message.type, message.link);
+      ? { text: `Details saved. Your place stays at ${resumePoint(existingNovel).label || "your last chapter"}.`, type: "success" }
+      : { text: wasExisting ? "Bookmark updated." : "Added to your library.", type: "success" };
+    const mode = keptPlace ? "" : trackingMode(chapterUrl);
+    setStatus(message.text, message.type, mode === "manual"
+      ? { text: "Request auto-tracking", url: siteRequestUrl(chapterUrl) }
+      : undefined);
 
     setSaveButton({
-      text: "Saved",
-      iconName: "check"
+      text: TRACKING[mode]?.saved || "Saved",
+      iconName: TRACKING[mode]?.iconName || "check"
     });
 
     saveButton.classList.add("saved");
+    saveButton.classList.toggle("manual", mode === "manual");
 
     window.setTimeout(() => {
-      saveButton.classList.remove("saved");
+      saveButton.classList.remove("saved", "manual");
 
       setSaveButton({
         text: keptPlace ? "Update details" : "Update bookmark",
         iconName: "bookmark"
       });
-    }, 1200);
+    }, 2000);
   } catch (error) {
     console.error("Unable to save novel:", error);
 
@@ -571,11 +548,6 @@ function openLibrary() {
 }
 
 openLibraryButton.addEventListener(
-  "click",
-  openLibrary
-);
-
-openLibraryFooterButton?.addEventListener(
   "click",
   openLibrary
 );

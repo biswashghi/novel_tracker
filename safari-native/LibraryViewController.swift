@@ -125,9 +125,9 @@ private struct LibrarySignedOutView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: "books.vertical").font(.system(size: 44)).foregroundStyle(copper).padding(.bottom, 6)
-            Text("Your library, in the app").font(.custom("Georgia-Bold", size: 24, relativeTo: .title2)).multilineTextAlignment(.center)
-            Text("Sign in to see every novel you save in Safari or any other browser, and to add your reading to a widget.")
+            Image("LibraryIcon").resizable().frame(width: 52, height: 52).foregroundStyle(copper).padding(.bottom, 6)
+            Text("Your library").font(.custom("Georgia-Bold", size: 24, relativeTo: .title2)).multilineTextAlignment(.center)
+            Text("Sign in to see your saved novels.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.bottom, 10)
             ForEach(signInProviders) { provider in
                 Button { signIn(with: provider) } label: {

@@ -99,7 +99,7 @@ test('signing in against the local stack syncs a tracked novel to the API', asyn
     }, { timeout: 20_000 })
     .toBe(0);
 
-  await optionsPage.locator('#settings-menu summary').click();
+  await optionsPage.locator('#settings-open').click();
   await optionsPage.locator('#check-new-chapters').check();
   await expect.poll(() => serviceWorker.evaluate(async () => {
     const cache = (await chrome.storage.local.get('novel-tracker:new-chapters'))['novel-tracker:new-chapters'];

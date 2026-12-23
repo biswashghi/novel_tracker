@@ -108,8 +108,8 @@ provider you choose.
 
 ### How do I back up or move my library?
 
-Use **Export** on the library page to download a JSON backup, and **Import** to
-restore one. Backups are plain JSON files you can keep anywhere.
+In the library, open **Settings** and choose **Export a backup** to download a
+JSON file, or **Import a backup** to restore one. Backups are plain JSON files you can keep anywhere.
 
 ### How do I delete my account?
 
@@ -118,8 +118,8 @@ time:
 
 - **iPhone and iPad:** open the Novel Tracker app, sign in if you are not already,
   and choose **Delete Account**.
-- **Any browser:** open the library page and choose **Delete account** in the
-  account area.
+- **Any browser:** open the library page, then **Settings**, tap your name, and choose
+  **Delete account**.
 
 Deleting removes your synced library and your Novel Tracker account itself. If
 you signed in with Apple, Novel Tracker also revokes its Sign in with Apple
@@ -129,8 +129,8 @@ export it first if you want to keep it.
 
 ### How do I sign out without deleting anything?
 
-Choose **Sign out** in the app or on the library page. Your local library stays
-on the device.
+Choose **Sign out** in the app, or under your name in the library's **Settings**.
+Your local library stays on the device.
 
 ## Privacy
 

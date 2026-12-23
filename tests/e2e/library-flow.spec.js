@@ -114,7 +114,7 @@ test('export downloads a JSON backup and import restores it', async ({ context, 
   await optionsPage.goto(extensionUrl(extensionId, 'options.html'));
   await expect(optionsPage.locator('.card', { hasText: 'Test Fiction' })).toBeVisible({ timeout: 15_000 });
 
-  await optionsPage.locator('#data-menu > summary').click();
+  await optionsPage.locator('#settings-open').click();
   const [download] = await Promise.all([
     optionsPage.waitForEvent('download'),
     optionsPage.locator('#export-json').click()
@@ -128,6 +128,7 @@ test('export downloads a JSON backup and import restores it', async ({ context, 
   await expect(optionsPage.locator('.card', { hasText: 'Test Fiction' })).toHaveCount(0);
 
   await optionsPage.setInputFiles('#import-file', backupPath);
+  await expect(optionsPage.locator('#library-page')).toBeVisible();
   await expect(optionsPage.locator('.card', { hasText: 'Test Fiction' })).toBeVisible({ timeout: 15_000 });
 });
 
@@ -181,7 +182,7 @@ test('CSV export downloads one spreadsheet row per novel', async ({ context, ext
   await optionsPage.goto(extensionUrl(extensionId, 'options.html'));
   await expect(optionsPage.locator('.card', { hasText: 'Test Fiction' })).toBeVisible({ timeout: 15_000 });
 
-  await optionsPage.locator('#data-menu > summary').click();
+  await optionsPage.locator('#settings-open').click();
   const [download] = await Promise.all([
     optionsPage.waitForEvent('download'),
     optionsPage.locator('#export-csv').click()
@@ -196,7 +197,7 @@ test('CSV export downloads one spreadsheet row per novel', async ({ context, ext
   expect(trailing).toBe('');
 });
 
-test('the first save on a followed site explains automatic tracking, once', async ({
+test('saving on a followed site says that it is tracked automatically', async ({
   context,
   extensionId,
   serviceWorker
@@ -217,14 +218,13 @@ test('the first save on a followed site explains automatic tracking, once', asyn
   }
 
   const first = await saveFromPopup();
-  await expect(first.status).toContainText('just keep reading');
-  await expect(first.status).toContainText('royalroad.com');
-  await expect(first.status).toHaveClass(/\btracking\b/);
+  await expect(first.popupPage.locator('#save-button')).toHaveText('Saved · Auto-tracked');
+  await expect(first.popupPage.locator('#tracking-tag')).toHaveText('Auto');
+  await expect(first.status).toHaveText('Added to your library.');
   await first.popupPage.close();
 
   const second = await saveFromPopup();
   await expect(second.status).toHaveText('Bookmark updated.');
-  await expect(second.status).toHaveClass(/\bsuccess\b/);
 });
 
 test('popup lists recently read novels and reopens their chapter', async ({ context, extensionId, serviceWorker }) => {
@@ -432,31 +432,18 @@ test('on a phone the library leads with the novels and names its backup actions'
   // The top bar has no room for the account pill; its state shows under the heading.
   await expect(optionsPage.locator('.account-summary')).toBeHidden();
   await expect(optionsPage.locator('#sync-line')).toBeVisible();
-  await expect(optionsPage.locator('#sync-line-text')).toHaveText('Stored locally · No account required');
+  await expect(optionsPage.locator('#sync-line-text')).toHaveText('On this device · No account needed');
 
-  // Import and export are one named menu, each choice described.
-  const menu = optionsPage.locator('#data-menu');
-  await expect(menu.locator('summary')).toHaveText('Backup');
-  await menu.locator('summary').click();
-  await expect(menu.locator('#export-json')).toContainText('Export a backup');
-  await expect(menu.locator('#export-csv')).toContainText('Export as a spreadsheet');
-  await expect(menu.locator('#import-json')).toContainText('Import a backup');
-
-  await optionsPage.keyboard.press('Escape');
-  await expect(menu).not.toHaveAttribute('open', '');
-  await expect(menu.locator('summary')).toBeFocused();
-
-  // A tap anywhere outside closes it (the open panel covers the heading on
-  // a phone, so tap the page margin).
-  await menu.locator('summary').click();
-  await optionsPage.mouse.click(6, 600);
-  await expect(menu).not.toHaveAttribute('open', '');
-
-  // Choosing an action closes the menu behind it.
-  await menu.locator('summary').click();
-  const [download] = await Promise.all([optionsPage.waitForEvent('download'), menu.locator('#export-json').click()]);
+  // Settings is a page of its own, and Back returns to the library.
+  await optionsPage.locator('#settings-open').click();
+  await expect(optionsPage.locator('#library-page')).toBeHidden();
+  await expect(optionsPage.locator('#account-details')).toBeHidden();
+  const [download] = await Promise.all([optionsPage.waitForEvent('download'), optionsPage.locator('#export-json').click()]);
   expect(download.suggestedFilename()).toMatch(/^novel-tracker-backup-/);
-  await expect(menu).not.toHaveAttribute('open', '');
+  expect(await optionsPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await optionsPage.goBack();
+  await expect(optionsPage.locator('#settings-page')).toBeHidden();
+  await expect(card).toBeVisible();
 });
 
 test('visible books can fill missing artwork from a public novel page without moving the bookmark', async ({ context, extensionId }) => {
@@ -486,7 +473,7 @@ test('visible books can fill missing artwork from a public novel page without mo
   expect(requests).toHaveLength(1);
   expect(requests[0].cookie).toBeUndefined();
   await expect(card.locator('[data-action="open"]')).toHaveAttribute('title', chapter);
-  await page.locator('#settings-menu summary').click();
+  await page.locator('#settings-open').click();
   await page.locator('#find-covers').uncheck();
   await expect(card.locator('.cover')).toHaveText('SW');
   await page.reload();
@@ -503,7 +490,7 @@ test('appearance is available signed out, previews locally, and persists across 
   const editor = page.locator('#appearance-dialog');
   const resume = page.locator('#library [data-action="open"]');
   const openEditor = async () => {
-    await page.locator('#settings-menu summary').click();
+    await page.locator('#settings-open').click();
     await page.locator('#appearance-open').click();
     await expect(editor).toBeVisible();
     expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);

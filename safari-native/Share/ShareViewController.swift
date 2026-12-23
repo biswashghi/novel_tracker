@@ -138,13 +138,13 @@ private struct ShareForm: View {
         if !loaded {
             ProgressView()
         } else if subject.isEmpty {
-            message("person.crop.circle", "Sign in first", "Open the Novel Tracker app and sign in. Then you can save chapters from here.")
+            message("person.crop.circle", "Sign in first", "Sign in once in the Novel Tracker app.")
         } else if saved {
             confirmation
         } else if chapter != nil {
             form
         } else {
-            message("link", "Nothing to save", "Share a chapter’s web page or link.")
+            message("link", "Nothing to save", "Share a chapter page or link.")
         }
     }
 
@@ -160,11 +160,11 @@ private struct ShareForm: View {
                     if reading {
                         HStack(spacing: 8) {
                             ProgressView()
-                            Text("Reading the chapter page…")
+                            Text("Finding the title…")
                         }
                         .font(.footnote).foregroundStyle(Palette.muted)
                     } else if chapter?.titleTyped == true {
-                        Text("A novel already in your library keeps its title.")
+                        Text("Novels you already have keep their title")
                             .font(.footnote).foregroundStyle(Palette.muted)
                     }
                 }
@@ -181,7 +181,10 @@ private struct ShareForm: View {
                 // Down here so that the keyboard can't cover it.
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: "puzzlepiece.extension.fill").foregroundStyle(Palette.copper)
-                    Text("This saves one chapter. To have your bookmark update as you read, turn on the Safari extension.")
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Saves this chapter only").fontWeight(.semibold)
+                        Text("For auto-update, enable the Safari extension")
+                    }
                 }
                 .font(.footnote)
                 .foregroundStyle(Palette.muted)
@@ -195,7 +198,7 @@ private struct ShareForm: View {
                 }
                 .disabled(title.isEmpty)
                 .opacity(title.isEmpty ? 0.45 : 1)
-                Text("Joins your library when you next open Novel Tracker.").font(.caption).foregroundStyle(Palette.muted)
+                Text("Added when you next open the app").font(.caption).foregroundStyle(Palette.muted)
             }
             .multilineTextAlignment(.center)
             .padding(.horizontal, 20)
