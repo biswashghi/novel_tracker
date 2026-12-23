@@ -16,3 +16,9 @@ export function isSafariExtension(api = getExtensionApi()) {
     return false;
   }
 }
+
+// The Apple app shows the library page itself (safari-native/app-bridge.js)
+// and names the client platform it counts as. Null in every browser.
+export function containingAppPlatform(api = getExtensionApi()) {
+  return api?.runtime?.containingApp || null;
+}

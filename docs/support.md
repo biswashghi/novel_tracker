@@ -59,10 +59,21 @@ novels, and where JSON backup export and import live.
 On iPhone and iPad the library opens as a normal Safari tab, because iOS Safari
 does not provide a separate extension settings screen.
 
+The Novel Tracker app on iPhone, iPad and Mac also has a **Library** tab once you
+sign in. It shows the library synced to your account, so sign in on the library
+page in Safari with the same account too.
+
+### Is there a widget?
+
+Yes. Sign in to the Novel Tracker app and open its **Library** tab once, then add
+the **Continue reading** widget to your Home Screen, Lock Screen (iPhone and iPad)
+or Mac desktop. It needs iOS 17, iPadOS 17 or macOS 14.
+
 ### Do I need an account?
 
 No. Novel Tracker works entirely without one, and your reading data stays in your
-browser profile. Signing in is only needed to sync your library across devices.
+browser profile. Signing in is only needed to sync your library across devices, and for the
+library and widgets in the iPhone, iPad and Mac app.
 
 ### How do I save a chapter?
 

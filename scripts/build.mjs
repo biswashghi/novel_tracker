@@ -127,6 +127,8 @@ if (target === "safari") {
     legalComments: "none",
     allowOverwrite: true
   });
+  // The app shows this same library page, with the bridge standing in for Safari.
+  await cp(path.join(root, "safari-native", "app-bridge.js"), path.join(distDir, "app-bridge.js"));
 }
 await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n", "utf8");
 

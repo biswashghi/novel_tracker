@@ -132,7 +132,7 @@ src/
 server/
   index.js                    Fastify sync API (see docs/sync-api.md)
   Dockerfile
-safari-native/                Swift host app + web extension handler
+safari-native/                Swift host app, library host, widget + web extension handler
 infra/                        Compose stacks, Keycloak realms, backup units
 scripts/
   build.mjs                   Builds dist/, dist-firefox/, dist-safari/

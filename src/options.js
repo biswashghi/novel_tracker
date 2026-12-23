@@ -15,7 +15,7 @@ import { FEATURE_REQUEST_URL, siteRequestUrl } from "./lib/requests.js";
 import { siteForUrl } from "./sites/index.js";
 import { resumePoint } from "./sites/identity.js";
 
-import { getExtensionApi, getStorageLocal } from "./lib/extension-api.js";
+import { containingAppPlatform, getExtensionApi, getStorageLocal } from "./lib/extension-api.js";
 import { groupNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTER_SITE_NAMES, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
 import { estimateMinutes, formatMinutes, READING_TIME_KEY, readingSecondsThisWeek } from "./lib/reading-time.js";
 import { requireFirefoxSyncDataConsent } from "./lib/firefox-data-consent.js";
@@ -1235,7 +1235,9 @@ deleteAccountButton.addEventListener("click", () =>
   withBusy(deleteAccountButton, async () => {
     const confirmed = window.confirm(
       "Permanently delete your Novel Tracker account? This removes the account and everything synced to it. " +
-      "Your library will remain on this device, and you can export it first from the library page."
+      (containingAppPlatform()
+        ? "The library in this app is removed too. You can export it first. The library saved in Safari on this device stays."
+        : "Your library will remain on this device, and you can export it first from the library page.")
     );
     if (!confirmed) return;
 

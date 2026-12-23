@@ -1,0 +1,59 @@
+import Foundation
+
+struct ReadingItem: Codable, Identifiable {
+    var id: String
+    var title: String
+    /// Titles of the same work on other sites, to recognise it in "last tracked".
+    var otherTitles: [String]
+    var chapter: String
+    var url: URL
+    var at: String
+    /// "3 new", or empty.
+    var fresh: String
+}
+
+/// What the widgets show: the novels to continue, written by the app whenever
+/// its library changes and removed at sign-out.
+struct ReadingSnapshot: Codable {
+    var items: [ReadingItem]
+    /// When the app's library last matched the account.
+    var syncedAt: String
+
+    private static let service = "app.noveltracker.status"
+    private static let account = "continue-reading"
+
+    /// `nil` when nobody is signed in to the app.
+    static func current() -> ReadingSnapshot? {
+        guard let data = try? SharedKeychain.read(service: service, account: account),
+              let saved = try? JSONDecoder().decode(ReadingSnapshot.self, from: data) else { return nil }
+        return saved.including(LastTrackedStore.read())
+    }
+
+    func save() throws {
+        try SharedKeychain.write(JSONEncoder().encode(self), service: Self.service, account: Self.account)
+    }
+
+    static func clear() {
+        try? SharedKeychain.delete(service: service, account: account)
+    }
+
+    /// A chapter just read in Safari reaches the widget before the app syncs.
+    /// One from before the last sync is already in `items`, or was deleted.
+    private func including(_ tracked: [String: String]?) -> ReadingSnapshot {
+        guard let tracked, let title = tracked["title"], let label = tracked["chapterLabel"], let at = tracked["at"],
+              let url = tracked["chapterUrl"].flatMap(URL.init(string:)),
+              let readAt = ISO8601DateFormatter.javaScriptDate(at),
+              readAt > ISO8601DateFormatter.javaScriptDate(syncedAt) ?? .distantPast
+        else { return self }
+        var result = self
+        let known = items.firstIndex { $0.title == title || $0.otherTitles.contains(title) }
+        var item = known.map { result.items.remove(at: $0) }
+            ?? ReadingItem(id: "last-tracked", title: title, otherTitles: [], chapter: label, url: url, at: at, fresh: "")
+        if item.url != url { item.fresh = "" }
+        item.chapter = label
+        item.url = url
+        item.at = at
+        result.items.insert(item, at: 0)
+        return result
+    }
+}

@@ -33,11 +33,21 @@ reading time this week and how long new chapters might take. Those totals stay
 in that browser's extension storage; they are not sent to Novel Tracker
 servers or synchronized.
 
-On iPhone and iPad, the Safari extension also shares the most recently tracked
-chapter (novel title, chapter label, chapter URL and when it was read) with the
-Novel Tracker app on the same device, through that device's keychain, so the app
-can show it. It is replaced on each save, never leaves the device, and is not
-sent to Novel Tracker servers.
+On iPhone, iPad and Mac, the Safari extension also shares the most recently
+tracked chapter (novel title, chapter label, chapter URL and when it was read)
+with the Novel Tracker app and its widget on the same device, through that
+device's keychain, so they can show it. It is replaced on each save, never leaves
+the device, and is not sent to Novel Tracker servers.
+
+After signing in, the Novel Tracker app for iPhone, iPad and Mac also shows the
+reader's synced library. It keeps a copy for each account in the app's own
+storage on that device, which is not included in device backups. The titles,
+chapters and links of the novels being read are also kept in the device's
+keychain for the app's Home Screen, Lock Screen and desktop widgets. Signing out
+removes the widget's copy and keeps the library copy for the next sign-in;
+deleting the account from the app removes both. Removing the app from an iPhone
+or iPad also removes the library copy. As the extension does in a browser, the app contacts supported
+reading sites directly for covers and new chapters, without cookies.
 
 If a reader chooses **Sign in with Google** or **Sign in with Apple**, Novel
 Tracker receives the account identifier, name, and email supplied through
@@ -62,8 +72,9 @@ iPad, and on the library page in any browser — permanently deletes the Novel
 Tracker account together with everything synchronized to it, and removes the
 account from the identity provider. For accounts created with Sign in with
 Apple, Novel Tracker also revokes its Apple token, so the app stops appearing
-under Sign in with Apple in iOS Settings. The library stored on the device is
-retained and can be exported beforehand. Deleted-novel tombstones are retained
+under Sign in with Apple in iOS Settings. The library stored in the browser is
+retained and can be exported beforehand; the app's own copy is removed when the
+account is deleted from the app. Deleted-novel tombstones are retained
 for up to 30 days to prevent offline devices from restoring stale records.
 
 JSON export and import occur only when explicitly initiated by the reader.

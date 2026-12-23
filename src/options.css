@@ -1858,7 +1858,8 @@ a.top-action {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  /* Set by the Apple app, whose tab bar covers the bottom of the page. */
+  bottom: calc(24px + var(--app-bottom-inset, 0px));
   z-index: 60;
 
   max-width: calc(100vw - 32px);
