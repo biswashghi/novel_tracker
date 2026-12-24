@@ -133,11 +133,11 @@ Notes:
   on every future upload.
 - The Safari build removes the unsupported WebExtension identity permission,
   bundles its background worker as a classic script, and configures a shared
-  Keychain group for the app, extension and widget.
+  Keychain group for the app, extension, widget and share menu item.
 - On iOS/iPadOS, launch the Novel Tracker app and complete Google sign-in in
   Apple's authentication sheet; the Safari extension then imports that session.
-- In Xcode, select the same development team for the containing app, extension
-  and widget targets so the generated Keychain access-group entitlement is
+- In Xcode, select the same development team for the containing app, extension,
+  widget and (iOS only) share targets so the generated Keychain access-group entitlement is
   signed consistently.
 - Verify sign-in, extension enablement, token refresh, and sign-out on a
   physical iPhone or iPad before archiving.

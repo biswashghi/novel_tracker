@@ -63,11 +63,19 @@ The Novel Tracker app on iPhone, iPad and Mac also has a **Library** tab once yo
 sign in. It shows the library synced to your account, so sign in on the library
 page in Safari with the same account too.
 
+### What do Auto and Manual mean?
+
+**Auto** marks a site Novel Tracker supports: with the extension on and allowed
+there, your bookmark moves as you read. **Manual** marks any other site, where you
+save each new chapter yourself. After saving on a Manual site you can ask for it
+to be supported.
+
 ### Is there a widget?
 
 Yes. Sign in to the Novel Tracker app and open its **Library** tab once, then add
 the **Continue reading** widget to your Home Screen, Lock Screen (iPhone and iPad)
-or Mac desktop. It needs iOS 17, iPadOS 17 or macOS 14.
+or Mac desktop. It needs iOS 17, iPadOS 17 or macOS 14. In the medium and large
+sizes, tap a novel to open its chapter.
 
 ### Can I save a chapter without the Safari extension?
 

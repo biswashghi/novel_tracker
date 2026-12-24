@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t">
+<title id="t">Novel Tracker system map</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#44403c"/></marker></defs>
+<rect width="1200" height="900" rx="16" fill="#fff"/>
+<rect x="90" y="100" width="740" height="200" rx="14" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+<text x="814" y="125" font-size="16" font-weight="700" fill="#334155" text-anchor="end">Browser extension</text>
+<rect x="90" y="375" width="740" height="125" rx="14" fill="#fffbeb" stroke="#92400e" stroke-width="1.5"/>
+<text x="814" y="400" font-size="16" font-weight="700" fill="#92400e" text-anchor="end">Shared keychain (Apple devices only)</text>
+<rect x="90" y="610" width="740" height="215" rx="14" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+<text x="106" y="635" font-size="16" font-weight="700" fill="#334155" text-anchor="start">Apple app</text>
+<rect x="985" y="100" width="195" height="725" rx="14" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+<text x="1001" y="125" font-size="16" font-weight="700" fill="#334155" text-anchor="start">Cloud</text>
+<path d="M225 65V132" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M260 165C310 165 320 180 353 188" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M260 245C310 245 320 224 353 214" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M517 201H638" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M100 45H48V790H360V728" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M375 230C340 330 180 330 165 413" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)" stroke-dasharray="6 5"/>
+<path d="M420 230C410 320 325 330 312 413" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)" stroke-dasharray="6 5"/>
+<path d="M460 230C470 320 455 340 455 413" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)" stroke-dasharray="6 5"/>
+<path d="M140 482V606" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M215 666C225 590 285 570 296 486" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M322 482C335 560 350 590 355 664" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M425 480C400 560 260 560 235 664" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M385 666C400 590 440 570 448 486" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M480 480C520 560 665 560 690 664" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M405 666C440 580 560 580 588 486" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M600 482C590 560 560 590 550 664" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M585 666C610 590 700 580 730 486" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M752 482C755 560 735 590 728 664" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M540 724V751" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M834 200H981" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M834 690H981" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M1082 418V252" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M1082 480V592" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="80.0" y="25.0" width="200" height="40" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="180" y="50" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Supported reading sites</text>
+<rect x="110.0" y="139.0" width="150" height="48" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="185" y="168" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Page reader</text>
+<rect x="96.0" y="226.0" width="178" height="48" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="185" y="255" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Popup and library page</text>
+<rect x="353.0" y="172.0" width="164" height="58" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="435" y="197" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Background worker</text>
+<text x="435" y="215" font-size="13" font-weight="400" fill="#172554" text-anchor="middle">saves, syncs, merges</text>
+<path d="M640.0 177.0v48a70.0 8 0 0 0 140 0v-48a70.0 8 0 0 0-140 0a70.0 8 0 0 0 140 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+<text x="710" y="203" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Browser storage</text>
+<text x="710" y="221" font-size="13" font-weight="400" fill="#451a03" text-anchor="middle">library copy</text>
+<path d="M97.5 426.0v42a57.5 8 0 0 0 115 0v-42a57.5 8 0 0 0-115 0a57.5 8 0 0 0 115 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+<text x="155" y="458" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Sign-in</text>
+<path d="M240.0 426.0v42a65.0 8 0 0 0 130 0v-42a65.0 8 0 0 0-130 0a65.0 8 0 0 0 130 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+<text x="305" y="458" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Extension on</text>
+<path d="M390.0 426.0v42a65.0 8 0 0 0 130 0v-42a65.0 8 0 0 0-130 0a65.0 8 0 0 0 130 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+<text x="455" y="458" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Last chapter</text>
+<path d="M536.0 426.0v42a69.0 8 0 0 0 138 0v-42a69.0 8 0 0 0-138 0a69.0 8 0 0 0 138 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+<text x="605" y="458" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Chapters waiting</text>
+<path d="M692.5 426.0v42a57.5 8 0 0 0 115 0v-42a57.5 8 0 0 0-115 0a57.5 8 0 0 0 115 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+<text x="750" y="458" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Novel list</text>
+<rect x="125.0" y="670.0" width="150" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="200" y="693" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Home tab</text>
+<text x="200" y="711" font-size="13" font-weight="400" fill="#172554" text-anchor="middle">setup and account</text>
+<rect x="300.0" y="670.0" width="140" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="370" y="693" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Share menu</text>
+<text x="370" y="711" font-size="13" font-weight="400" fill="#172554" text-anchor="middle">iPhone, iPad</text>
+<rect x="462.5" y="670.0" width="165" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="545" y="693" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Library tab</text>
+<text x="545" y="711" font-size="13" font-weight="400" fill="#172554" text-anchor="middle">same page and code</text>
+<rect x="665.0" y="670.0" width="130" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="730" y="702" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Widget</text>
+<path d="M445.0 761.0v44a95.0 8 0 0 0 190 0v-44a95.0 8 0 0 0-190 0a95.0 8 0 0 0 190 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+<text x="540" y="785" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Database</text>
+<text x="540" y="803" font-size="13" font-weight="400" fill="#451a03" text-anchor="middle">library copy per account</text>
+<rect x="1002.0" y="196.0" width="160" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="1082" y="219" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Keycloak</text>
+<text x="1082" y="237" font-size="13" font-weight="400" fill="#172554" text-anchor="middle">Google and Apple</text>
+<rect x="1002.0" y="422.0" width="160" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="1082" y="454" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Novel Tracker API</text>
+<path d="M1007.0 602.0v50a75.0 8 0 0 0 150 0v-50a75.0 8 0 0 0-150 0a75.0 8 0 0 0 150 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+<text x="1082" y="629" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">PostgreSQL</text>
+<text x="1082" y="647" font-size="13" font-weight="400" fill="#451a03" text-anchor="middle">library copy</text>
+<text x="238" y="92" font-size="13" font-weight="400" fill="#44403c" text-anchor="start" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">page you read</text>
+<text x="300" y="165" font-size="13" font-weight="400" fill="#44403c" text-anchor="middle" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">chapter</text>
+<text x="302" y="257" font-size="13" font-weight="400" fill="#44403c" text-anchor="middle" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">edits</text>
+<text x="56" y="346" font-size="13" font-weight="400" fill="#44403c" text-anchor="middle" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">page</text>
+<text x="56" y="364" font-size="13" font-weight="400" fill="#44403c" text-anchor="middle" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">you share</text>
+<text x="150" y="541" font-size="13" font-weight="400" fill="#44403c" text-anchor="middle" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">every part</text>
+<text x="150" y="559" font-size="13" font-weight="400" fill="#44403c" text-anchor="middle" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">of the app</text>
+<text x="907" y="161" font-size="13" font-weight="400" fill="#44403c" text-anchor="middle" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">sign-in and sync,</text>
+<text x="907" y="179" font-size="13" font-weight="400" fill="#44403c" text-anchor="middle" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">every browser</text>
+<text x="907" y="677" font-size="13" font-weight="400" fill="#44403c" text-anchor="middle" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">sign-in and sync</text>
+<rect x="90" y="857" width="34" height="22" rx="5" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="134" y="873" font-size="14" font-weight="400" fill="#1c1917" text-anchor="start">does work</text>
+<path d="M245.0 863.0v10a17.0 8 0 0 0 34 0v-10a17.0 8 0 0 0-34 0a17.0 8 0 0 0 34 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+<text x="262" y="879" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle"></text>
+<text x="289" y="873" font-size="14" font-weight="400" fill="#1c1917" text-anchor="start">stores data</text>
+<path d="M410 868H452" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="464" y="873" font-size="14" font-weight="400" fill="#1c1917" text-anchor="start">passes data</text>
+<path d="M590 868H632" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)" stroke-dasharray="6 5"/>
+<text x="644" y="873" font-size="14" font-weight="400" fill="#1c1917" text-anchor="start">Safari’s shortcut to the app</text>
+</svg>
