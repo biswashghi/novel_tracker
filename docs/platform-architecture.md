@@ -117,6 +117,29 @@ OAuth protocol behavior is also shared in `src/lib/auth.js`: PKCE generation,
 state validation, token exchange, refresh, account switching, and persisted
 session state do not depend on a particular browser.
 
+## Novel states
+
+![State diagram of a novel: how it enters the library, the four parts of its state that change independently while it is there, and how it is deleted, restored and removed](novel-states.svg)
+
+- **Place:** the most recent read is the bookmark, even when it is an earlier
+  chapter. Saving a novel's own page records no chapter.
+- **Status:** starts as Reading unless the reader picks another when saving.
+  Reading a chapter doesn't change it.
+- **Card:** a linked novel is shown on another novel's card (`aliasOf`), for one
+  work read on several sites.
+- **New chapters:** not synced. A novel stays Not checked when its site has no
+  chapter list the app can read. After a restore it is checked again.
+- **Deleted:** the novel keeps its details for 30 days so it can be restored.
+  Restore is offered for 29, so it never reaches a server that has already
+  removed the novel. Each restore raises the novel's `generation`, which stops
+  changes made before the delete from applying to it. Saving a deleted novel
+  again makes a new one.
+- **Waiting to be added:** see [Share menu](#share-menu). If the novel is already
+  in the library, the shared chapter is added to it.
+
+Title, notes, tags, rating and cover are details, not states. **Auto** and
+**Manual** describe the site, not the novel.
+
 ## Platform boundary
 
 `src/lib/extension-api.js` is the narrow WebExtension API compatibility layer.
