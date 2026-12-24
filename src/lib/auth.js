@@ -1,4 +1,4 @@
-import { getExtensionApi, getStorageLocal } from "./extension-api.js";
+import { containingAppPlatform, getExtensionApi, getStorageLocal } from "./extension-api.js";
 import { getAuthPlatform } from "./auth-platform.js";
 import { platformFetch } from "./platform-http.js";
 import { AUTH_PROVIDERS, AUTH_ISSUER } from "./config.js";
@@ -106,7 +106,9 @@ async function exchangeToken(parameters) {
   });
   if (!response.ok) {
     const detail = await response.text();
-    throw new Error(`Sign-in token exchange failed (${response.status}): ${detail.slice(0, 160)}`);
+    const error = new Error(`Sign-in token exchange failed (${response.status}): ${detail.slice(0, 160)}`);
+    error.refused = response.status === 400 || response.status === 401;
+    throw error;
   }
   return response.json();
 }
@@ -156,6 +158,7 @@ function endServerSession(refreshToken) {
  */
 async function appOwnsSession(platform) {
   if (platform.kind !== "safari-native") return false;
+  if (containingAppPlatform()) return true;
   try {
     return (await getExtensionApi()?.runtime?.getPlatformInfo?.())?.os === "ios";
   } catch {
@@ -391,6 +394,8 @@ async function refreshTokens(session, platform) {
     await persistSafariSession(auth.active, platform);
     return auth.active.accessToken;
   } catch (error) {
+    // Offline or a server fault: the session may still be good, so keep it.
+    if (!error.refused) throw error;
     const current = await readAuth();
     if (sameSession(current.active, session)) {
       current.active = null;

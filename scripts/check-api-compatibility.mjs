@@ -95,7 +95,7 @@ export function compareWithBase(current, base, source) {
 export function main() {
   const current = readRegistry(readFileSync(registryPath, "utf8"), registryPath);
   assert.equal(current.current, API_VERSION, "code API version and registry current version differ");
-  const safariApp = readFileSync("safari-native/SafariAppViewController.swift", "utf8");
+  const safariApp = readFileSync("safari-native/AppAccount.swift", "utf8");
   assert.ok(safariApp.includes(`private let apiVersion = "${API_VERSION}"`), "native Safari app API version differs");
   for (const [id, contract] of Object.entries(API_CONTRACTS)) {
     assert.ok(current.versions[id], `code implements ${id}, but the API registry does not`);

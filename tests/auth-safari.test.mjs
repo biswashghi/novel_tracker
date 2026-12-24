@@ -11,6 +11,7 @@ let keychainError = null;
 const nativeLog = [];
 const logouts = [];
 let refreshGate = null;
+let httpFailure = null;
 let issued = 0;
 let os = "ios";
 
@@ -34,6 +35,7 @@ function session(subject, overrides = {}) {
 }
 
 async function handleHttp(message) {
+  if (httpFailure) return httpFailure;
   const url = new URL(message.url);
   if (url.pathname.endsWith("/logout")) {
     logouts.push(new URLSearchParams(message.body).get("refresh_token"));
@@ -101,6 +103,7 @@ test.beforeEach(() => {
   nativeLog.length = 0;
   logouts.length = 0;
   refreshGate = null;
+  httpFailure = null;
   os = "ios";
 });
 
@@ -229,4 +232,17 @@ test("canceling a pending Safari switch ends only the new session and restores t
   assert.equal(result.needsAccountConfirmation, false);
   assert.deepEqual(keychain, active);
   assert.deepEqual(logouts, ["refresh-other"]);
+});
+
+test("only a refused refresh ends the session, not being offline", async () => {
+  keychain = session("apple-reader", { expiresAt: Date.now() - 1000 });
+  httpFailure = { error: "The Internet connection appears to be offline." };
+  await assert.rejects(() => auth.getAccessToken(), /offline/);
+  assert.equal(keychain.subject, "apple-reader");
+  assert.equal((await auth.getAccountStatus()).signedIn, true);
+
+  httpFailure = { status: 400, body: '{"error":"invalid_grant"}' };
+  await assert.rejects(() => auth.getAccessToken(), /400/);
+  assert.equal(keychain, null);
+  assert.equal((await auth.getAccountStatus()).signedIn, false);
 });

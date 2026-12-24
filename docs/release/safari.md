@@ -3,6 +3,8 @@
 The Safari app and extension require macOS 12.0 (Monterey) or later on Mac.
 The `macos_minimum` setting in `scripts/package-safari.sh` applies to both
 Debug and Release builds. The iOS and iPadOS deployment targets are separate.
+The widget needs iOS 17 or macOS 14 (`scripts/apple-app-targets.rb`); the Mac app
+still runs on older versions without it.
 Run `make safari-test` to compile both Apple platforms without signing.
 
 Common preparation (run locally before packaging):
@@ -54,7 +56,11 @@ certificates. It fails with an explicit message if no matching certificate
 exists; a misleading P12 filename cannot substitute for a matching identity.
 Fastlane then creates
 or repairs dedicated CI-managed iOS and macOS App Store profiles for the
-containing app and extension, bound to the Apple Distribution certificate. It
+containing app, extension and widget, bound to the Apple Distribution
+certificate. The widget has its own bundle id,
+`app.noveltracker.extension.Widget`; the first release that includes it registers
+that id, so the App Store Connect API key needs permission to create identifiers
+(or add the id by hand first). It needs no App Group or other capability. Fastlane
 configures only the Release targets for explicit signing; Debug/local
 development remains automatic. This avoids Apple's Xcode-managed profiles,
 which cannot be selected by a manually signed CI archive:
@@ -126,11 +132,11 @@ Notes:
   on every future upload.
 - The Safari build removes the unsupported WebExtension identity permission,
   bundles its background worker as a classic script, and configures a shared
-  Keychain group for the app and extension.
+  Keychain group for the app, extension and widget.
 - On iOS/iPadOS, launch the Novel Tracker app and complete Google sign-in in
   Apple's authentication sheet; the Safari extension then imports that session.
-- In Xcode, select the same development team for the containing app and both
-  extension targets so the generated Keychain access-group entitlement is
+- In Xcode, select the same development team for the containing app, extension
+  and widget targets so the generated Keychain access-group entitlement is
   signed consistently.
 - Verify sign-in, extension enablement, token refresh, and sign-out on a
   physical iPhone or iPad before archiving.

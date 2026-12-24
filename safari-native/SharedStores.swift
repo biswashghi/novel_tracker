@@ -1,0 +1,140 @@
+import Foundation
+import Security
+
+/// Small JSON records shared by the app, the Safari extension and the widget
+/// through one keychain access group.
+enum SharedKeychain {
+    static func read(service: String, account: String) throws -> Data? {
+        var query = item(service, account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else { throw failure(status) }
+        return data
+    }
+
+    static func write(_ data: Data, service: String, account: String) throws {
+        let query = item(service, account)
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecSuccess { return }
+        guard status == errSecItemNotFound else { throw failure(status) }
+        removeLegacyCopy(service, account)
+        let added = SecItemAdd(query.merging(attributes) { $1 } as CFDictionary, nil)
+        guard added == errSecSuccess else { throw failure(added) }
+    }
+
+    static func delete(service: String, account: String) throws {
+        removeLegacyCopy(service, account)
+        let status = SecItemDelete(item(service, account) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw failure(status) }
+    }
+
+    private static func item(_ service: String, _ account: String) -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        if let group = Bundle.main.object(forInfoDictionaryKey: "NovelTrackerKeychainAccessGroup") as? String, !group.isEmpty {
+            query[kSecAttrAccessGroup as String] = group
+        }
+#if os(macOS)
+        // Without this a Mac item belongs to the program that made it, and the
+        // app can't read the session the extension saved.
+        query[kSecUseDataProtectionKeychain as String] = true
+#endif
+        return query
+    }
+
+    /// Mac versions up to 1.6 saved the extension's items without sharing them.
+    /// Only the extension that made such an item can remove it without a prompt.
+    private static func removeLegacyCopy(_ service: String, _ account: String) {
+#if os(macOS)
+        guard Bundle.main.bundlePath.hasSuffix(".appex") else { return }
+        var query = item(service, account)
+        query[kSecUseDataProtectionKeychain as String] = nil
+        SecItemDelete(query as CFDictionary)
+#endif
+    }
+
+    private static func failure(_ status: OSStatus) -> NSError {
+        NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+    }
+}
+
+/// The signed-in session. Token refresh, sign-in and sign-out on either side
+/// update this one copy.
+enum SharedSession {
+    private static let service = "app.noveltracker.auth"
+    private static let account = "keycloak-session"
+    private static let fields = Set(["accessToken", "refreshToken", "idToken", "expiresAt", "subject", "email", "name", "provider"])
+
+    static func read() throws -> [String: Any]? {
+        guard let data = try SharedKeychain.read(service: service, account: account) else { return nil }
+        guard let session = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Invalid() }
+        return session
+    }
+
+    static func write(_ session: [String: Any]) throws {
+        guard
+            session["accessToken"] is String,
+            session["refreshToken"] is String,
+            session["expiresAt"] is NSNumber,
+            session["subject"] is String,
+            Set(session.keys).isSubset(of: fields)
+        else { throw Invalid() }
+        try SharedKeychain.write(JSONSerialization.data(withJSONObject: session), service: service, account: account)
+    }
+
+    static func clear() throws {
+        try SharedKeychain.delete(service: service, account: account)
+    }
+
+    struct Invalid: LocalizedError {
+        var errorDescription: String? { "The shared authentication session is invalid" }
+    }
+}
+
+/// The chapter most recently saved or followed in Safari. The app and widget
+/// can't read the extension's storage, so the extension hands it over here.
+enum LastTrackedStore {
+    private static let service = "app.noveltracker.status"
+    private static let account = "last-tracked"
+
+    static func validated(_ value: Any?) -> [String: String]? {
+        guard let status = value as? [String: Any],
+              Set(status.keys).isSubset(of: ["title", "chapterLabel", "chapterUrl", "source", "at"]),
+              let title = status["title"] as? String, title.count <= 300,
+              let chapterLabel = status["chapterLabel"] as? String, chapterLabel.count <= 300,
+              let chapterUrl = status["chapterUrl"] as? String, chapterUrl.count <= 2048,
+              let url = URL(string: chapterUrl), ["http", "https"].contains(url.scheme ?? ""),
+              let source = status["source"] as? String, ["auto", "manual"].contains(source),
+              let at = status["at"] as? String, at.count <= 40
+        else { return nil }
+        return ["title": title, "chapterLabel": chapterLabel, "chapterUrl": chapterUrl, "source": source, "at": at]
+    }
+
+    static func read() -> [String: String]? {
+        guard let data = try? SharedKeychain.read(service: service, account: account) else { return nil }
+        return validated(try? JSONSerialization.jsonObject(with: data))
+    }
+
+    static func write(_ status: [String: String]) throws {
+        try SharedKeychain.write(JSONSerialization.data(withJSONObject: status), service: service, account: account)
+    }
+}
+
+extension ISO8601DateFormatter {
+    /// The format of JavaScript's `Date.toISOString()`.
+    static func javaScriptDate(_ value: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: value)
+    }
+}

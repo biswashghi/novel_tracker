@@ -150,6 +150,8 @@ handler_path="$generated_app_dir/Shared (Extension)/SafariWebExtensionHandler.sw
 cp \
   "$root_dir/safari-native/SafariWebExtensionHandler.swift" \
   "$handler_path"
+cp "$root_dir/safari-native/iOS/SceneDelegate.swift" "$generated_app_dir/iOS (App)/SceneDelegate.swift"
+cp "$root_dir/safari-native/macOS/AppDelegate.swift" "$generated_app_dir/macOS (App)/AppDelegate.swift"
 
 app_controller_path="$generated_app_dir/Shared (App)/ViewController.swift"
 
@@ -193,6 +195,7 @@ shared_keychain_group='$(AppIdentifierPrefix)app.noveltracker.shared'
 for target in \
   "iOS (App)" \
   "iOS (Extension)" \
+  "macOS (App)" \
   "macOS (Extension)"
 do
   entitlements_path="$generated_app_dir/$target/NovelTracker.entitlements"
@@ -233,47 +236,28 @@ done
 echo "Configured shared Keychain access"
 
 # ---------------------------------------------------------------------------
-# iOS OAuth callback URL
+# noveltracker:// links: the iOS OAuth callback, and widget taps
 # ---------------------------------------------------------------------------
 
 ios_app_info="$generated_app_dir/iOS (App)/Info.plist"
+macos_app_info="$generated_app_dir/macOS (App)/Info.plist"
 
-if /usr/libexec/PlistBuddy \
-    -c 'Print :CFBundleURLTypes' \
-    "$ios_app_info" >/dev/null 2>&1
-then
+for app_info in "$ios_app_info" "$macos_app_info"; do
+  /usr/libexec/PlistBuddy -c 'Delete :CFBundleURLTypes' "$app_info" >/dev/null 2>&1 || true
   /usr/libexec/PlistBuddy \
-    -c 'Delete :CFBundleURLTypes' \
-    "$ios_app_info"
-fi
+    -c 'Add :CFBundleURLTypes array' \
+    -c 'Add :CFBundleURLTypes:0 dict' \
+    -c 'Add :CFBundleURLTypes:0:CFBundleURLName string app.noveltracker.oauth' \
+    -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' \
+    -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string noveltracker' \
+    "$app_info"
+done
 
-/usr/libexec/PlistBuddy \
-  -c 'Add :CFBundleURLTypes array' \
-  "$ios_app_info"
-
-/usr/libexec/PlistBuddy \
-  -c 'Add :CFBundleURLTypes:0 dict' \
-  "$ios_app_info"
-
-/usr/libexec/PlistBuddy \
-  -c 'Add :CFBundleURLTypes:0:CFBundleURLName string app.noveltracker.oauth' \
-  "$ios_app_info"
-
-/usr/libexec/PlistBuddy \
-  -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' \
-  "$ios_app_info"
-
-/usr/libexec/PlistBuddy \
-  -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string noveltracker' \
-  "$ios_app_info"
-
-echo "Configured iOS OAuth callback"
+echo "Configured noveltracker:// links"
 
 # ---------------------------------------------------------------------------
 # macOS App Store metadata
 # ---------------------------------------------------------------------------
-
-macos_app_info="$generated_app_dir/macOS (App)/Info.plist"
 
 if /usr/libexec/PlistBuddy \
     -c 'Print :LSApplicationCategoryType' \
@@ -357,6 +341,10 @@ node --input-type=module -e '
     [
       "iOS (Extension)/Info.plist",
       "iOS (Extension)/NovelTracker.entitlements"
+    ],
+    [
+      "macOS (App)/Info.plist",
+      "macOS (App)/NovelTracker.entitlements"
     ],
     [
       "macOS (Extension)/Info.plist",
@@ -582,6 +570,10 @@ node --input-type=module -e '
   "$marketing_version" \
   "$build_number" \
   "$macos_minimum"
+
+# After the patches above: the widget takes its version, build number and
+# signing from the finished extension targets.
+bundle exec ruby "$root_dir/scripts/apple-app-targets.rb" "$generated_app_dir" "$root_dir/safari-native"
 
 echo "Configured Xcode project:"
 echo "  Apple team:        $apple_team_id"

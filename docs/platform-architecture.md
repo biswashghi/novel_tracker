@@ -112,6 +112,33 @@ app controller and extension handler with maintained implementations under
 `safari-native/`, adds the callback URL scheme, and configures shared Keychain
 entitlements.
 
+### Library in the app
+
+Signed-in readers get the library page inside the app on iPhone, iPad and Mac.
+The app has no copy of the page: `LibraryHost` serves the files of the Safari
+extension embedded in the same app to a web view, under
+`novel-tracker-app://library/`. `safari-native/app-bridge.js` stands in for the
+WebExtension API there and `background.js` runs in the same page, so storage,
+sync and merge rules are the shared ones.
+
+- The app is one more synced device, not a view of Safari's storage: the two
+  meet through the account. Without an account the app shows a sign-in prompt.
+- Each account has its own database in Application Support, so two accounts can
+  never merge. Tokens are not in it; the shared keychain holds the only session.
+- The page can request only the API, the identity provider and the hosts in the
+  extension's `host_permissions`, and only scripts from the app itself run.
+
+### Widget
+
+The Continue reading widget reads a small snapshot the app writes to the shared
+keychain group whenever its library changes, plus the chapter the extension
+tracked last if that is newer. No snapshot means signed out. A tap opens
+`noveltracker://continue?id=…`, which the app resolves against its own snapshot,
+so a link from elsewhere can't choose the address.
+
+`scripts/apple-app-targets.rb` adds these sources and the widget targets to the
+converter's project.
+
 `npm run package:safari` always converts into a temporary directory and emits a
 versioned Xcode-project ZIP under `release/`. This prevents regeneration from
 overwriting developer-team, signing, or other local settings in an existing

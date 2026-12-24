@@ -1,18 +1,16 @@
 
 import AuthenticationServices
-import CryptoKit
-import Security
-import WebKit
-
-
 import SafariServices
+import WebKit
 
 #if os(iOS)
 import UIKit
 typealias PlatformViewController = UIViewController
+typealias PlatformView = UIView
 #else
 import Cocoa
 typealias PlatformViewController = NSViewController
+typealias PlatformView = NSView
 #endif
 
 #if os(iOS)
@@ -58,7 +56,7 @@ private final class SafariGuideImage: UIView {
 }
 
 // Matches the light paper-and-copper palette in src/tokens.css.
-private enum AppTheme {
+enum AppTheme {
     static let paper = UIColor(red: 246/255, green: 243/255, blue: 238/255, alpha: 1)
     static let sheet = UIColor(red: 255/255, green: 253/255, blue: 250/255, alpha: 1)
     static let ink = UIColor(red: 21/255, green: 52/255, blue: 59/255, alpha: 1)
@@ -76,8 +74,7 @@ private let extensionBundleIdentifier = "app.noveltracker.extension.Extension"
 // Filled from the site registry by scripts/safari-controller.mjs during packaging.
 private let autoTrackedSites: [String] = [] /* SITE_NAMES */
 
-/// Written by the extension (SafariWebExtensionHandler's LastTrackedStore)
-/// after each save or followed chapter.
+/// Written by the extension after each save or followed chapter.
 private struct LastTracked {
     let title: String
     let chapterLabel: String
@@ -86,22 +83,9 @@ private struct LastTracked {
     let at: Date
 
     static func read() -> LastTracked? {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "app.noveltracker.status",
-            kSecAttrAccount as String: "last-tracked",
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        if let group = Bundle.main.object(forInfoDictionaryKey: "NovelTrackerKeychainAccessGroup") as? String, !group.isEmpty {
-            query[kSecAttrAccessGroup as String] = group
-        }
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data,
-              let value = try? JSONSerialization.jsonObject(with: data) as? [String: String],
+        guard let value = LastTrackedStore.read(),
               let url = value["chapterUrl"].flatMap(URL.init(string:)),
-              let at = value["at"].flatMap({ ISO8601DateFormatter.withFractionalSeconds.date(from: $0) })
+              let at = value["at"].flatMap(ISO8601DateFormatter.javaScriptDate)
         else { return nil }
         return LastTracked(
             title: value["title"] ?? "",
@@ -113,82 +97,8 @@ private struct LastTracked {
     }
 }
 
-private extension ISO8601DateFormatter {
-    static let withFractionalSeconds: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
-}
-private let issuer = "https://auth.novel.bghimire.com/realms/novel-tracker"
-private let apiBaseURL = "https://api.novel.bghimire.com"
-private let apiVersion = "v1"
-private let clientID = "novel-tracker-extension"
-private let callbackURL = "noveltracker://oauth/callback"
-
-/// Mirrors `AUTH_PROVIDERS` in src/lib/config.js. Both providers are brokered
-/// by Keycloak, so one authorization-code + PKCE flow serves both and only
-/// `kc_idp_hint` differs — the app and the extension sign in the same way.
-///
-/// Sign in with Apple is required by App Store guideline 4.8. Because it is
-/// brokered rather than native, the same account also works from Chrome and
-/// Firefox, where a native Apple flow would not exist.
-struct SignInProvider {
-    let id: String
-    let label: String
-    let idpHint: String
-}
-
-let signInProviders = [
-    SignInProvider(id: "google", label: "Sign in with Google", idpHint: "google"),
-    SignInProvider(id: "apple", label: "Sign in with Apple", idpHint: "apple")
-]
-
-private enum AppSessionStore {
-    static let service = "app.noveltracker.auth"
-    static let account = "keycloak-session"
-
-    static func read() throws -> [String: Any]? {
-        var query = baseQuery()
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = result as? Data else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
-        return try JSONSerialization.jsonObject(with: data) as? [String: Any]
-    }
-
-    static func write(_ session: [String: Any]) throws {
-        let data = try JSONSerialization.data(withJSONObject: session)
-        let query = baseQuery()
-        let attributes: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
-        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            var add = query
-            attributes.forEach { add[$0.key] = $0.value }
-            let addStatus = SecItemAdd(add as CFDictionary, nil)
-            guard addStatus == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(addStatus)) }
-        } else if status != errSecSuccess { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
-    }
-
-    static func clear() throws {
-        let status = SecItemDelete(baseQuery() as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
-    }
-
-    private static func baseQuery() -> [String: Any] {
-        var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
-        if let group = Bundle.main.object(forInfoDictionaryKey: "NovelTrackerKeychainAccessGroup") as? String, !group.isEmpty {
-            query[kSecAttrAccessGroup as String] = group
-        }
-        return query
-    }
-}
-
-class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
+class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMessageHandler {
     @IBOutlet var webView: WKWebView!
-    private var authenticationSession: ASWebAuthenticationSession?
 #if os(iOS)
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
@@ -238,6 +148,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
             name: UIApplication.didBecomeActiveNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(self, selector: #selector(accountChanged), name: AppAccount.changed, object: nil)
 #else
         webView.navigationDelegate = self
         webView.configuration.userContentController.add(self, name: "controller")
@@ -465,7 +376,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         accountTitleLabel.textColor = AppTheme.ink
 
         let accountNoteLabel = UILabel()
-        accountNoteLabel.text = "Optional. Your library works without an account; sign in to keep it in step on your other devices and browsers."
+        accountNoteLabel.text = "Optional. Your library works without an account; sign in to see it in this app and keep it in step on your other devices and browsers."
         accountNoteLabel.font = .preferredFont(forTextStyle: .subheadline)
         accountNoteLabel.adjustsFontForContentSizeCategory = true
         accountNoteLabel.textColor = AppTheme.muted
@@ -908,7 +819,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     }
 
     private func refreshIOSView(message: String? = nil) {
-        let session = try? AppSessionStore.read()
+        let session = AppAccount.shared.session
         let signedIn = session != nil
 
         let identity =
@@ -966,115 +877,26 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
 
     private func signIn(provider: SignInProvider) {
         setSignInEnabled(false)
-        let verifier = randomValue(byteCount: 48)
-        let state = randomValue(byteCount: 24)
-        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
-        var parts = URLComponents(string: "\(issuer)/protocol/openid-connect/auth")!
-        parts.queryItems = [
-            .init(name: "client_id", value: clientID), .init(name: "redirect_uri", value: callbackURL),
-            .init(name: "response_type", value: "code"), .init(name: "scope", value: "openid profile email offline_access"),
-            .init(name: "state", value: state), .init(name: "nonce", value: randomValue(byteCount: 24)),
-            .init(name: "code_challenge", value: challenge), .init(name: "code_challenge_method", value: "S256"),
-            .init(name: "kc_idp_hint", value: provider.idpHint)
-        ]
-        let session = ASWebAuthenticationSession(url: parts.url!, callbackURLScheme: "noveltracker") { [weak self] url, error in
-            DispatchQueue.main.async { self?.setSignInEnabled(true) }
-            guard let self else { return }
-            if let error { return DispatchQueue.main.async { self.refreshIOSView(message: error.localizedDescription) } }
-            guard let url, let values = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                  values.queryItems?.first(where: { $0.name == "state" })?.value == state,
-                  let code = values.queryItems?.first(where: { $0.name == "code" })?.value else {
-                return DispatchQueue.main.async { self.refreshIOSView(message: "The authorization response could not be verified. Please try again.") }
-            }
-            self.exchange(code: code, verifier: verifier, provider: provider)
-        }
-        session.presentationContextProvider = self
-        session.prefersEphemeralWebBrowserSession = false
-        authenticationSession = session
-        if !session.start() {
-            setSignInEnabled(true)
-            refreshIOSView(message: "Could not open \(provider.label).")
+        Task {
+            defer { setSignInEnabled(true) }
+            do { try await AppAccount.shared.signIn(with: provider, from: view.window) }
+            catch ASWebAuthenticationSessionError.canceledLogin { refreshIOSView() }
+            catch { refreshIOSView(message: "Sign-in failed: \(error.localizedDescription)") }
         }
     }
 
-    private func exchange(code: String, verifier: String, provider: SignInProvider) {
-        var request = URLRequest(url: URL(string: "\(issuer)/protocol/openid-connect/token")!)
-        request.httpMethod = "POST"
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = formEncoded(["grant_type": "authorization_code", "client_id": clientID, "redirect_uri": callbackURL, "code": code, "code_verifier": verifier]).data(using: .utf8)
-        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
-            guard let self else { return }
-            do {
-                if let error { throw error }
-                guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode), let data else { throw OAuthError.tokenExchange }
-                guard let tokens = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let access = tokens["access_token"] as? String, let refresh = tokens["refresh_token"] as? String else { throw OAuthError.tokenExchange }
-                let idToken = tokens["id_token"] as? String ?? ""
-                let claims = decodeJWT(idToken.isEmpty ? access : idToken)
-                let expires = (tokens["expires_in"] as? NSNumber)?.doubleValue ?? 300
-                try AppSessionStore.write([
-                    "accessToken": access, "refreshToken": refresh, "idToken": idToken,
-                    "expiresAt": Date().timeIntervalSince1970 * 1000 + max(0, expires - 30) * 1000,
-                    "subject": claims["sub"] as? String ?? "", "email": claims["email"] as? String ?? "",
-                    "name": claims["name"] as? String ?? claims["preferred_username"] as? String ?? "",
-                    // Keycloak's `provider` claim when the mapper is present,
-                    // otherwise the button that was tapped. The extension reads
-                    // this out of the shared keychain session, and account
-                    // deletion needs it to know whether to revoke an Apple grant.
-                    "provider": claims["provider"] as? String ?? provider.id
-                ])
-                DispatchQueue.main.async { self.refreshIOSView() }
-            } catch { DispatchQueue.main.async { self.refreshIOSView(message: "Sign-in failed: \(error.localizedDescription)") } }
-        }.resume()
-    }
+    @objc private func accountChanged() { refreshIOSView() }
 
-    @objc private func signOut() { do { try AppSessionStore.clear(); refreshIOSView() } catch { refreshIOSView(message: error.localizedDescription) } }
+    @objc private func signOut() {
+        do { try AppAccount.shared.signOut() } catch { refreshIOSView(message: error.localizedDescription) }
+    }
 
     // MARK: - Account deletion
-
-    /// Keycloak access tokens are short-lived (minutes), and the reader may have
-    /// left this screen open far longer than that, so the stored token is
-    /// refreshed before use rather than sent straight to a 401.
-    private func withAccessToken(_ completion: @escaping (Result<String, Error>) -> Void) {
-        guard let session = try? AppSessionStore.read(),
-              let access = session["accessToken"] as? String,
-              let refresh = session["refreshToken"] as? String else {
-            return completion(.failure(OAuthError.notSignedIn))
-        }
-
-        let expiresAt = (session["expiresAt"] as? NSNumber)?.doubleValue ?? 0
-        if Date().timeIntervalSince1970 * 1000 < expiresAt { return completion(.success(access)) }
-
-        var request = URLRequest(url: URL(string: "\(issuer)/protocol/openid-connect/token")!)
-        request.httpMethod = "POST"
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = formEncoded([
-            "grant_type": "refresh_token", "client_id": clientID, "refresh_token": refresh
-        ]).data(using: .utf8)
-
-        URLSession.shared.dataTask(with: request) { data, response, error in
-            if let error { return completion(.failure(error)) }
-            guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode), let data,
-                  let tokens = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let refreshed = tokens["access_token"] as? String else {
-                return completion(.failure(OAuthError.tokenExchange))
-            }
-
-            var updated = session
-            updated["accessToken"] = refreshed
-            updated["refreshToken"] = tokens["refresh_token"] as? String ?? refresh
-            let expires = (tokens["expires_in"] as? NSNumber)?.doubleValue ?? 300
-            updated["expiresAt"] = Date().timeIntervalSince1970 * 1000 + max(0, expires - 30) * 1000
-            try? AppSessionStore.write(updated)
-
-            completion(.success(refreshed))
-        }.resume()
-    }
 
     @objc private func confirmDeleteAccount() {
         let alert = UIAlertController(
             title: "Delete Account?",
-            message: "This permanently deletes your Novel Tracker account and everything synced to it. The library saved in Safari on this device is not removed. This cannot be undone.",
+            message: "This permanently deletes your Novel Tracker account and everything synced to it, including the library in this app. The library saved in Safari on this device is not removed. This cannot be undone.",
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
@@ -1087,55 +909,17 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     private func deleteAccount() {
         deleteAccountButton.isEnabled = false
         refreshIOSView(message: "Deleting your account…")
-
-        withAccessToken { [weak self] result in
-            guard let self else { return }
-
-            func finish(_ message: String) {
-                DispatchQueue.main.async {
-                    self.deleteAccountButton.isEnabled = true
-                    self.refreshIOSView(message: message)
-                }
+        Task {
+            defer { deleteAccountButton.isEnabled = true }
+            do {
+                try await AppAccount.shared.deleteAccount()
+                refreshIOSView(message: "Your account has been deleted.")
+            } catch {
+                refreshIOSView(message: "Could not delete your account: \(error.localizedDescription)")
             }
-
-            guard case let .success(token) = result else {
-                return finish("Could not delete your account. Please sign in again and retry.")
-            }
-
-            var request = URLRequest(url: URL(string: "\(apiBaseURL)/\(apiVersion)/account")!)
-            request.httpMethod = "DELETE"
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            request.setValue(String(apiVersion.dropFirst()), forHTTPHeaderField: "X-Novel-Tracker-API-Version")
-            request.setValue(
-                Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
-                forHTTPHeaderField: "X-Novel-Tracker-Client-Version"
-            )
-            request.setValue("safari-ios-app", forHTTPHeaderField: "X-Novel-Tracker-Client-Platform")
-
-            URLSession.shared.dataTask(with: request) { _, response, error in
-                if let error { return finish("Could not delete your account: \(error.localizedDescription)") }
-                guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
-                    return finish("Could not delete your account. Please try again.")
-                }
-                // The account is gone server-side; the local session must go
-                // too, or the app would keep showing a signed-in state for it.
-                try? AppSessionStore.clear()
-                DispatchQueue.main.async {
-                    self.deleteAccountButton.isEnabled = true
-                    self.refreshIOSView(message: "Your account has been deleted.")
-                }
-            }.resume()
         }
     }
 #endif
-
-    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-#if os(iOS)
-        return view.window ?? UIWindow()
-#else
-        return view.window ?? NSWindow()
-#endif
-    }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
 #if os(macOS)
@@ -1155,23 +939,4 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         }
 #endif
     }
-}
-
-private enum OAuthError: LocalizedError {
-    case tokenExchange
-    case notSignedIn
-
-    var errorDescription: String? {
-        switch self {
-        case .tokenExchange: return "The authentication server rejected the token exchange."
-        case .notSignedIn: return "You are not signed in."
-        }
-    }
-}
-private func randomValue(byteCount: Int) -> String { var bytes = [UInt8](repeating: 0, count: byteCount); _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes); return Data(bytes).base64URL }
-private func formEncoded(_ values: [String: String]) -> String { var components = URLComponents(); components.queryItems = values.map(URLQueryItem.init); return components.percentEncodedQuery ?? "" }
-private func decodeJWT(_ token: String) -> [String: Any] { let parts = token.split(separator: "."); guard parts.count > 1, let data = Data(base64URLEncoded: String(parts[1])), let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }; return value }
-private extension Data {
-    var base64URL: String { base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
-    init?(base64URLEncoded value: String) { var input = value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/"); input += String(repeating: "=", count: (4 - input.count % 4) % 4); self.init(base64Encoded: input) }
 }
