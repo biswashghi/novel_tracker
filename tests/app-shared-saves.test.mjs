@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import vm from "node:vm";
+
+const bridge = await readFile(new URL("../safari-native/app-bridge.js", import.meta.url), "utf8");
+
+/** Runs the app's page with one chapter waiting from the share menu. */
+async function openApp(syncReply) {
+  const calls = [];
+  const waiting = [{ id: "share-1", chapter: JSON.stringify({ title: "Mother of Learning" }) }];
+  const page = {
+    novelTrackerApp: { clientPlatform: "ios", version: "1.0.0", os: "ios" },
+    location: { origin: "null", href: "novel-tracker-app://library/options.html" },
+    webkit: {
+      messageHandlers: {
+        novelTracker: {
+          async postMessage({ op, id }) {
+            if (op === "shared.list") return [...waiting];
+            if (op === "shared.remove") waiting.splice(waiting.findIndex((save) => save.id === id), 1);
+            return {};
+          }
+        }
+      }
+    },
+    fetch() {}, addEventListener() {}, structuredClone, URL, setTimeout, clearTimeout, console: { warn() {} }
+  };
+  vm.runInNewContext(bridge, page);
+  page.browser.runtime.onMessage.addListener((message, _sender, reply) => {
+    calls.push(message.type.replace("novel-tracker:", ""));
+    reply(message.type === "novel-tracker:sync-now" ? syncReply : {});
+    return true;
+  });
+  await page.novelTrackerSync();
+  return { calls, waiting };
+}
+
+test("a shared chapter is added only after a sync, so it can't replace newer details", async () => {
+  const { calls, waiting } = await openApp({ sync: { state: "synced" } });
+  assert.deepEqual(calls, ["sync-now", "library-save-shared", "sync-now"]);
+  assert.equal(waiting.length, 0);
+});
+
+test("a shared chapter keeps waiting when the sync fails", async () => {
+  const { calls, waiting } = await openApp({ error: "offline" });
+  assert.deepEqual(calls, ["sync-now"]);
+  assert.equal(waiting.length, 1);
+});

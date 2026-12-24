@@ -178,11 +178,10 @@ from the site registry's parsers, so a new site works here too. When only a
 link is shared, `ChapterReader.swift` opens it in a hidden web view, on the
 registry's hosts only, and runs the same file once the chapter's text is on the
 page. The share menu can't open the library, so each save waits as its own keychain item
-(`SharedSaves.swift`). The app's page adds them before it syncs, through the same
-save as the toolbar shortcut, clocked at the time of sharing, so a late one never
-overrules a newer bookmark. Known problem: because it is added before the sync,
-a share can still replace newer notes, tags, rating and status when the app's
-copy of the library is out of date.
+(`SharedSaves.swift`). The app's page adds them once a sync has succeeded, then
+syncs again: a save carries the novel's notes, tags, rating and status, which
+must be current first. It uses the same save as the toolbar shortcut, clocked at
+the time of sharing, so a late one never overrules a newer bookmark.
 
 `scripts/apple-app-targets.rb` adds these sources and the widget and share
 targets to the converter's project.

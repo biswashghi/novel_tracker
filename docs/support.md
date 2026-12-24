@@ -84,7 +84,7 @@ Yes, on iPhone and iPad. Sign in to the Novel Tracker app, then on a chapter tap
 row of apps. The title and chapter are filled in from the page. When only a link
 is shared and its page can't be read, for example because the site first shows a
 sign-in or an adult content warning, you add them yourself. The chapter joins
-your library the next time you open the app. Unlike the extension, this saves one
+your library the next time you open the app and it syncs. Unlike the extension, this saves one
 chapter at a time and doesn't follow you as you read.
 
 ### Do I need an account?
