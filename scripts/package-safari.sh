@@ -172,6 +172,18 @@ for source in "$root_dir"/safari-native/Guide/*.png; do
 EOF
 done
 
+# The app's library icon is the extension's own, so the two always match.
+library_icon="$generated_app_dir/Shared (App)/Assets.xcassets/LibraryIcon.imageset"
+mkdir -p "$library_icon"
+node "$root_dir/scripts/library-icon.mjs" > "$library_icon/LibraryIcon.svg"
+cat > "$library_icon/Contents.json" <<EOF
+{
+  "images": [{ "idiom": "universal", "filename": "LibraryIcon.svg" }],
+  "info": { "author": "xcode", "version": 1 },
+  "properties": { "preserves-vector-representation": true, "template-rendering-intent": "template" }
+}
+EOF
+
 echo "Installed Safari native authentication and session bridge"
 
 # Verify the correct handler was copied.
@@ -573,6 +585,9 @@ node --input-type=module -e '
 
 # After the patches above: the widget takes its version, build number and
 # signing from the finished extension targets.
+mkdir -p "$generated_app_dir/Native"
+node "$root_dir/scripts/share-page.mjs" > "$generated_app_dir/Native/share-page.js"
+node "$root_dir/scripts/share-page.mjs" --sites > "$generated_app_dir/Native/share-sites.json"
 bundle exec ruby "$root_dir/scripts/apple-app-targets.rb" "$generated_app_dir" "$root_dir/safari-native"
 
 echo "Configured Xcode project:"

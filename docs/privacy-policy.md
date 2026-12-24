@@ -18,7 +18,7 @@ image URL to display the cover and remembers the lookup only while the
 library is open. Turn off **Find missing covers** in Settings to stop these
 page requests.
 
-**Use shared chapter checks** is optional and off by default on each device.
+**Shared chapter checks** is optional and off by default on each device.
 When signed in, the extension sends the site and public book identifier to
 Novel Tracker with the authenticated request. This can reveal reading interests.
 The request omits bookmarks and reading history. The shared catalog keeps
@@ -37,7 +37,9 @@ On iPhone, iPad and Mac, the Safari extension also shares the most recently
 tracked chapter (novel title, chapter label, chapter URL and when it was read)
 with the Novel Tracker app and its widget on the same device, through that
 device's keychain, so they can show it. It is replaced on each save, never leaves
-the device, and is not sent to Novel Tracker servers.
+the device, and is not sent to Novel Tracker servers. The same keychain records
+whether the extension is on, so the share menu can say if a novel is tracked
+automatically.
 
 After signing in, the Novel Tracker app for iPhone, iPad and Mac also shows the
 reader's synced library. It keeps a copy for each account in the app's own
@@ -48,6 +50,13 @@ removes the widget's copy and keeps the library copy for the next sign-in;
 deleting the account from the app removes both. Removing the app from an iPhone
 or iPad also removes the library copy. As the extension does in a browser, the app contacts supported
 reading sites directly for covers and new chapters, without cookies.
+
+On iPhone and iPad, choosing **Novel Tracker** in the share menu reads the
+page's address and, in Safari, its title, chapter and cover link, only when the
+reader chooses it. When only a link to a supported site is shared, it opens that
+page out of sight, without cookies, to read the same details. What the reader
+saves waits in the device's keychain until the app adds it to their library, and
+then syncs like any other chapter.
 
 If a reader chooses **Sign in with Google** or **Sign in with Apple**, Novel
 Tracker receives the account identifier, name, and email supplied through

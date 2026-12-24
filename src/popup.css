@@ -139,17 +139,21 @@ svg {
 }
 
 .library-button {
-  width: 34px;
   height: 34px;
+  padding: 0 11px 0 9px;
 
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
 
   background: var(--sheet);
-  color: var(--muted);
+  color: var(--copper-ink);
+
+  font-size: 0.78rem;
+  font-weight: 650;
 
   transition:
     background-color var(--fast) var(--ease-out),
@@ -158,8 +162,8 @@ svg {
 }
 
 .library-button svg {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
 }
 
 .library-button:hover {
@@ -265,17 +269,8 @@ body.existing-novel .current-page-icon {
   }
 }
 
-.context-spark {
+.current-page-card .tracking-tag {
   margin-left: auto;
-
-  color: var(--copper);
-}
-
-.context-spark svg {
-  width: 14px;
-  height: 14px;
-
-  opacity: 0.6;
 }
 
 /* =========================================================
@@ -486,32 +481,8 @@ body.existing-novel .current-page-icon {
   color: var(--danger);
 }
 
-/* After-save guidance: a sentence to read rather than a glanceable state,
-   so it gets a tinted box and body weight instead of bold status text. */
-.status.tracking,
-.status.manual {
-  padding: 9px 11px;
-
-  border-radius: var(--radius-sm);
-
-  color: var(--ink);
-
-  font-size: 0.8rem;
-
-  animation: rise var(--base) var(--ease-out) both;
-}
-
-.status.tracking {
-  background: var(--ok-soft);
-}
-
-.status.manual {
-  background: var(--warn-soft);
-}
-
 .status-link {
-  display: block;
-  margin-top: 6px;
+  margin-left: 6px;
 
   color: var(--copper-ink);
 
@@ -572,6 +543,10 @@ body.existing-novel .current-page-icon {
 .save-button.saved {
   background: var(--ok);
   color: var(--on-fill);
+}
+
+.save-button.saved.manual {
+  background: var(--warn);
 }
 
 .save-button.saved .save-button-icon {
@@ -793,46 +768,6 @@ body.existing-novel .current-page-icon {
    its explanation and give the room to the list. */
 body.no-page .tracker-form > :not(.status) {
   display: none;
-}
-
-/* =========================================================
-   FOOTER
-========================================================= */
-
-.popup-footer {
-  padding: 0 16px 10px;
-}
-
-.popup-footer button {
-  appearance: none;
-
-  width: 100%;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-
-  padding: 8px 5px;
-
-  border: 0;
-
-  background: transparent;
-  color: var(--muted);
-
-  font-size: 0.72rem;
-  font-weight: 650;
-
-  transition: color var(--fast) var(--ease-out);
-}
-
-.popup-footer button:hover {
-  color: var(--copper);
-}
-
-.popup-footer button > svg {
-  width: 14px;
-  height: 14px;
 }
 
 /* =========================================================

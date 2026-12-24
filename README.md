@@ -1,19 +1,34 @@
 # Novel Tracker Extension
 
-Novel Tracker is a local-first Manifest V3 browser extension for saving and
-automatically updating web novel and light novel reading progress across chapter
-sites.
+Novel Tracker saves the web novel or light novel chapter you stopped on and
+moves your bookmark forward as you read. It is a local-first browser extension
+for Chrome, Edge, Firefox and Safari, with an app for iPhone, iPad and Mac.
 
-It keeps a small reading library in the browser, lets readers reopen the exact
-chapter where they stopped, and keeps chapter history so accidental backtracking
-can be corrected.
+The extension keeps a reading library in the browser, reopens the exact chapter
+where you stopped, and keeps chapter history so accidental backtracking can be
+corrected. Signing in is optional. It syncs the library between browsers and
+opens it in the app.
+
+![The library page on a computer: reading streak, activity by day, search, and novels tagged Auto](docs/pr-media/library-desktop.png)
+
+| Save from the browser | Settings |
+| --- | --- |
+| <img src="docs/pr-media/short-popup-after.png" width="480" alt="The popup after saving: Saved, Auto-tracked on a supported site and Saved, Manual on another"> | <img src="docs/pr-media/short-settings-after.png" width="200" alt="The Settings page on a phone"> |
+
+| Save from the iPhone share menu | Continue reading widget |
+| --- | --- |
+| <img src="docs/pr-media/short-share-extension-on.png" width="400" alt="The share form with the title and chapter filled in, then its saved confirmation"> | <img src="docs/pr-media/widget-large.png" width="300" alt="The large widget listing four novels with their chapters"> |
 
 ## Features
+
+### In every browser
 
 - Save the current chapter URL from the active browser tab, from the popup,
   with Alt+Shift+S, or from the page's right-click menu.
 - Capture novel title, source site, chapter label, cover image URL, and reading status.
 - Automatically update tracked novels when matching chapter URLs change.
+- See which novels move by themselves: **Auto** marks a supported site, and
+  **Manual** one where you save each new chapter yourself.
 - Browse, search, sort, edit, delete, and reopen novels from the library page.
 - In Cards and all phone layouts, use the arrow to resume reading and the caret to open book details.
   New chapter counts appear on the cover in compact rows.
@@ -22,10 +37,24 @@ can be corrected.
 - Look up missing covers on supported public book pages as you scroll. Turn
   this off in **Settings → Find missing covers**.
 - Keep a per-novel chapter history trail.
-- Export and import JSON backups.
+- Check supported sites for new chapters, with an optional notification.
+- Export and import JSON backups, or export a CSV spreadsheet, in **Settings**.
 - Work without an account and keep reading data local to the browser profile.
 - Optionally sign in with Google or Apple to synchronize through the Novel Tracker API.
 - Resolve offline changes with deterministic HLC/remove-wins merge rules.
+
+### On iPhone, iPad and Mac
+
+The app comes with the Safari extension and adds:
+
+- Two short setup steps on iPhone and iPad: turn on the extension, then save a
+  first chapter.
+- A **Library** tab with the same library page, once you sign in.
+- A **Continue reading** widget for the Home Screen, Lock Screen and Mac desktop.
+  Each novel in the medium and large sizes opens its own chapter.
+- **Share → Novel Tracker** on iPhone and iPad, to save a chapter without the
+  extension. It needs a sign-in, and the chapter joins the library when the app
+  is next opened.
 
 ## Supported Site Profiles
 
@@ -77,7 +106,7 @@ Novel Tracker includes site-specific parsers for:
 Other sites fall back to generic page metadata and can still be saved manually.
 [Chapter discovery](docs/chapter-catalog.md) supports nineteen public sources.
 Direct checks are the default. Signed-in readers can opt into shared
-checks in library settings. Unread counts are computed on the device.
+checks in **Settings**. Unread counts are computed on the device.
 
 Each supported page loads only its matching site parser. The daily workflow
 checks public samples and reports chapter boundaries and source availability.
@@ -96,7 +125,9 @@ The full privacy policy and data-handling details are maintained in the document
 
 ## Architecture
 
-High-level architecture, diagrams, and design rationale are in the docs: see [docs/platform-architecture.md](docs/platform-architecture.md).
+The [system map](docs/platform-architecture.md#system-map) shows how the
+extension, the Apple app and the cloud fit together, and what each one stores.
+The rest of that page explains the design.
 
 ## Repository Layout
 
@@ -104,7 +135,7 @@ High-level architecture, diagrams, and design rationale are in the docs: see [do
 src/
   manifest.json               Base manifest; build.mjs adds the per-site entries and rewrites per target
   popup.html / popup.js       Save the active chapter (a thin client of background.js)
-  options.html / options.js   Library page: search, edit, stats, import/export, account
+  options.html / options.js   Library page, and Settings at #settings: backup, account, preferences
   background.js               Service worker: the only writer of library state
   content-script.js           Reports chapter progress from supported sites
   sites/                      One folder per supported site; how to add one: src/sites/README.md
@@ -132,11 +163,20 @@ src/
 server/
   index.js                    Fastify sync API (see docs/sync-api.md)
   Dockerfile
-safari-native/                Swift host app, library host, widget + web extension handler
+safari-native/                Swift sources for the Apple app
+  LibraryHost.swift           Runs the extension's library page in the Library tab
+  app-bridge.js               Stands in for the WebExtension API there
+  SharedStores.swift, ReadingSnapshot.swift, SharedSaves.swift
+                              Shared keychain items; see docs/platform-architecture.md
+  SafariWebExtensionHandler.swift  Native side of the Safari extension
+  Widget/                     Continue reading widget
+  Share/                      iPhone and iPad share menu
 infra/                        Compose stacks, Keycloak realms, backup units
 scripts/
   build.mjs                   Builds dist/, dist-firefox/, dist-safari/
   package-*.mjs|.sh           Store packaging per target
+  share-page.mjs              Builds the share menu's page reader from the site parsers
+  apple-app-targets.rb        Adds the library, widget and share menu to the Xcode project
   publish-*.mjs               Automated store uploads (used by CI)
   e2e-stack.mjs               Brings the local API + Keycloak stack up/down
   brand.mjs, brand-safari.mjs, generate-icons.mjs
@@ -267,6 +307,8 @@ Before approving a public store release, confirm:
   with Google or Apple from the containing app before using cloud sync on
   iOS/iPadOS. The app and extension share the session through the system
   Keychain.
+- The app and the Safari extension each keep their own copy of the library.
+  Changes travel between them through the account, as between any two browsers.
 - See [platform architecture](docs/platform-architecture.md) for the shared-domain boundary, [release instructions](docs/release.md) for browser-specific build and testing steps, and [operations](docs/operations.md) for deployment, backup, and restore procedures.
 
 ## Limitations

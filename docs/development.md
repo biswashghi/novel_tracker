@@ -94,7 +94,10 @@ Notes:
    device.
 4. On the device, enable the extension in `Settings > Safari > Extensions` or
    in the containing app's extension settings.
-5. Test sign-in flows and OAuth behavior on a physical device; certain OAuth
+5. Sign in, open the **Library** tab once, then check the **Continue reading**
+   widget on the Home Screen and **Share → Novel Tracker** on a chapter in
+   Safari. Reopen the app to see the shared chapter in the library.
+6. Test sign-in flows and OAuth behavior on a physical device; certain OAuth
    behaviors (Keycloak/Google flows) require end-to-end verification on-device.
 
 Notes:
@@ -103,5 +106,5 @@ Notes:
 
 ### Additional notes
 
-- See `docs/platform-architecture.md` for architecture details and
-  `docs/release.md` for platform-specific release steps.
+- See the [system map](platform-architecture.md#system-map) for how the
+  extension, the app and the cloud fit together, and `docs/release.md` for platform-specific release steps.

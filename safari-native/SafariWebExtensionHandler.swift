@@ -13,6 +13,8 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling, ASW
             let messageType = message["type"] as? String
         else { return complete(context, error: "Unsupported native message") }
 
+        ExtensionStateStore.write(true)
+
         switch messageType {
         case "novel-tracker.oauth.authorize": authorize(message, context: context)
         case "novel-tracker.http.request": performHTTPRequest(message, context: context)

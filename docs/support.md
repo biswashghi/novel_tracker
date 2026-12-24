@@ -63,11 +63,29 @@ The Novel Tracker app on iPhone, iPad and Mac also has a **Library** tab once yo
 sign in. It shows the library synced to your account, so sign in on the library
 page in Safari with the same account too.
 
+### What do Auto and Manual mean?
+
+**Auto** marks a site Novel Tracker supports: with the extension on and allowed
+there, your bookmark moves as you read. **Manual** marks any other site, where you
+save each new chapter yourself. After saving on a Manual site you can ask for it
+to be supported.
+
 ### Is there a widget?
 
 Yes. Sign in to the Novel Tracker app and open its **Library** tab once, then add
 the **Continue reading** widget to your Home Screen, Lock Screen (iPhone and iPad)
-or Mac desktop. It needs iOS 17, iPadOS 17 or macOS 14.
+or Mac desktop. It needs iOS 17, iPadOS 17 or macOS 14. In the medium and large
+sizes, tap a novel to open its chapter.
+
+### Can I save a chapter without the Safari extension?
+
+Yes, on iPhone and iPad. Sign in to the Novel Tracker app, then on a chapter tap
+**Share → Novel Tracker**. If it isn't in the list, tap **More** at the end of the
+row of apps. The title and chapter are filled in from the page. When only a link
+is shared and its page can't be read, for example because the site first shows a
+sign-in or an adult content warning, you add them yourself. The chapter joins
+your library the next time you open the app and it syncs. Unlike the extension, this saves one
+chapter at a time and doesn't follow you as you read.
 
 ### Do I need an account?
 
@@ -98,8 +116,8 @@ provider you choose.
 
 ### How do I back up or move my library?
 
-Use **Export** on the library page to download a JSON backup, and **Import** to
-restore one. Backups are plain JSON files you can keep anywhere.
+In the library, open **Settings** and choose **Export a backup** to download a
+JSON file, or **Import a backup** to restore one. Backups are plain JSON files you can keep anywhere.
 
 ### How do I delete my account?
 
@@ -108,8 +126,8 @@ time:
 
 - **iPhone and iPad:** open the Novel Tracker app, sign in if you are not already,
   and choose **Delete Account**.
-- **Any browser:** open the library page and choose **Delete account** in the
-  account area.
+- **Any browser:** open the library page, then **Settings**, tap your name, and choose
+  **Delete account**.
 
 Deleting removes your synced library and your Novel Tracker account itself. If
 you signed in with Apple, Novel Tracker also revokes its Sign in with Apple
@@ -119,8 +137,8 @@ export it first if you want to keep it.
 
 ### How do I sign out without deleting anything?
 
-Choose **Sign out** in the app or on the library page. Your local library stays
-on the device.
+Choose **Sign out** in the app, or under your name in the library's **Settings**.
+Your local library stays on the device.
 
 ## Privacy
 

@@ -99,3 +99,8 @@ export function siteForUrl(value) {
     return null;
   }
 }
+
+/** Whether the content script follows the reader there; it runs on https pages only. */
+export function isAutoTrackedUrl(value) {
+  return Boolean(siteForUrl(value)) && new URL(value).protocol === "https:";
+}

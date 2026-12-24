@@ -51,20 +51,23 @@ TEAM_ID = ENV["NOVEL_TRACKER_APPLE_TEAM_ID"] || "3LQK7JJTX2"
 APP_BUNDLE_ID = "app.noveltracker.extension"
 EXTENSION_BUNDLE_ID = "app.noveltracker.extension.Extension"
 WIDGET_BUNDLE_ID = "app.noveltracker.extension.Widget"
+SHARE_BUNDLE_ID = "app.noveltracker.extension.Share"
 
-MAC_APP_TARGET = "Novel Tracker (macOS)"
-MAC_EXTENSION_TARGET = "Novel Tracker Extension (macOS)"
-MAC_WIDGET_TARGET = "Novel Tracker Widget (macOS)"
-IOS_APP_TARGET = "Novel Tracker (iOS)"
-IOS_EXTENSION_TARGET = "Novel Tracker Extension (iOS)"
-IOS_WIDGET_TARGET = "Novel Tracker Widget (iOS)"
-
-MAC_APP_PROFILE = "Novel Tracker CI macOS App Store"
-MAC_EXTENSION_PROFILE = "Novel Tracker CI macOS Extension App Store"
-MAC_WIDGET_PROFILE = "Novel Tracker CI macOS Widget App Store"
-IOS_APP_PROFILE = "Novel Tracker CI iOS App Store"
-IOS_EXTENSION_PROFILE = "Novel Tracker CI iOS Extension App Store"
-IOS_WIDGET_PROFILE = "Novel Tracker CI iOS Widget App Store"
+# Every part of each app that gets signed. `register` names the ids made here
+# rather than by hand in the developer portal.
+SIGNED_PARTS = {
+  "macos" => [
+    { id: APP_BUNDLE_ID, target: "Novel Tracker (macOS)", profile: "Novel Tracker CI macOS App Store" },
+    { id: EXTENSION_BUNDLE_ID, target: "Novel Tracker Extension (macOS)", profile: "Novel Tracker CI macOS Extension App Store" },
+    { id: WIDGET_BUNDLE_ID, target: "Novel Tracker Widget (macOS)", profile: "Novel Tracker CI macOS Widget App Store", register: "Novel Tracker Widget" }
+  ],
+  "ios" => [
+    { id: APP_BUNDLE_ID, target: "Novel Tracker (iOS)", profile: "Novel Tracker CI iOS App Store" },
+    { id: EXTENSION_BUNDLE_ID, target: "Novel Tracker Extension (iOS)", profile: "Novel Tracker CI iOS Extension App Store" },
+    { id: WIDGET_BUNDLE_ID, target: "Novel Tracker Widget (iOS)", profile: "Novel Tracker CI iOS Widget App Store", register: "Novel Tracker Widget" },
+    { id: SHARE_BUNDLE_ID, target: "Novel Tracker Share (iOS)", profile: "Novel Tracker CI iOS Share App Store", register: "Novel Tracker Share" }
+  ]
+}.freeze
 
 def connect_api_key
   app_store_connect_api_key(
@@ -103,18 +106,18 @@ def app_store_profile(api_key, platform, bundle_id, profile_name, certificate_id
   lane_context[SharedValues::SIGH_NAME]
 end
 
-# The widget needs no capability of its own: every profile already allows this
-# team's keychain groups, which is where it reads from.
+# The widget and share targets need no capability of their own: every profile
+# already allows this team's keychain groups, which is what they use.
 # Apple only takes IOS or MAC_OS here; an id made with either covers both.
-def register_widget_bundle_id
-  return if Spaceship::ConnectAPI::BundleId.find(WIDGET_BUNDLE_ID)
+def register_bundle_id(identifier, name)
+  return if Spaceship::ConnectAPI::BundleId.find(identifier)
 
   Spaceship::ConnectAPI::BundleId.create(
-    name: "Novel Tracker Widget",
+    name: name,
     platform: Spaceship::ConnectAPI::Platform::IOS,
-    identifier: WIDGET_BUNDLE_ID
+    identifier: identifier
   )
-  UI.success("Registered #{WIDGET_BUNDLE_ID}")
+  UI.success("Registered #{identifier}")
 end
 
 def configure_distribution_signing(target, profile_name)
@@ -127,6 +130,17 @@ def configure_distribution_signing(target, profile_name)
     code_sign_identity: "Apple Distribution",
     profile_name: profile_name
   )
+end
+
+# Sets up signing for every part and returns each one's profile by bundle id.
+def sign_parts(api_key, platform)
+  certificate_id = distribution_certificate_id(api_key, platform)
+  SIGNED_PARTS.fetch(platform).to_h do |part|
+    register_bundle_id(part[:id], part[:register]) if part[:register]
+    profile = app_store_profile(api_key, platform, part[:id], part[:profile], certificate_id)
+    configure_distribution_signing(part[:target], profile)
+    [part[:id], profile]
+  end
 end
 
 RELEASE_VERSION = JSON.parse(File.read(File.expand_path("../../package.json", __dir__))).fetch("version")
@@ -249,32 +263,7 @@ platform :mac do
     next if already_submitted?("osx")
 
     restore_installer_certificate
-    certificate_id = distribution_certificate_id(api_key, "macos")
-    app_profile = app_store_profile(
-      api_key,
-      "macos",
-      APP_BUNDLE_ID,
-      MAC_APP_PROFILE,
-      certificate_id
-    )
-    extension_profile = app_store_profile(
-      api_key,
-      "macos",
-      EXTENSION_BUNDLE_ID,
-      MAC_EXTENSION_PROFILE,
-      certificate_id
-    )
-    register_widget_bundle_id
-    widget_profile = app_store_profile(
-      api_key,
-      "macos",
-      WIDGET_BUNDLE_ID,
-      MAC_WIDGET_PROFILE,
-      certificate_id
-    )
-    configure_distribution_signing(MAC_APP_TARGET, app_profile)
-    configure_distribution_signing(MAC_EXTENSION_TARGET, extension_profile)
-    configure_distribution_signing(MAC_WIDGET_TARGET, widget_profile)
+    profiles = sign_parts(api_key, "macos")
 
     build_app(
       project: PROJECT,
@@ -284,11 +273,7 @@ platform :mac do
         signingStyle: "manual",
         signingCertificate: "Apple Distribution",
         teamID: TEAM_ID,
-        provisioningProfiles: {
-          APP_BUNDLE_ID => app_profile,
-          EXTENSION_BUNDLE_ID => extension_profile,
-          WIDGET_BUNDLE_ID => widget_profile
-        }
+        provisioningProfiles: profiles
       },
       output_directory: File.expand_path("../../../release", __dir__),
       skip_profile_detection: true
@@ -304,32 +289,7 @@ platform :ios do
     api_key = connect_api_key
     next if already_submitted?("ios")
 
-    certificate_id = distribution_certificate_id(api_key, "ios")
-    app_profile = app_store_profile(
-      api_key,
-      "ios",
-      APP_BUNDLE_ID,
-      IOS_APP_PROFILE,
-      certificate_id
-    )
-    extension_profile = app_store_profile(
-      api_key,
-      "ios",
-      EXTENSION_BUNDLE_ID,
-      IOS_EXTENSION_PROFILE,
-      certificate_id
-    )
-    register_widget_bundle_id
-    widget_profile = app_store_profile(
-      api_key,
-      "ios",
-      WIDGET_BUNDLE_ID,
-      IOS_WIDGET_PROFILE,
-      certificate_id
-    )
-    configure_distribution_signing(IOS_APP_TARGET, app_profile)
-    configure_distribution_signing(IOS_EXTENSION_TARGET, extension_profile)
-    configure_distribution_signing(IOS_WIDGET_TARGET, widget_profile)
+    profiles = sign_parts(api_key, "ios")
 
     build_app(
       project: PROJECT,
@@ -339,11 +299,7 @@ platform :ios do
         signingStyle: "manual",
         signingCertificate: "Apple Distribution",
         teamID: TEAM_ID,
-        provisioningProfiles: {
-          APP_BUNDLE_ID => app_profile,
-          EXTENSION_BUNDLE_ID => extension_profile,
-          WIDGET_BUNDLE_ID => widget_profile
-        }
+        provisioningProfiles: profiles
       },
       output_directory: File.expand_path("../../../release", __dir__),
       skip_profile_detection: true

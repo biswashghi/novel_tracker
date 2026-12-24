@@ -16,7 +16,7 @@ final class LibraryViewController: PlatformViewController {
     override func loadView() {
 #if os(iOS)
         view = UIView()
-        view.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 16/255, green: 25/255, blue: 29/255, alpha: 1) : AppTheme.paper }
+        view.backgroundColor = Theme.paper.uiColor
 #else
         view = NSView(frame: NSRect(x: 0, y: 0, width: 1080, height: 760))
 #endif
@@ -121,42 +121,18 @@ final class LibraryViewController: PlatformViewController {
 private struct LibrarySignedOutView: View {
     @State var message: String
     let window: () -> ASPresentationAnchor?
-    @State private var busy = false
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: "books.vertical").font(.system(size: 44)).foregroundStyle(copper).padding(.bottom, 6)
-            Text("Your library, in the app").font(.custom("Georgia-Bold", size: 24, relativeTo: .title2)).multilineTextAlignment(.center)
-            Text("Sign in to see every novel you save in Safari or any other browser, and to add your reading to a widget.")
+            Image("LibraryIcon").resizable().frame(width: 52, height: 52).foregroundStyle(Theme.copperInk.color).padding(.bottom, 6)
+            Text("Your library").font(Theme.heading(24, relativeTo: .title2)).multilineTextAlignment(.center)
+            Text("Sign in to see your saved novels.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.bottom, 10)
-            ForEach(signInProviders) { provider in
-                Button { signIn(with: provider) } label: {
-                    Label(provider.label, systemImage: provider.id == "apple" ? "apple.logo" : "person.crop.circle.badge.checkmark")
-                        .font(.body.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 14)
-                        .foregroundStyle(.white)
-                        .background(provider.id == "apple" ? .black : copper, in: RoundedRectangle(cornerRadius: 9))
-                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(0.2)))
-                }
-                .buttonStyle(.plain)
-            }
+            SignInButtons(window: window) { message = $0 }
             if !message.isEmpty { Text(message).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center) }
         }
-        .disabled(busy)
         .frame(maxWidth: 360)
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var copper: Color { Color(red: 140/255, green: 56/255, blue: 35/255) }
-
-    private func signIn(with provider: SignInProvider) {
-        busy = true
-        message = ""
-        Task {
-            defer { busy = false }
-            do { try await AppAccount.shared.signIn(with: provider, from: window()) }
-            catch ASWebAuthenticationSessionError.canceledLogin {}
-            catch { message = "Sign-in failed: \(error.localizedDescription)" }
-        }
     }
 }

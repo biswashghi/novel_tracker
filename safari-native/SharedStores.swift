@@ -15,6 +15,24 @@ enum SharedKeychain {
         return data
     }
 
+#if os(iOS)
+    /// Every record of one service, by account.
+    static func readAll(service: String) throws -> [String: Data] {
+        var query = item(service, "")
+        query[kSecAttrAccount as String] = nil
+        query[kSecReturnData as String] = true
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [:] }
+        guard status == errSecSuccess, let items = result as? [[String: Any]] else { throw failure(status) }
+        return items.reduce(into: [:]) { records, item in
+            if let account = item[kSecAttrAccount as String] as? String { records[account] = item[kSecValueData as String] as? Data }
+        }
+    }
+#endif
+
     static func write(_ data: Data, service: String, account: String) throws {
         let query = item(service, account)
         let attributes: [String: Any] = [
@@ -92,7 +110,10 @@ enum SharedSession {
         try SharedKeychain.write(JSONSerialization.data(withJSONObject: session), service: service, account: account)
     }
 
+    /// The last tracked chapter goes too: the next reader to sign in here must
+    /// not see it.
     static func clear() throws {
+        LastTrackedStore.clear()
         try SharedKeychain.delete(service: service, account: account)
     }
 
@@ -114,7 +135,7 @@ enum LastTrackedStore {
               let chapterLabel = status["chapterLabel"] as? String, chapterLabel.count <= 300,
               let chapterUrl = status["chapterUrl"] as? String, chapterUrl.count <= 2048,
               let url = URL(string: chapterUrl), ["http", "https"].contains(url.scheme ?? ""),
-              let source = status["source"] as? String, ["auto", "manual"].contains(source),
+              let source = status["source"] as? String, ["auto", "manual", "share"].contains(source),
               let at = status["at"] as? String, at.count <= 40
         else { return nil }
         return ["title": title, "chapterLabel": chapterLabel, "chapterUrl": chapterUrl, "source": source, "at": at]
@@ -127,6 +148,25 @@ enum LastTrackedStore {
 
     static func write(_ status: [String: String]) throws {
         try SharedKeychain.write(JSONSerialization.data(withJSONObject: status), service: service, account: account)
+    }
+
+    static func clear() {
+        try? SharedKeychain.delete(service: service, account: account)
+    }
+}
+
+/// Whether the Safari extension is on, for the share menu, which can't ask.
+/// The app records what iOS reports (26.2 and later) and the extension records
+/// that it ran, so before 26.2 switching it off goes unnoticed.
+enum ExtensionStateStore {
+    private static let service = "app.noveltracker.status"
+    private static let account = "extension-on"
+
+    static var isOn: Bool { (try? SharedKeychain.read(service: service, account: account)) == Data([1]) }
+
+    static func write(_ on: Bool) {
+        guard on != isOn else { return }
+        try? SharedKeychain.write(Data([on ? 1 : 0]), service: service, account: account)
     }
 }
 

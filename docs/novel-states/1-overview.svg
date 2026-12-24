@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 590" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t">
+<title id="t">Overview: a novel from saved to removed</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#1f2937"/></marker></defs>
+<rect width="960" height="590" rx="14" fill="#fff"/>
+<circle cx="30" cy="45" r="8" fill="#1f2937"/>
+<path d="M39 45H303" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="72.2" y="31.0" width="199.6" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="172" y="50.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">shared on iPhone or iPad</text>
+<rect x="305.0" y="24.0" width="250" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
+<text x="430" y="50.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Waiting to be added</text>
+<path d="M556 45H897" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="658.5" y="31.0" width="133.0" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="725" y="50.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">account deleted</text>
+<circle cx="910" cy="45" r="11" fill="#fff" stroke="#1f2937" stroke-width="1.6"/><circle cx="910" cy="45" r="6" fill="#1f2937"/>
+<path d="M430 67V160" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="341.3" y="97.0" width="177.4" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="430" y="116.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">app opened and synced</text>
+<path d="M30 53V190H303" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="55.4" y="176.0" width="229.2" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="170" y="195.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">saved, imported or synced in</text>
+<rect x="305.0" y="162.0" width="250" height="56" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
+<text x="430" y="185.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">In the library</text>
+<text x="430" y="206.6" font-size="13" font-weight="400" fill="#1e3a8a" text-anchor="middle">one state from each of diagrams 2 to 6</text>
+<rect x="280" y="310" width="300" height="206" rx="14" fill="#f8fafc" stroke="#64748b" stroke-width="1.4"/>
+<text x="294" y="331" font-size="14" font-weight="700" fill="#475569">Deleted</text>
+<path d="M360 219V348" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="323.1" y="249.0" width="73.8" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="360" y="268.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">deleted</text>
+<path d="M500 349V221" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="459.4" y="249.0" width="81.2" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="500" y="268.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">restored</text>
+<rect x="305.0" y="351.0" width="250" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
+<text x="430" y="377.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Can be restored</text>
+<path d="M430 394V460" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="367.2" y="412.0" width="125.6" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="430" y="431.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">29 days passed</text>
+<rect x="305.0" y="463.0" width="250" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
+<text x="430" y="489.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Too late to restore</text>
+<path d="M556 484H897" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="662.2" y="470.0" width="125.6" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="725" y="489.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">30 days passed</text>
+<circle cx="910" cy="484" r="11" fill="#fff" stroke="#1f2937" stroke-width="1.6"/><circle cx="910" cy="484" r="6" fill="#1f2937"/>
+<path d="M20 540H940" stroke="#d1d5db"/>
+<rect x="24" y="555" width="32" height="22" rx="7" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
+<text x="64" y="571.2" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start">a state</text>
+<rect x="140" y="555" width="32" height="22" rx="6" fill="#f8fafc" stroke="#64748b" stroke-width="1.4"/>
+<text x="180" y="571.2" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start">a group of states</text>
+<path d="M320 566H398" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="338" y="557" width="34" height="18" rx="9" fill="#fef3c7" stroke="#d97706"/>
+<text x="408" y="571.2" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start">what happened [only if this is true]</text>
+<circle cx="676" cy="566" r="8" fill="#1f2937"/>
+<text x="692" y="571.2" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start">starts here</text>
+<circle cx="800" cy="566" r="11" fill="#fff" stroke="#1f2937" stroke-width="1.6"/><circle cx="800" cy="566" r="6" fill="#1f2937"/>
+<text x="819" y="571.2" font-size="15" font-weight="400" fill="#1f2937" text-anchor="start">gone for good</text>
+</svg>

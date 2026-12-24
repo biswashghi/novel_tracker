@@ -8,10 +8,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let window = NSApp.windows.first(where: { $0.contentViewController is ViewController }),
               let setup = window.contentViewController else { return }
         tabs.tabStyle = .toolbar
-        for (label, symbol, controller) in [("Library", "books.vertical", LibraryViewController()), ("Safari", "safari", setup)] {
+        let safariIcon = NSImage(systemSymbolName: "safari", accessibilityDescription: nil)
+        for (label, image, controller) in [("Library", NSImage(named: "LibraryIcon"), LibraryViewController()), ("Safari", safariIcon, setup)] {
             let item = NSTabViewItem(viewController: controller)
             item.label = label
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            item.image = image
             tabs.addTabViewItem(item)
         }
         if AppAccount.shared.subject == nil { tabs.selectedTabViewItemIndex = 1 }

@@ -133,6 +133,17 @@ extension LibraryHost {
                 try JSONDecoder().decode(ReadingSnapshot.self, from: Data(text.utf8)).save()
                 WidgetCenter.shared.reloadAllTimelines()
                 reply(true, nil)
+#if os(iOS)
+            case "shared.list":
+                reply(try SharedSave.waiting(for: subject).map { save in
+                    ["id": save.id, "chapter": String(decoding: try JSONEncoder().encode(save.chapter), as: UTF8.self)]
+                }, nil)
+            case "shared.remove":
+                try SharedSave.remove(id: body["id"] as? String ?? "")
+                reply(true, nil)
+#else
+            case "shared.list": reply([Any](), nil)
+#endif
             case "fetch":
                 fetchFromSite(body, reply: reply)
             case "message":
@@ -158,7 +169,7 @@ extension LibraryHost {
             reply(["stored": true], nil)
         case "novel-tracker.auth.clear":
             if AppAccount.shared.subject == subject { try AppAccount.shared.signOut() }
-            if accountDeleted { LibraryStore.erase(subject: subject) }
+            if accountDeleted { AppAccount.shared.eraseLibrary(of: subject) }
             reply(["cleared": true], nil)
         case "novel-tracker.http.request":
             let deletesAccount = message["method"] as? String == "DELETE" && (message["url"] as? String)?.hasSuffix("/account") == true

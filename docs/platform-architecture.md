@@ -4,13 +4,45 @@ Novel Tracker keeps reading behavior independent of the browser that hosts it.
 
 ## System map
 
+There are three areas: the browser extension, the Apple app and the cloud. On
+Apple devices a shared keychain sits between the extension and the app.
+
+![System map: the browser extension on top, the shared keychain below it, the Apple app at the bottom, and the cloud beside them, with arrows for what each part passes on](system-map.svg)
+
+The extension and the app each hold their own copy of the library. Library
+changes travel between them through the cloud, never through the keychain, so
+without an account the two don't meet.
+
+### What the shared keychain holds
+
+Only the Safari extension and the Apple app use it. Chrome, Edge and Firefox keep
+the sign-in in browser storage and need none of the rest: the bookmark itself is
+in the library copy on every platform.
+
+| Item | Written by | Read by |
+| --- | --- | --- |
+| **Last chapter**: the one most recently tracked or shared, removed when the account signs out | Safari extension, share menu | Home tab, widget |
+| **Novel list**: what the widget shows, for one account (`ReadingSnapshot`) | Library tab | Widget; the app, to open the novel you tap in the widget |
+| **Chapters waiting**: shared chapters not yet in the library, 100 at most per account (`SharedSave`) | Share menu | Library tab, which adds each one and then removes it |
+| **Extension on** (`ExtensionStateStore`) | Safari extension whenever it contacts the app's native code; the app, from what iOS reports | Share menu |
+| **Sign-in**: the one session (`SharedSession`) | App and Safari extension; either can clear it | App, Safari extension, share menu, widget (to check the account) |
+
+- Before iOS 26.2, iOS doesn't tell the app whether the extension is on, so
+  switching it off goes unnoticed.
+- On iPhone and iPad, sign-in happens in the app. On a Mac the extension can
+  also start it.
+
+## Code layers
+
+The extension and the app's Library tab run the same JavaScript, in these layers.
+
 ```mermaid
 flowchart TB
   subgraph Presentation["Outward-facing presentation layers"]
     Popup["Extension popup<br/>save and inspect progress"]
     Library["Library/options page<br/>manage, import, export, sync"]
     Content["Content scripts<br/>automatic chapter detection"]
-    SafariApp["Safari containing app<br/>iOS sign-in, installation, permissions"]
+    AppLibrary["Apple app Library tab<br/>the same library page"]
   end
 
   subgraph Application["Application services and ports"]
@@ -36,14 +68,14 @@ flowchart TB
     Parsers["Site parser adapters<br/>Royal Road, Chikari, etc."]
     SafariNative["Safari native adapter<br/>OAuth, shared Keychain, URLSession"]
     API["Novel Tracker API<br/>sync, account deletion"]
-    Keycloak["Keycloak<br/>Google OIDC federation"]
+    Keycloak["Keycloak<br/>Google and Apple sign-in"]
     Postgres["PostgreSQL<br/>cloud state and mutation audit"]
   end
 
   Popup --> Background
   Library --> Background
   Content --> Parsers --> Background
-  SafariApp -. hosts .-> SafariNative
+  AppLibrary --> Background
   Background --> SyncService
   Background --> Auth
   SyncService --> SyncClient
@@ -84,6 +116,11 @@ They operate on plain data and can be used unchanged by every client.
 OAuth protocol behavior is also shared in `src/lib/auth.js`: PKCE generation,
 state validation, token exchange, refresh, account switching, and persisted
 session state do not depend on a particular browser.
+
+## Novel states
+
+[Novel states](novel-states.md) has the state diagrams: an overview of how a novel is
+saved, deleted and removed, then its place, status, card, new chapters and sync.
 
 ## Platform boundary
 
@@ -131,13 +168,29 @@ sync and merge rules are the shared ones.
 ### Widget
 
 The Continue reading widget reads a small snapshot the app writes to the shared
-keychain group whenever its library changes, plus the chapter the extension
-tracked last if that is newer. No snapshot means signed out. A tap opens
+keychain group whenever its library changes, plus the chapter last tracked by the
+extension or saved from the share menu if that is newer. The snapshot carries its
+account: signing out, or into another account, hides and deletes it. No snapshot
+means signed out. A tap opens
 `noveltracker://continue?id=…`, which the app resolves against its own snapshot,
 so a link from elsewhere can't choose the address.
 
-`scripts/apple-app-targets.rb` adds these sources and the widget targets to the
-converter's project.
+### Share menu
+
+`ShareViewController` is an iOS-only target. In Safari, iOS runs `share-page.js`
+in the page and passes on the result. `scripts/share-page.mjs` builds that file
+from the site registry's parsers, so a new site works here too. When only a
+link is shared, `ChapterReader.swift` opens it in a hidden web view, on the
+registry's hosts only, and runs the same file once the chapter's text is on the
+page. The share menu can't open the library, so each save waits as its own keychain item
+(`SharedSaves.swift`). The app's page adds them once a sync has succeeded, then
+syncs again: a save carries the novel's notes, tags, rating and status, which
+must be current first. It uses the same save as the toolbar shortcut, clocked at
+the time of sharing, so a late one never overrules a newer bookmark or brings back
+a novel deleted since.
+
+`scripts/apple-app-targets.rb` adds these sources and the widget and share
+targets to the converter's project.
 
 `npm run package:safari` always converts into a temporary directory and emits a
 versioned Xcode-project ZIP under `release/`. This prevents regeneration from

@@ -109,11 +109,14 @@ test('deleting the account removes the identity while the local library survives
   await expect(optionsPage.locator('.card', { hasText: 'Test Fiction' })).toBeVisible();
 
   optionsPage.once('dialog', (dialog) => dialog.accept());
+  await optionsPage.locator('#settings-open').click();
+  await optionsPage.locator('#account-details > summary').click();
   await optionsPage.locator('#delete-account').click();
   await expect(optionsPage.locator('#account-title')).not.toContainText(E2E_USERNAME, { timeout: 20_000 });
 
   // Deletion signs the device out and clears sync linkage, but per
   // docs/operations.md it must NOT touch the local library.
+  await optionsPage.locator('.settings-back').click();
   await expect(optionsPage.locator('.card', { hasText: 'Test Fiction' })).toBeVisible();
 
   await expect.poll(matchingAccounts, { timeout: 20_000 }).toEqual([]);

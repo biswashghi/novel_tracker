@@ -238,7 +238,7 @@ The original sketch:
 
 #### B4. Smarter auto-progress
 
-**Mode: done.** "Count a chapter once I've read most of it" (Settings menu,
+**Mode: done.** "Count a chapter once I've read most of it" (in Settings,
 off by default) holds auto-progress until the reader has scrolled through 85%
 of the chapter, or, on a page too short to scroll, spent 15 seconds on it in
 view. The extension measures scrolling locally. Manual saves are unaffected.
@@ -280,15 +280,15 @@ The original sketch:
 
 #### C1. Native library on iOS and macOS, plus widgets
 
-- The Safari app currently shows only the last tracked chapter, passed over
-  native messaging. A native SwiftUI library would let the app sync on its own:
-  it already holds the Keychain session.
-- **Don't fork the merge rules into Swift.** Run the existing `sync-core.js`
-  bundle in JavaScriptCore behind a small Swift facade. One implementation of
-  HLC and LWW across all clients is the property worth protecting.
-- **Then:** a WidgetKit "Continue reading" widget, App Intents ("Open my next
-  chapter" in Shortcuts and Siri), and Handoff from Mac Safari to iPhone.
-- Needs an App Group container for the widget's snapshot.
+**Library and widget: done**, differently from first planned. The app's Library
+tab runs the extension's own library page and background code in a web view, so
+no merge rule was forked into Swift and no SwiftUI library was needed. The
+WidgetKit "Continue reading" widget reads its snapshot from the shared keychain,
+so there is no App Group container. An iPhone and iPad share menu item came with
+them. See [platform architecture](platform-architecture.md#library-in-the-app).
+
+**Still open:** App Intents ("Open my next chapter" in Shortcuts and Siri), and
+Handoff from Mac Safari to iPhone.
 
 #### C2. Faster sync propagation (fixes C7)
 
