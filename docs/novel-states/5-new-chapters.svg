@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 490" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t">
+<title id="t">New chapters: anything out that you have not read</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#1f2937"/></marker></defs>
+<rect width="960" height="490" rx="14" fill="#fff"/>
+<circle cx="30" cy="40" r="8" fill="#1f2937"/>
+<path d="M39 40H338" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="85.2" y="26.0" width="199.6" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="185" y="45.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">saved [site has no list]</text>
+<rect x="340.0" y="19.0" width="180" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
+<text x="430" y="45.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Can't be checked</text>
+<rect x="280" y="85" width="660" height="255" rx="14" fill="#f8fafc" stroke="#64748b" stroke-width="1.4"/>
+<text x="294" y="106" font-size="14" font-weight="700" fill="#475569">Checks on</text>
+<path d="M30 48V215H303" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="58.9" y="201.0" width="192.2" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="155" y="220.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">saved [site has a list]</text>
+<rect x="305.0" y="194.0" width="150" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
+<text x="380" y="220.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Not checked yet</text>
+<rect x="610.0" y="119.0" width="310" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
+<text x="765" y="145.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">None new</text>
+<rect x="610.0" y="275.0" width="310" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
+<text x="765" y="301.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Some new</text>
+<path d="M380 193V140H608" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="414.8" y="117.0" width="140.4" height="46" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="485" y="136.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">checked</text>
+<text x="485" y="154.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">[nothing unread]</text>
+<path d="M380 237V296H608" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="411.1" y="273.0" width="147.8" height="46" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="485" y="292.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">checked</text>
+<text x="485" y="310.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">[unread chapters]</text>
+<path d="M690 162V273" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="616.1" y="195.0" width="147.8" height="46" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="690" y="214.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">checked</text>
+<text x="690" y="232.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">[unread chapters]</text>
+<path d="M845 274V163" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="789.6" y="195.0" width="110.8" height="46" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="845" y="214.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">newest</text>
+<text x="845" y="232.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">chapter read</text>
+<path d="M520 340V429" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="457.2" y="361.0" width="125.6" height="46" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="520" y="380.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">finished with,</text>
+<text x="520" y="398.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">or checks off</text>
+<path d="M700 430V342" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
+<rect x="629.8" y="361.0" width="140.4" height="46" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="700" y="380.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">following again,</text>
+<text x="700" y="398.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">or checks on</text>
+<rect x="440.0" y="431.0" width="340" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
+<text x="610" y="457.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Checks stopped</text>
+</svg>
