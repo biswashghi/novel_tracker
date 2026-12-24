@@ -213,7 +213,6 @@ Releases use the same committed files. See the
 For design work, `npm run store:assets` renders SVGs, PNGs and a contact
 sheet under `build/brand/`. The optional `store:desktop:preview` and
 `store:duo:preview` commands capture browser previews after a build.
-The files in `store-assets/original/` are historical.
 
 ## Development and Local Testing
 

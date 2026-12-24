@@ -31,7 +31,7 @@ const { resumePoint } = await import("../src/sites/identity.js");
 const {
   autoUpdateNovelProgress,
   deleteNovel,
-  getDeletedNovels,
+  getLibraryView,
   getNovels,
   getSyncState,
   linkNovel,
@@ -840,7 +840,7 @@ test("a chapter shared before its novel was deleted doesn't bring it back", asyn
   assert.equal((await getNovels()).length, 1);
 });
 
-test("getDeletedNovels lists restorable novels until restoreNovel brings them back", async () => {
+test("getLibraryView lists restorable novels until restoreNovel brings them back", async () => {
   globalThis.localStorage.clear();
 
   const saved = await upsertNovel({
@@ -851,12 +851,12 @@ test("getDeletedNovels lists restorable novels until restoreNovel brings them ba
     lastReadChapterLabel: "Chapter 3",
     tags: ["keep"]
   });
-  assert.deepEqual(await getDeletedNovels(), []);
+  assert.deepEqual((await getLibraryView()).deleted, []);
 
   await deleteNovel(saved.id);
   assert.deepEqual(await getNovels(), []);
 
-  const [deleted] = await getDeletedNovels();
+  const [deleted] = (await getLibraryView()).deleted;
   assert.equal(deleted.id, saved.id);
   assert.equal(deleted.title, "Gone Tomorrow");
   assert.equal(deleted.lastReadChapterLabel, "Chapter 3");
@@ -865,13 +865,13 @@ test("getDeletedNovels lists restorable novels until restoreNovel brings them ba
   assert.equal(Date.parse(deleted.purgeAt) - Date.parse(deleted.deletedAt), 29 * 24 * 60 * 60 * 1000);
 
   await restoreNovel(saved.id);
-  assert.deepEqual(await getDeletedNovels(), []);
+  assert.deepEqual((await getLibraryView()).deleted, []);
   const [restored] = await getNovels();
   assert.equal(restored.id, saved.id);
   assert.equal(restored.lastReadChapterUrl, "https://www.royalroad.com/fiction/9/gone-tomorrow/chapter/3/three");
 });
 
-test("getDeletedNovels times the restore window from the delete's own clock", async () => {
+test("getLibraryView times the restore window from the delete's own clock", async () => {
   globalThis.localStorage.clear();
   const DAY = 24 * 60 * 60 * 1000;
 
@@ -899,7 +899,7 @@ test("getDeletedNovels times the restore window from the delete's own clock", as
   state.novels["ghost"] = { id: "ghost", generation: 1, lifecycle: "deleted", fields: {}, chapterHistory: {}, headCheckpointId: "", deletedAt: { wallMs: Date.now(), logical: 0, actorId: "x" }, deletedAtMs: Date.now() };
   await saveSyncState(state);
 
-  const listed = await getDeletedNovels();
+  const listed = (await getLibraryView()).deleted;
   assert.deepEqual(listed.map((novel) => novel.title), ["Deleted Recently"]);
 });
 
@@ -1366,7 +1366,7 @@ test("importing a backup keeps unsynced deletes and only applies the values it s
   assert.equal(novel.status, "completed", "a backup without a status leaves it alone");
   assert.deepEqual(state.novels[kept.id].fields.notes.clock, notesClock, "an unchanged value is not re-stamped over newer edits elsewhere");
   assert.ok(state.pendingMutations.some((item) => item.type === "novel.delete" && item.novelId === gone.id), "the unsynced delete is still queued");
-  assert.deepEqual((await getDeletedNovels()).map((item) => item.id), [gone.id]);
+  assert.deepEqual((await getLibraryView()).deleted.map((item) => item.id), [gone.id]);
   assert.equal((await getNovels()).length, 1);
 });
 

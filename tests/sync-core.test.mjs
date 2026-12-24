@@ -11,7 +11,7 @@ import {
   findCanonicalNovelId,
   materializeNovel,
   nextHistoryFloor,
-  purgeExpiredTombstones,
+  purgeExpiredTombstonesInPlace,
   TOMBSTONE_RETENTION_MS
 } from "../src/lib/sync-core.js";
 
@@ -110,7 +110,7 @@ test("expired tombstones are purged after the retention window", () => {
   let state = createSyncState({ deviceId: deviceA, now: 0 });
   state = applyMutation(state, mutation());
   state = applyMutation(state, mutation({ mutationId: "delete", type: "novel.delete", clock: baseClock(100) }), { now: 100 });
-  state = purgeExpiredTombstones(state, 100 + TOMBSTONE_RETENTION_MS);
+  purgeExpiredTombstonesInPlace(state, 100 + TOMBSTONE_RETENTION_MS);
   assert.equal(state.novels["novel-1"], undefined);
 });
 
