@@ -18,19 +18,29 @@ struct ReadingSnapshot: Codable {
     var items: [ReadingItem]
     /// When the app's library last matched the account.
     var syncedAt: String
+    /// The account the items belong to.
+    var subject: String?
 
     private static let service = "app.noveltracker.status"
     private static let account = "continue-reading"
 
-    /// `nil` when nobody is signed in to the app.
+    /// `nil` when nobody is signed in. Signing out in Safari ends the shared
+    /// session but leaves this copy, so it goes the next time it is read.
     static func current() -> ReadingSnapshot? {
         guard let data = try? SharedKeychain.read(service: service, account: account),
-              let saved = try? JSONDecoder().decode(ReadingSnapshot.self, from: data) else { return nil }
+              let saved = try? JSONDecoder().decode(ReadingSnapshot.self, from: data),
+              let session = try? SharedSession.read() ?? [:] else { return nil }
+        guard let subject = session["subject"] as? String, subject == saved.subject else {
+            clear()
+            return nil
+        }
         return saved.including(LastTrackedStore.read())
     }
 
     func save() throws {
-        try SharedKeychain.write(JSONEncoder().encode(self), service: Self.service, account: Self.account)
+        var owned = self
+        owned.subject = try SharedSession.read()?["subject"] as? String
+        try SharedKeychain.write(JSONEncoder().encode(owned), service: Self.service, account: Self.account)
     }
 
     static func clear() {
