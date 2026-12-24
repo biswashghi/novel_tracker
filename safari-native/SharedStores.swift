@@ -110,7 +110,10 @@ enum SharedSession {
         try SharedKeychain.write(JSONSerialization.data(withJSONObject: session), service: service, account: account)
     }
 
+    /// The last tracked chapter goes too: the next reader to sign in here must
+    /// not see it.
     static func clear() throws {
+        LastTrackedStore.clear()
         try SharedKeychain.delete(service: service, account: account)
     }
 
@@ -145,6 +148,10 @@ enum LastTrackedStore {
 
     static func write(_ status: [String: String]) throws {
         try SharedKeychain.write(JSONSerialization.data(withJSONObject: status), service: service, account: account)
+    }
+
+    static func clear() {
+        try? SharedKeychain.delete(service: service, account: account)
     }
 }
 

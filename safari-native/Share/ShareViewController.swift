@@ -1,3 +1,4 @@
+import ImageIO
 import SafariServices
 import SwiftUI
 import UIKit
@@ -297,11 +298,20 @@ private struct ShareForm: View {
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
-    /// Without cookies, and shrunk: iOS ends share menu items that use much memory.
+    /// Without cookies, and shrunk straight from a file: iOS ends share menu
+    /// items that use much memory.
     private static func image(at address: String?) async -> UIImage? {
         guard let address, let url = URL(string: address), url.scheme == "https",
-              let (data, _) = try? await URLSession(configuration: .ephemeral).data(from: url), data.count < 8_000_000 else { return nil }
-        return await UIImage(data: data)?.byPreparingThumbnail(ofSize: CGSize(width: 336, height: 478))
+              let (file, _) = try? await URLSession(configuration: .ephemeral).download(from: url) else { return nil }
+        defer { try? FileManager.default.removeItem(at: file) }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 640
+        ]
+        return CGImageSourceCreateWithURL(file as CFURL, nil)
+            .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
+            .map { UIImage(cgImage: $0) }
     }
 
     private var title: String { chapter?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }

@@ -44,6 +44,15 @@
     }
   };
 
+  const SYNC_NOW = "novel-tracker:sync-now";
+  const deliver = (message) => new Promise((resolve) => {
+    const reply = (value) => resolve(value === undefined ? undefined : structuredClone(value));
+    for (const listener of onMessage.listeners) {
+      if (listener(structuredClone(message), { url: location.href }, reply) === true) return;
+    }
+    resolve(undefined);
+  });
+
   globalThis.browser = {
     runtime: {
       containingApp: app.clientPlatform,
@@ -51,13 +60,8 @@
       getManifest: () => ({ version: app.version }),
       getPlatformInfo: async () => ({ os: app.os }),
       onMessage,
-      sendMessage: (message) => new Promise((resolve) => {
-        const reply = (value) => resolve(value === undefined ? undefined : structuredClone(value));
-        for (const listener of onMessage.listeners) {
-          if (listener(structuredClone(message), { url: location.href }, reply) === true) return;
-        }
-        resolve(undefined);
-      }),
+      // The page's Sync button adds waiting chapters too.
+      sendMessage: (message) => (message.type === SYNC_NOW ? queueSync() : deliver(message)),
       sendNativeMessage: (_application, message) => native("message", { message })
     },
     storage: { local, onChanged }
@@ -99,23 +103,29 @@
   // Safari's alarms and startup events have no equivalent here; the app asks
   // for a sync when it opens, returns to the front or goes to the background.
   let turn = Promise.resolve();
-  globalThis.novelTrackerSync = () => (turn = turn.then(syncAndImport).catch((error) => {
-    console.warn("Novel Tracker could not add shared chapters yet", error);
-  }));
+  function queueSync() {
+    const result = turn.then(syncAndImport);
+    turn = result.catch((error) => {
+      console.warn("Novel Tracker could not add shared chapters yet", error);
+    });
+    return result;
+  }
+  globalThis.novelTrackerSync = () => queueSync().catch(() => {});
 
   // Saving a chapter also sends the novel's notes, rating, tags and status as
   // this copy has them. Added before a sync, a shared chapter would replace
   // newer ones from another device, so it waits for a sync that succeeds.
   async function syncAndImport() {
-    const syncNow = () => browser.runtime.sendMessage({ type: "novel-tracker:sync-now" });
-    if ((await syncNow())?.sync?.state !== "synced") return;
+    let reply = await deliver({ type: SYNC_NOW });
+    if (reply?.sync?.state !== "synced") return reply;
     const shared = await native("shared.list");
-    if (!shared.length) return;
+    if (!shared.length) return reply;
     try {
       await importShared(shared);
     } finally {
-      await syncNow();
+      reply = await deliver({ type: SYNC_NOW });
     }
+    return reply;
   }
 
   // Chapters saved from the share menu wait in the keychain until the library

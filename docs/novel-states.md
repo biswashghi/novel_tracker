@@ -13,7 +13,8 @@ arrow to or from a grey group applies to every state inside.
 ![Overview state diagram](novel-states/1-overview.svg)
 
 - **Waiting to be added:** see [Share menu](platform-architecture.md#share-menu).
-  A chapter of a novel already in the library is added to that novel instead.
+  A chapter of a novel already in the library is added to that novel instead. If
+  the novel was deleted after the chapter was shared, the chapter is dropped.
 - **Deleted:** the novel keeps its details, and changes to it are ignored. A
   restored novel comes back as it was. Saving a deleted novel again makes a new one.
 - **Late changes:** a change made offline before the delete, but sent after the

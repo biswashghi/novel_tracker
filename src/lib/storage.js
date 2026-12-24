@@ -403,10 +403,20 @@ export async function saveChapterFromPage(metadata) {
     candidate.coverImageUrl = existing.coverImageUrl || candidate.coverImageUrl;
     // Typed in the share menu for a page that couldn't be read.
     if (metadata.titleTyped) candidate.title = existing.title;
+  } else if (metadata.readAt && deletedSince(state, candidate, Date.parse(metadata.readAt))) {
+    return { updated: false, reason: "deleted" };
   }
   candidate.readAt = metadata.readAt;
   candidate.isChapterPage = metadata.isChapterPage;
   return upsertInLibrary(state, novels, candidate);
+}
+
+// A chapter shared before its novel was deleted must not bring it back.
+function deletedSince(state, candidate, readAt) {
+  const deleted = Object.values(state.novels)
+    .filter((novel) => novel.lifecycle === "deleted" && Number(novel.deletedAt?.wallMs) >= readAt)
+    .map((novel) => materializeNovel({ ...novel, lifecycle: "active" }));
+  return Boolean(findExistingNovelForSave(deleted, candidate));
 }
 
 const MAX_TAG_LENGTH = 40;

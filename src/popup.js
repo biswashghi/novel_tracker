@@ -456,6 +456,8 @@ form.addEventListener("invalid", (event) => {
   });
 }, true);
 
+fields.chapterUrl.addEventListener("change", () => showTracking(trackingMode(fields.chapterUrl.value.trim())));
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
 

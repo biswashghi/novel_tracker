@@ -536,7 +536,9 @@ function createCard(novel, { expanded = false, preview = false }) {
   statusPill.dataset.status = status;
   const updated = element("span", "meta-updated", `Updated ${formatRelativeDate(novel.updatedAt)}`);
   updated.title = formatDate(novel.updatedAt);
-  const autoTracked = Boolean(siteForUrl(novel.lastReadChapterUrl)) || preview;
+  const resume = resumePoint(novel.continueFrom || novel);
+  // Auto-tracking runs on https pages only.
+  const autoTracked = (resume.url.startsWith("https:") && Boolean(siteForUrl(resume.url))) || preview;
   const tracking = element("span", "tracking-tag");
   tracking.dataset.mode = autoTracked ? "auto" : "manual";
   tracking.title = autoTracked ? "Your place updates as you read" : "Save each new chapter yourself";
@@ -556,7 +558,6 @@ function createCard(novel, { expanded = false, preview = false }) {
 
   // Where you are: the chapter to continue from, which is also the card's
   // primary action. The URL lives in the button's tooltip and the edit form.
-  const resume = resumePoint(novel.continueFrom || novel);
   const progress = element("div", "progress-row");
   const chapterPill = element("span", "chapter-pill");
   chapterPill.title = novel.continueFrom && novel.continueFrom.id !== novel.id

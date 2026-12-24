@@ -9,14 +9,22 @@ struct SharedSave: Codable {
 
     private static let service = "app.noveltracker.shared-saves"
     private static let limit = 100
+    /// Sync refuses much longer ones, which would lose the chapter later.
+    private static let longestLink = 2048
 
     enum Failure: LocalizedError {
-        case tooMany
-        var errorDescription: String? { "Open Novel Tracker to add the chapters you already shared, then try again." }
+        case tooMany, linkTooLong
+        var errorDescription: String? {
+            switch self {
+            case .tooMany: return "Open Novel Tracker to add the chapters you already shared, then try again."
+            case .linkTooLong: return "This page's link is too long to save."
+            }
+        }
     }
 
     func store() throws {
-        guard try SharedKeychain.readAll(service: Self.service).count < Self.limit else { throw Failure.tooMany }
+        guard chapter.lastReadChapterUrl.utf8.count <= Self.longestLink else { throw Failure.linkTooLong }
+        guard try Self.waiting(for: subject).count < Self.limit else { throw Failure.tooMany }
         try SharedKeychain.write(JSONEncoder().encode(self), service: Self.service, account: UUID().uuidString)
     }
 

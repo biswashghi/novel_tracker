@@ -21,9 +21,9 @@ in the library copy on every platform.
 
 | Item | Written by | Read by |
 | --- | --- | --- |
-| **Last chapter**: the one most recently tracked or shared | Safari extension, share menu | Home tab, widget |
+| **Last chapter**: the one most recently tracked or shared, removed when the account signs out | Safari extension, share menu | Home tab, widget |
 | **Novel list**: what the widget shows, for one account (`ReadingSnapshot`) | Library tab | Widget; the app, to open the novel you tap in the widget |
-| **Chapters waiting**: shared chapters not yet in the library, 100 at most (`SharedSave`) | Share menu | Library tab, which adds each one and then removes it |
+| **Chapters waiting**: shared chapters not yet in the library, 100 at most per account (`SharedSave`) | Share menu | Library tab, which adds each one and then removes it |
 | **Extension on** (`ExtensionStateStore`) | Safari extension whenever it contacts the app's native code; the app, from what iOS reports | Share menu |
 | **Sign-in**: the one session (`SharedSession`) | App and Safari extension; either can clear it | App, Safari extension, share menu, widget (to check the account) |
 
@@ -186,7 +186,8 @@ page. The share menu can't open the library, so each save waits as its own keych
 (`SharedSaves.swift`). The app's page adds them once a sync has succeeded, then
 syncs again: a save carries the novel's notes, tags, rating and status, which
 must be current first. It uses the same save as the toolbar shortcut, clocked at
-the time of sharing, so a late one never overrules a newer bookmark.
+the time of sharing, so a late one never overrules a newer bookmark or brings back
+a novel deleted since.
 
 `scripts/apple-app-targets.rb` adds these sources and the widget and share
 targets to the converter's project.

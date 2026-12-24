@@ -6,7 +6,7 @@ import vm from "node:vm";
 const bridge = await readFile(new URL("../safari-native/app-bridge.js", import.meta.url), "utf8");
 
 /** Runs the app's page with one chapter waiting from the share menu. */
-async function openApp(syncReply) {
+async function openApp(syncReply, laterReply = syncReply) {
   const calls = [];
   const waiting = [{ id: "share-1", chapter: JSON.stringify({ title: "Mother of Learning" }) }];
   const page = {
@@ -32,7 +32,8 @@ async function openApp(syncReply) {
     return true;
   });
   await page.novelTrackerSync();
-  return { calls, waiting };
+  syncReply = laterReply;
+  return { calls, waiting, page };
 }
 
 test("a shared chapter is added only after a sync, so it can't replace newer details", async () => {
@@ -45,4 +46,12 @@ test("a shared chapter keeps waiting when the sync fails", async () => {
   const { calls, waiting } = await openApp({ error: "offline" });
   assert.deepEqual(calls, ["sync-now"]);
   assert.equal(waiting.length, 1);
+});
+
+test("the Sync button also adds a chapter that waited while offline", async () => {
+  const { waiting, page } = await openApp({ error: "offline" }, { sync: { state: "synced" } });
+  assert.equal(waiting.length, 1);
+  const reply = await page.browser.runtime.sendMessage({ type: "novel-tracker:sync-now" });
+  assert.equal(reply.sync.state, "synced");
+  assert.equal(waiting.length, 0);
 });

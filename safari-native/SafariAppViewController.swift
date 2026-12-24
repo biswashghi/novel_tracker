@@ -820,7 +820,10 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         }
     }
 
-    @objc private func accountChanged() { refreshIOSView() }
+    @objc private func accountChanged() {
+        refreshIOSView()
+        refreshFromSafari()
+    }
 
     @objc private func signOut() {
         do { try AppAccount.shared.signOut() } catch { refreshIOSView(message: error.localizedDescription) }
