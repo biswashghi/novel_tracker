@@ -230,13 +230,15 @@ export async function prepareSyncForAccount(subject) {
       novelId: novel.id,
       generation: novel.generation,
       type: "novel.create",
-      payload: { ...fields, event: history[0] },
+      payload: fields,
       mutationId: linkId(`${novel.id}:${stableHash(JSON.stringify([fields, history[0]?.id || ""]))}`)
     });
-    for (const event of history.slice(1)) {
+    for (const event of history) {
       state = enqueue(state, {
         novelId: novel.id,
         generation: novel.generation,
+        // A read is dated by its mutation's clock, so it keeps its own.
+        clock: event.readAt,
         type: "checkpoint.record",
         payload: { event },
         mutationId: linkId(`${novel.id}:cp:${stableHash(event.id)}`)
@@ -346,8 +348,9 @@ function rawNovel(state, id) {
 
 // Every state here was just read from storage and is owned by its caller, so
 // mutations apply in place instead of copying the whole library each time.
-function enqueue(state, draft) {
-  return recordLocalMutation(state, createLocalMutation(state, draft));
+function enqueue(state, { clock, ...draft }) {
+  const mutation = createLocalMutation(state, draft);
+  return recordLocalMutation(state, clock ? { ...mutation, clock } : mutation);
 }
 
 function enqueueCheckpoint(state, novelId, event) {

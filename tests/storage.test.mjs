@@ -23,6 +23,7 @@ function createLocalStorage() {
 globalThis.localStorage = createLocalStorage();
 
 const storageModule = await import("../src/lib/storage.js");
+const { applyMutationBatch, createSyncState, materializeNovels } = await import("../src/lib/sync-core.js");
 const { chaptersRead } = await import("../src/lib/library-sort.js");
 const { exportNovelsJson, importNovelsJson } = await import("../src/lib/backup.js");
 const { normalizeUrl } = await import("../src/lib/novel-matching.js");
@@ -482,7 +483,30 @@ test("re-linking an account queues content-derived ids so unchanged novels dedup
   const again = await prepareSyncForAccount("google-user");
   const againIds = again.pendingMutations.map((item) => item.mutationId);
   for (const id of firstIds) assert.ok(againIds.includes(id), `unchanged novel keeps id ${id}`);
-  assert.equal(againIds.length, firstIds.length + 1, "only the novel added meanwhile is new");
+  assert.equal(againIds.length, firstIds.length + 2, "only the novel added meanwhile and its read are new");
+});
+
+test("switching accounts keeps the date of every read", async () => {
+  globalThis.localStorage.clear();
+  const home = "https://example.test/dated";
+  const chapterHistory = ["2026-01-15T12:00:00.000Z", "2026-02-15T12:00:00.000Z", "2026-03-15T12:00:00.000Z"].map((readAt, index) => ({
+    url: `${home}/chapter-${index + 1}`,
+    label: `Chapter ${index + 1}`,
+    readAt
+  }));
+  await importNovelsJson(JSON.stringify({
+    version: 1,
+    novels: [{ title: "Dated", sourceSite: "example.test", novelHomeUrl: home, lastReadChapterUrl: chapterHistory.at(-1).url, chapterHistory }]
+  }));
+  const synced = await getSyncState();
+  synced.pendingMutations = [];
+  synced.syncAccountSubject = "google-user";
+  await saveSyncState(synced);
+
+  const { pendingMutations } = await prepareSyncForAccount("apple-user");
+  const [novel] = materializeNovels(applyMutationBatch(createSyncState({ deviceId: "server" }), pendingMutations));
+  assert.deepEqual(novel.chapterHistory.map((read) => read.readAt), chapterHistory.map((read) => read.readAt));
+  assert.equal(novel.lastReadChapterUrl, chapterHistory.at(-1).url);
 });
 
 test("importing a backup keeps the device linked to its synced account", async () => {
@@ -1132,8 +1156,9 @@ test("re-linking an account carries fields and event keys from newer clients", a
 
   const switched = await prepareSyncForAccount("new-account");
   const create = switched.pendingMutations.find((item) => item.type === "novel.create");
+  const checkpoint = switched.pendingMutations.find((item) => item.type === "checkpoint.record");
   assert.equal(create.payload.readingMode, "scroll");
-  assert.deepEqual(create.payload.event.ordinal, { chapter: 1 });
+  assert.deepEqual(checkpoint.payload.event.ordinal, { chapter: 1 });
 });
 
 test("importing a backup does not turn unknown JSON keys into synced fields", async () => {
