@@ -40,11 +40,11 @@
 <rect x="96.0" y="226.0" width="178" height="48" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
 <text x="185" y="255" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Popup and library page</text>
 <rect x="353.0" y="172.0" width="164" height="58" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
-<text x="435" y="197" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Background worker</text>
+<text x="435" y="197" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Background code</text>
 <text x="435" y="215" font-size="13" font-weight="400" fill="#172554" text-anchor="middle">saves, syncs, merges</text>
 <path d="M640.0 177.0v48a70.0 8 0 0 0 140 0v-48a70.0 8 0 0 0-140 0a70.0 8 0 0 0 140 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
 <text x="710" y="203" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Browser storage</text>
-<text x="710" y="221" font-size="13" font-weight="400" fill="#451a03" text-anchor="middle">library copy</text>
+<text x="710" y="221" font-size="13" font-weight="400" fill="#451a03" text-anchor="middle">local library</text>
 <path d="M97.5 426.0v42a57.5 8 0 0 0 115 0v-42a57.5 8 0 0 0-115 0a57.5 8 0 0 0 115 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
 <text x="155" y="458" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Sign-in</text>
 <path d="M240.0 426.0v42a65.0 8 0 0 0 130 0v-42a65.0 8 0 0 0-130 0a65.0 8 0 0 0 130 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
@@ -52,9 +52,9 @@
 <path d="M390.0 426.0v42a65.0 8 0 0 0 130 0v-42a65.0 8 0 0 0-130 0a65.0 8 0 0 0 130 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
 <text x="455" y="458" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Last chapter</text>
 <path d="M536.0 426.0v42a69.0 8 0 0 0 138 0v-42a69.0 8 0 0 0-138 0a69.0 8 0 0 0 138 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
-<text x="605" y="458" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Chapters waiting</text>
+<text x="605" y="458" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Queued shares</text>
 <path d="M692.5 426.0v42a57.5 8 0 0 0 115 0v-42a57.5 8 0 0 0-115 0a57.5 8 0 0 0 115 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
-<text x="750" y="458" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Novel list</text>
+<text x="750" y="458" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Snapshot</text>
 <rect x="125.0" y="670.0" width="150" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
 <text x="200" y="693" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Home tab</text>
 <text x="200" y="711" font-size="13" font-weight="400" fill="#172554" text-anchor="middle">setup and account</text>
@@ -63,20 +63,20 @@
 <text x="370" y="711" font-size="13" font-weight="400" fill="#172554" text-anchor="middle">iPhone, iPad</text>
 <rect x="462.5" y="670.0" width="165" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
 <text x="545" y="693" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Library tab</text>
-<text x="545" y="711" font-size="13" font-weight="400" fill="#172554" text-anchor="middle">same page and code</text>
+<text x="545" y="711" font-size="13" font-weight="400" fill="#172554" text-anchor="middle">Web view + bridge</text>
 <rect x="665.0" y="670.0" width="130" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
 <text x="730" y="702" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Widget</text>
 <path d="M445.0 761.0v44a95.0 8 0 0 0 190 0v-44a95.0 8 0 0 0-190 0a95.0 8 0 0 0 190 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
-<text x="540" y="785" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">Database</text>
+<text x="540" y="785" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">SQLite</text>
 <text x="540" y="803" font-size="13" font-weight="400" fill="#451a03" text-anchor="middle">library copy per account</text>
 <rect x="1002.0" y="196.0" width="160" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
 <text x="1082" y="219" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Keycloak</text>
 <text x="1082" y="237" font-size="13" font-weight="400" fill="#172554" text-anchor="middle">Google and Apple</text>
 <rect x="1002.0" y="422.0" width="160" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
-<text x="1082" y="454" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Novel Tracker API</text>
+<text x="1082" y="454" font-size="15" font-weight="600" fill="#172554" text-anchor="middle">Fastify API</text>
 <path d="M1007.0 602.0v50a75.0 8 0 0 0 150 0v-50a75.0 8 0 0 0-150 0a75.0 8 0 0 0 150 0" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
 <text x="1082" y="629" font-size="15" font-weight="600" fill="#451a03" text-anchor="middle">PostgreSQL</text>
-<text x="1082" y="647" font-size="13" font-weight="400" fill="#451a03" text-anchor="middle">library copy</text>
+<text x="1082" y="647" font-size="13" font-weight="400" fill="#451a03" text-anchor="middle">sync and catalog</text>
 <text x="238" y="92" font-size="13" font-weight="400" fill="#44403c" text-anchor="start" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">page you read</text>
 <text x="300" y="165" font-size="13" font-weight="400" fill="#44403c" text-anchor="middle" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">chapter</text>
 <text x="302" y="257" font-size="13" font-weight="400" fill="#44403c" text-anchor="middle" stroke="#fff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">edits</text>
@@ -95,5 +95,5 @@
 <path d="M410 868H452" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)"/>
 <text x="464" y="873" font-size="14" font-weight="400" fill="#1c1917" text-anchor="start">passes data</text>
 <path d="M590 868H632" fill="none" stroke="#44403c" stroke-width="1.8" marker-end="url(#a)" stroke-dasharray="6 5"/>
-<text x="644" y="873" font-size="14" font-weight="400" fill="#1c1917" text-anchor="start">Safari’s shortcut to the app</text>
+<text x="644" y="873" font-size="14" font-weight="400" fill="#1c1917" text-anchor="start">Safari native messaging</text>
 </svg>

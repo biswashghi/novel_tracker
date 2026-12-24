@@ -127,7 +127,9 @@ The full privacy policy and data-handling details are maintained in the document
 
 The [system map](docs/platform-architecture.md#system-map) shows how the
 extension, the Apple app and the cloud fit together, and what each one stores.
-The rest of that page explains the design.
+The [engineering diagrams](docs/engineering-diagrams.md) follow a chapter
+from capture to storage, sync and the widget. They also cover the database,
+deployment and release workflows, with links to source and tests.
 
 ## Repository Layout
 

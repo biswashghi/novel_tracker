@@ -18,13 +18,13 @@
 <text x="397" y="99.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">unlinked</text>
 <path d="M625 116V203" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
 <rect x="547.4" y="145.0" width="155.2" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
-<text x="625" y="164.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">main novel deleted</text>
+<text x="625" y="164.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">link target deleted</text>
 <path d="M815 204V117" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
 <rect x="733.7" y="145.0" width="162.6" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
-<text x="815" y="164.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">main novel restored</text>
+<text x="815" y="164.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">link target restored</text>
 <rect x="530.0" y="205.0" width="380" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
-<text x="720" y="231.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Own card, link kept</text>
+<text x="720" y="231.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Own card, missing link target</text>
 <path d="M530 226H200V117" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
 <rect x="294.8" y="212.0" width="140.4" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
-<text x="365" y="231.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">edited and saved</text>
+<text x="365" y="231.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">link cleared</text>
 </svg>

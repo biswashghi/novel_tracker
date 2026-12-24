@@ -4,14 +4,14 @@ Novel Tracker keeps reading behavior independent of the browser that hosts it.
 
 ## System map
 
-There are three areas: the browser extension, the Apple app and the cloud. On
-Apple devices a shared keychain sits between the extension and the app.
+Novel Tracker runs in the browser extension, the Apple app and the cloud.
+On Apple devices the app and Safari extension share a Keychain access group.
 
 ![System map: the browser extension on top, the shared keychain below it, the Apple app at the bottom, and the cloud beside them, with arrows for what each part passes on](system-map.svg)
 
-The extension and the app each hold their own copy of the library. Library
-changes travel between them through the cloud, never through the keychain, so
-without an account the two don't meet.
+The extension and the app each hold their own copy of the library. They
+exchange library changes through the sync API. The Keychain also lets the
+widget show a recently tracked chapter while the app is waiting to sync.
 
 ### What the shared keychain holds
 
@@ -22,8 +22,8 @@ in the library copy on every platform.
 | Item | Written by | Read by |
 | --- | --- | --- |
 | **Last chapter**: the one most recently tracked or shared, removed when the account signs out | Safari extension, share menu | Home tab, widget |
-| **Novel list**: what the widget shows, for one account (`ReadingSnapshot`) | Library tab | Widget; the app, to open the novel you tap in the widget |
-| **Chapters waiting**: shared chapters not yet in the library, 100 at most per account (`SharedSave`) | Share menu | Library tab, which adds each one and then removes it |
+| **Snapshot** of the widget list for one account (`ReadingSnapshot`) | Library tab | Widget; the app, to open the novel you tap in the widget |
+| **Queued shares** awaiting import, up to 100 per account (`SharedSave`) | Share menu | Library tab, which adds each one and then removes it |
 | **Extension on** (`ExtensionStateStore`) | Safari extension whenever it contacts the app's native code; the app, from what iOS reports | Share menu |
 | **Sign-in**: the one session (`SharedSession`) | App and Safari extension; either can clear it | App, Safari extension, share menu, widget (to check the account) |
 
@@ -34,77 +34,34 @@ in the library copy on every platform.
 
 ## Code layers
 
-The extension and the app's Library tab run the same JavaScript, in these layers.
+The browser and Apple app run separate copies of the same library and sync
+code. Each copy has its own queue and local store. The [engineering diagrams](engineering-diagrams.md)
+trace the messages, storage keys and network requests for each workflow.
 
 ```mermaid
 flowchart TB
-  subgraph Presentation["Outward-facing presentation layers"]
-    Popup["Extension popup<br/>save and inspect progress"]
-    Library["Library/options page<br/>manage, import, export, sync"]
-    Content["Content scripts<br/>automatic chapter detection"]
-    AppLibrary["Apple app Library tab<br/>the same library page"]
-  end
-
-  subgraph Application["Application services and ports"]
-    Background["Background message handlers"]
-    SyncService["Sync service<br/>pull → push → confirm pull"]
-    Auth["OAuth service<br/>PKCE, state, tokens, accounts"]
-    SyncClient["Transport-neutral sync client"]
-  end
-
-  subgraph Domain["Shared business domain"]
-    Novel["Novel state<br/>lifecycle, generation, LWW fields"]
-    History["Chapter history<br/>append-only ChapterEvent set"]
-    Mutation["Mutation log<br/>UUID idempotency"]
-    Clock["Hybrid Logical Clock<br/>deterministic ordering"]
-    Merge["Merge policy<br/>remove-wins + field LWW"]
-    Identity["Novel identity matching<br/>canonical deduplication"]
-  end
-
-  subgraph Adapters["Platform and backend adapters"]
-    ExtensionAPI["WebExtension adapter<br/>storage, tabs, scripting, alarms"]
-    AuthPlatform["Interactive-auth adapter<br/>WebExtension or Safari native PKCE"]
-    HTTPPlatform["HTTP transport adapter<br/>browser fetch or Safari native message"]
-    Parsers["Site parser adapters<br/>Royal Road, Chikari, etc."]
-    SafariNative["Safari native adapter<br/>OAuth, shared Keychain, URLSession"]
-    API["Novel Tracker API<br/>sync, account deletion"]
-    Keycloak["Keycloak<br/>Google and Apple sign-in"]
-    Postgres["PostgreSQL<br/>cloud state and mutation audit"]
-  end
-
-  Popup --> Background
-  Library --> Background
-  Content --> Parsers --> Background
-  AppLibrary --> Background
-  Background --> SyncService
-  Background --> Auth
-  SyncService --> SyncClient
-  Background --> ExtensionAPI
-  SyncService --> ExtensionAPI
-  Auth --> ExtensionAPI
-  Auth --> AuthPlatform
-  Auth --> HTTPPlatform
-  SyncClient --> HTTPPlatform
-  AuthPlatform --> SafariNative
-  HTTPPlatform --> SafariNative
-  HTTPPlatform --> API
-  HTTPPlatform --> Keycloak
-  SafariNative --> API
-  SafariNative --> Keycloak
-  API --> Postgres
-  API --> Keycloak
-  SyncService --> Novel
-  SyncClient --> Mutation
-  Merge --> Novel
-  Merge --> History
-  Merge --> Mutation
-  Merge --> Clock
-  Merge --> Identity
+  Tab["Reading tab<br/>Site parser and content script"] -->|Progress| Browser
+  Popup["Popup and library page"] -->|Commands| Browser
+  App["Apple Library tab<br/>options.js in WKWebView"] --> Bridge["app-bridge.js"]
+  Bridge -->|In-page commands| Embedded
+  Browser["Browser background.js"] -->|storage.local| Profile[("Browser profile")]
+  Embedded["Embedded background.js"] -->|Bridge to LibraryHost| SQLite[("SQLite per account")]
+  Browser --> Shared
+  Embedded --> Shared
+  Shared["Shared implementation per client<br/>storage.js and sync-service.js"]
+  Shared --> Core["sync-core.js<br/>Identity, fields and dated reads"]
+  Shared --> Client["sync-client.js and auth.js<br/>Platform HTTP adapter"]
+  Client -->|Bearer token| API["Fastify API<br/>Sync, lookup and deletion"]
+  Client -->|OAuth| Auth["Keycloak"]
+  API -->|Canonical merge| Core
+  API --> DB[("PostgreSQL")]
+  API -->|Signing keys| Auth
+  classDef common fill:#e9f0fb,stroke:#5375a4,color:#16395f
+  class Shared,Core,Client common
 ```
 
-Arrows crossing into the shared domain carry plain objects rather than browser
-objects, HTTP responses, or native types. Platform adapters may change without
-changing the merge rules or persisted domain model.
+The shared domain receives plain JavaScript objects. Platform adapters can
+change independently of the merge rules and persisted data model.
 
 ## Shared domain
 
@@ -113,9 +70,9 @@ changing the merge rules or persisted domain model.
 deterministic merging, and history without Chrome, Firefox, or Safari API calls.
 They operate on plain data and can be used unchanged by every client.
 
-OAuth protocol behavior is also shared in `src/lib/auth.js`: PKCE generation,
-state validation, token exchange, refresh, account switching, and persisted
-session state do not depend on a particular browser.
+The extension uses `src/lib/auth.js` for PKCE, callback validation, token
+exchange, refresh and account switching. The Apple app starts sign-in through
+`AppAccount.swift` and shares the resulting session through the Keychain.
 
 ## Novel states
 
@@ -131,8 +88,8 @@ adapters:
 - Chrome and Firefox use the WebExtension `identity` API.
 - macOS Safari asks its native app extension to present
   `ASWebAuthenticationSession` and return the verified callback.
-- On iOS/iPadOS, the containing app presents `ASWebAuthenticationSession` on
-  first launch. The Safari extension imports the resulting session from a
+- On iOS/iPadOS, the containing app presents `ASWebAuthenticationSession` when
+  the reader signs in. The Safari extension imports the resulting session from a
   shared Keychain access group because an extension process has no dependable
   presentation window.
 
@@ -158,10 +115,10 @@ extension embedded in the same app to a web view, under
 WebExtension API there and `background.js` runs in the same page, so storage,
 sync and merge rules are the shared ones.
 
-- The app is one more synced device, not a view of Safari's storage: the two
-  meet through the account. Without an account the app shows a sign-in prompt.
-- Each account has its own database in Application Support, so two accounts can
-  never merge. Tokens are not in it; the shared keychain holds the only session.
+- The app and Safari sync as separate devices through the same account.
+  Without an account the app shows a sign-in prompt.
+- Each account has its own SQLite database in Application Support. The app
+  keeps the session in the shared Keychain and in memory in the web view.
 - The page can request only the API, the identity provider and the hosts in the
   extension's `host_permissions`, and only scripts from the app itself run.
 
@@ -170,8 +127,8 @@ sync and merge rules are the shared ones.
 The Continue reading widget reads a small snapshot the app writes to the shared
 keychain group whenever its library changes, plus the chapter last tracked by the
 extension or saved from the share menu if that is newer. The snapshot carries its
-account: signing out, or into another account, hides and deletes it. No snapshot
-means signed out. A tap opens
+account: signing out, or into another account, hides and deletes it. Until a matching snapshot is available, the widget
+shows its signed-out view. A tap opens
 `noveltracker://continue?id=…`, which the app resolves against its own snapshot,
 so a link from elsewhere can't choose the address.
 
@@ -197,8 +154,9 @@ versioned Xcode-project ZIP under `release/`. This prevents regeneration from
 overwriting developer-team, signing, or other local settings in an existing
 Xcode project.
 
-The native boundary exposes only OAuth authorization, shared-session
-read/write/clear, and HTTPS requests restricted to the Novel Tracker Keycloak
-and API hosts. Tokens are stored in the Keychain with this-device-only
-accessibility. Sync sequencing, conflict resolution, and novel behavior remain
-in the shared JavaScript domain and application layers.
+The Safari handler accepts OAuth, session, last-tracked and account HTTP
+messages. `NativeHTTP.swift` limits those requests to the API and issuer.
+The app has an additional bridge for storage, widget snapshots, pending shares
+and public site requests. `LibraryHost.swift` checks the extension manifest’s
+host permissions for those site requests. Both clients use the same JavaScript
+for sync and conflict resolution.
