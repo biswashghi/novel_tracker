@@ -108,39 +108,8 @@ export const CHROME_SCREENSHOT_LIMIT = 5;
 export const SCREENSHOT_SETS = Object.freeze({
   ios: ["store-assets/app-store/ios", "store-assets/app-store/ipad",
     "store-assets/app-store/duo-outer", "store-assets/app-store/duo-inner"],
-  mac: ["store-assets/app-store/macos"],
-  firefox: ["store-assets/web/browser"]
+  mac: ["store-assets/app-store/macos"]
 });
-
-/** The most recent vX.Y.Z tag reachable from HEAD other than `version`'s own. */
-export function previousReleaseTag(version, cwd = root) {
-  try {
-    const tags = execFileSync("git", ["tag", "--merged", "HEAD", "--list", "v*", "--sort=-v:refname"], {
-      cwd,
-      encoding: "utf8"
-    }).split("\n").map((tag) => tag.trim()).filter((tag) => /^v\d+\.\d+\.\d+$/.test(tag));
-    return tags.find((tag) => tag !== `v${version}`) || null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Whether `listing`'s screenshots should be replaced in this release: as
- * release.json says, or else if they changed since the previous release (or
- * there is no previous release to compare with).
- */
-export function shouldUploadScreenshots(plan, listing, cwd = root) {
-  if (plan.screenshots !== "changed") return plan.screenshots;
-  const previous = previousReleaseTag(plan.version, cwd);
-  if (!previous) return true;
-  try {
-    execFileSync("git", ["diff", "--quiet", previous, "HEAD", "--", ...SCREENSHOT_SETS[listing]], { cwd });
-    return false;
-  } catch {
-    return true;
-  }
-}
 
 export function packageVersion(ref) {
   if (!ref) return JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).version;

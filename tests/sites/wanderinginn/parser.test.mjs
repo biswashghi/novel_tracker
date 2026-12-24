@@ -1,5 +1,5 @@
 import { findExistingNovelForSave } from "../../../src/lib/novel-matching.js";
-import { canCheckForNewChapters } from "../../../src/lib/new-chapters.js";
+import site from "../../../src/sites/wanderinginn/site.js";
 import { chapters } from "../../../src/sites/wanderinginn/chapters.js";
 import source from "./source.js";
 import test from "node:test";
@@ -35,8 +35,8 @@ test("dated news cannot replace the serial or schedule catalog checks", () => {
   );
   assert.equal(findExistingNovelForSave([book], news), undefined);
   assert.equal(findExistingNovelForSave([news], book), undefined);
-  assert.equal(canCheckForNewChapters(news), false);
-  assert.equal(canCheckForNewChapters(book), true);
+  assert.ok(!site.newChapters.workId(news));
+  assert.ok(site.newChapters.workId(book));
 });
 
 test("one unreadable web row invalidates the whole index", () => {

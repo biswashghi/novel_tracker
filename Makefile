@@ -22,7 +22,7 @@ STAGING_PROJECT ?= novel-tracker-staging
 STAGING_COMPOSE = $(NOVEL_ENV) docker compose -p $(STAGING_PROJECT) -f compose.yml -f compose.staging.yml
 PRODUCTION_COMPOSE = $(NOVEL_ENV) docker compose -p novel-tracker -f compose.yml -f compose.production.yml
 
-.PHONY: local-up local-test local-down local-reset docker-build api-test staging-test package-test safari-test platform-test production-validate deployment-test
+.PHONY: local-up local-test local-down local-reset api-test staging-test package-test safari-test platform-test production-validate deployment-test
 
 # CI supplies an immutable, already pulled image. Local stacks build the
 # same recipe with Docker layer caching.
@@ -45,9 +45,6 @@ local-down:
 
 local-reset:
 	$(LOCAL_COMPOSE) down --volumes --remove-orphans
-
-docker-build:
-	$(STAGING_COMPOSE) build api
 
 # The full ephemeral stack (API image + Postgres + Keycloak): API contract
 # tests, then the browser E2E suite against the same stack. STAGING_E2E=0

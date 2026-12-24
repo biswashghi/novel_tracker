@@ -639,10 +639,6 @@ function deletedNovelsFrom(state, now = Date.now()) {
     .sort((left, right) => right.deletedAt.localeCompare(left.deletedAt));
 }
 
-export async function getDeletedNovels() {
-  return deletedNovelsFrom(await getSyncState());
-}
-
 /** Active and restorable novels from a single read of the library. */
 export async function getLibraryView() {
   const state = await getSyncState();
