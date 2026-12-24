@@ -4,10 +4,10 @@
 <rect width="960" height="262" rx="14" fill="#fff"/>
 <circle cx="30" cy="88" r="8" fill="#1f2937"/>
 <rect x="130" y="30" width="280" height="212" rx="14" fill="#f8fafc" stroke="#64748b" stroke-width="1.4"/>
-<text x="144" y="51" font-size="14" font-weight="700" fill="#475569">Still following</text>
+<text x="144" y="51" font-size="14" font-weight="700" fill="#475569">Following for new chapters</text>
 <path d="M39 88H158" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
 <rect x="54.5" y="74.0" width="59.0" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
-<text x="84" y="93.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">saved</text>
+<text x="84" y="93.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">default</text>
 <rect x="160.0" y="67.0" width="220" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
 <text x="270" y="93.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Reading</text>
 <rect x="160.0" y="183.0" width="220" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
@@ -19,7 +19,7 @@
 <rect x="288.1" y="131.0" width="73.8" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
 <text x="325" y="150.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">resumed</text>
 <rect x="650" y="30" width="280" height="212" rx="14" fill="#f8fafc" stroke="#64748b" stroke-width="1.4"/>
-<text x="664" y="51" font-size="14" font-weight="700" fill="#475569">Finished with</text>
+<text x="664" y="51" font-size="14" font-weight="700" fill="#475569">Chapter checks stopped</text>
 <rect x="680.0" y="67.0" width="220" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
 <text x="790" y="93.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Completed</text>
 <rect x="680.0" y="183.0" width="220" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>

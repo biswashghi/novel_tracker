@@ -7,14 +7,14 @@
 <rect x="72.2" y="31.0" width="199.6" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
 <text x="172" y="50.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">shared on iPhone or iPad</text>
 <rect x="305.0" y="24.0" width="250" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
-<text x="430" y="50.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Waiting to be added</text>
+<text x="430" y="50.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Queued in Keychain</text>
 <path d="M556 45H897" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
 <rect x="658.5" y="31.0" width="133.0" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
-<text x="725" y="50.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">account deleted</text>
+<text x="725" y="50.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">deleted in app</text>
 <circle cx="910" cy="45" r="11" fill="#fff" stroke="#1f2937" stroke-width="1.6"/><circle cx="910" cy="45" r="6" fill="#1f2937"/>
 <path d="M430 67V160" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
 <rect x="341.3" y="97.0" width="177.4" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
-<text x="430" y="116.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">app opened and synced</text>
+<text x="430" y="116.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">app sync succeeds</text>
 <path d="M30 53V190H303" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
 <rect x="55.4" y="176.0" width="229.2" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
 <text x="170" y="195.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">saved, imported or synced in</text>
@@ -32,13 +32,13 @@
 <rect x="305.0" y="351.0" width="250" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
 <text x="430" y="377.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Can be restored</text>
 <path d="M430 394V460" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
-<rect x="367.2" y="412.0" width="125.6" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
-<text x="430" y="431.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">29 days passed</text>
+<rect x="341" y="412.0" width="178" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="430" y="431.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">29 days from delete</text>
 <rect x="305.0" y="463.0" width="250" height="42" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
 <text x="430" y="489.6" font-size="16" font-weight="700" fill="#172554" text-anchor="middle">Too late to restore</text>
 <path d="M556 484H897" fill="none" stroke="#1f2937" stroke-width="1.7" marker-end="url(#a)"/>
-<rect x="662.2" y="470.0" width="125.6" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
-<text x="725" y="489.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">30 days passed</text>
+<rect x="630" y="470.0" width="190" height="28" rx="14" fill="#fef3c7" stroke="#d97706"/>
+<text x="725" y="489.2" font-size="15" font-weight="400" fill="#451a03" text-anchor="middle">cleanup after 30 days</text>
 <circle cx="910" cy="484" r="11" fill="#fff" stroke="#1f2937" stroke-width="1.6"/><circle cx="910" cy="484" r="6" fill="#1f2937"/>
 <path d="M20 540H940" stroke="#d1d5db"/>
 <rect x="24" y="555" width="32" height="22" rx="7" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6"/>
