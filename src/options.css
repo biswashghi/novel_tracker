@@ -1013,33 +1013,6 @@ a.top-action {
   font-weight: 550;
 }
 
-.tracking-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-
-  padding: 2px 8px;
-
-  border-radius: var(--radius-pill);
-
-  background: var(--ok-soft);
-  color: var(--ok);
-
-  font-size: 0.72rem;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.tracking-tag[data-mode="manual"] {
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-
-.tracking-tag svg {
-  width: 13px;
-  height: 13px;
-}
-
 .status-pill {
   display: inline-flex;
   align-items: center;

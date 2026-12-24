@@ -83,7 +83,7 @@ private struct ContinueReadingView: View {
                 badge(item)
             }
             .font(.caption)
-            Text(item.title).font(.custom("IowanOldStyle-Bold", size: 21, relativeTo: .title3)).foregroundStyle(ink).lineLimit(3).minimumScaleFactor(0.75).layoutPriority(1)
+            Text(item.title).font(Theme.heading(21, relativeTo: .title3)).foregroundStyle(ink).lineLimit(3).minimumScaleFactor(0.75).layoutPriority(1)
             Text(item.chapter).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
             if let lastRead = lastRead(item) { Text(lastRead).font(.caption).foregroundStyle(.secondary).lineLimit(1).layoutPriority(2) }
         }
@@ -98,7 +98,7 @@ private struct ContinueReadingView: View {
                 Link(destination: link(item)) {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: large ? 4 : 1) {
-                            Text(item.title).font(.custom("IowanOldStyle-Bold", size: large ? 18 : 15, relativeTo: .subheadline)).foregroundStyle(ink).lineLimit(large ? 2 : 1)
+                            Text(item.title).font(Theme.heading(large ? 18 : 15, relativeTo: .subheadline)).foregroundStyle(ink).lineLimit(large ? 2 : 1)
                             HStack(spacing: 0) {
                                 Text(item.chapter)
                                 // A long chapter name is cut short before the date is.
@@ -134,7 +134,7 @@ private struct ContinueReadingView: View {
             let large = family == .systemLarge
             VStack(spacing: large ? 18 : 10) {
                 Image(systemName: "book.fill").font(.system(size: large ? 72 : 38)).foregroundStyle(copper).widgetAccentable()
-                Text(text).font(.custom("IowanOldStyle-Bold", size: large ? 22 : 15, relativeTo: .headline)).foregroundStyle(ink)
+                Text(text).font(Theme.heading(large ? 22 : 15, relativeTo: .headline)).foregroundStyle(ink)
                     .multilineTextAlignment(.center).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -164,8 +164,7 @@ private struct ContinueReadingView: View {
         return parts.url!
     }
 
-    // The library page's paper-and-copper palette (src/tokens.css).
-    private var paper: Color { scheme == .dark ? Color(red: 16/255, green: 25/255, blue: 29/255) : Color(red: 1, green: 253/255, blue: 250/255) }
-    private var ink: Color { scheme == .dark ? Color(red: 235/255, green: 230/255, blue: 222/255) : Color(red: 21/255, green: 52/255, blue: 59/255) }
-    private var copper: Color { scheme == .dark ? Color(red: 242/255, green: 152/255, blue: 116/255) : Color(red: 173/255, green: 71/255, blue: 46/255) }
+    private var paper: Color { (scheme == .dark ? Theme.paper : Theme.sheet).color(in: scheme) }
+    private var ink: Color { Theme.ink.color(in: scheme) }
+    private var copper: Color { Theme.copper.color(in: scheme) }
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SITES, siteForUrl } from "../src/sites/index.js";
+import { isAutoTrackedUrl, SITES, siteForUrl } from "../src/sites/index.js";
 import { defineSite } from "../src/sites/defaults.js";
 import { classifyPage, sameSiteWork } from "../src/sites/identity.js";
 import { parseChapterOrdinal } from "../src/lib/chapter-ordinal.js";
@@ -121,4 +121,11 @@ test("site-specific ordinals never change the generic fallback", () => {
   assert.equal(parseChapterOrdinal("Chapter 2470326", "https://www.scribblehub.com/read/2-book/chapter/2470326/"), null);
   assert.deepEqual(parseChapterOrdinal("Chapter 4", "https://shintranslations.com/chapter/tng-vol-22-chapter-4-part-2/"),
     { chapter: 4, volume: 22, part: 2 });
+});
+
+test("only https pages of supported sites count as followed automatically", () => {
+  assert.equal(isAutoTrackedUrl("https://www.royalroad.com/fiction/1/x/chapter/2"), true);
+  assert.equal(isAutoTrackedUrl("http://www.royalroad.com/fiction/1/x/chapter/2"), false);
+  assert.equal(isAutoTrackedUrl("https://some-translator.blogspot.com/chapter-2"), false);
+  assert.equal(isAutoTrackedUrl("not a url"), false);
 });

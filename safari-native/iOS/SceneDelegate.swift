@@ -10,9 +10,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         home.tabBarItem = UITabBarItem(title: "Home", image: UIImage(systemName: "house"), tag: 0)
         library.tabBarItem = UITabBarItem(title: "Library", image: UIImage(named: "LibraryIcon"), tag: 1)
         tabs.viewControllers = [home, library]
-        tabs.view.tintColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 242/255, green: 152/255, blue: 116/255, alpha: 1) : AppTheme.copperDark }
+        tabs.view.tintColor = Theme.copperInk.uiColor
         if AppAccount.shared.subject != nil { tabs.selectedViewController = library }
-        tabs.view.backgroundColor = AppTheme.paper
+        tabs.view.backgroundColor = Theme.paper.uiColor
         window.rootViewController = tabs
         open(options.urlContexts)
     }

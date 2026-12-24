@@ -269,37 +269,6 @@ body.existing-novel .current-page-icon {
   }
 }
 
-.tracking-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-
-  padding: 2px 8px;
-
-  border-radius: var(--radius-pill);
-
-  background: var(--ok-soft);
-  color: var(--ok);
-
-  font-size: 0.72rem;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.tracking-tag[hidden] {
-  display: none;
-}
-
-.tracking-tag[data-mode="manual"] {
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-
-.tracking-tag svg {
-  width: 13px;
-  height: 13px;
-}
-
 .current-page-card .tracking-tag {
   margin-left: auto;
 }

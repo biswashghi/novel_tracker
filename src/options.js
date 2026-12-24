@@ -12,6 +12,7 @@ import { novelsToCsv } from "./lib/csv.js";
 import { chaptersRead as countChaptersRead, SORT_MODES, sortNovels } from "./lib/library-sort.js";
 import { groupLinkedNovels, lastReadRecord } from "./lib/linked-novels.js";
 import { FEATURE_REQUEST_URL, siteRequestUrl } from "./lib/requests.js";
+import { fillTrackingTag, trackingMode } from "./lib/tracking.js";
 import { siteForUrl } from "./sites/index.js";
 import { resumePoint } from "./sites/identity.js";
 
@@ -537,12 +538,8 @@ function createCard(novel, { expanded = false, preview = false }) {
   const updated = element("span", "meta-updated", `Updated ${formatRelativeDate(novel.updatedAt)}`);
   updated.title = formatDate(novel.updatedAt);
   const resume = resumePoint(novel.continueFrom || novel);
-  // Auto-tracking runs on https pages only.
-  const autoTracked = (resume.url.startsWith("https:") && Boolean(siteForUrl(resume.url))) || preview;
   const tracking = element("span", "tracking-tag");
-  tracking.dataset.mode = autoTracked ? "auto" : "manual";
-  tracking.title = autoTracked ? "Your place updates as you read" : "Save each new chapter yourself";
-  tracking.append(icon(autoTracked ? "sync" : "hand"), element("span", "", autoTracked ? "Auto" : "Manual"));
+  fillTrackingTag(tracking, preview ? "auto" : trackingMode(resume.url), icon);
   meta.append(statusPill, tracking, element("span", "meta-source", novel.sourceSite), updated);
 
   if (novel.rating > 0) {

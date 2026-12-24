@@ -16,8 +16,9 @@ WIDGET_MINIMUM = { "iOS" => "17.0", "macOS" => "14.0" }.freeze
 EVERYWHERE = %w[SharedStores.swift].freeze
 APP_AND_EXTENSION = %w[NativeHTTP.swift].freeze
 APP_AND_WIDGET = %w[ReadingSnapshot.swift].freeze
+APP_WIDGET_AND_SHARE = %w[Theme.swift].freeze
 IOS_APP_AND_SHARE = %w[SharedSaves.swift].freeze
-APP_ONLY = %w[AppAccount.swift AppLink.swift LibraryHost.swift LibraryStore.swift LibraryViewController.swift].freeze
+APP_ONLY = %w[AppAccount.swift AppLink.swift LibraryHost.swift LibraryStore.swift LibraryViewController.swift SignInButtons.swift].freeze
 
 project = Xcodeproj::Project.open(File.join(project_dir, "Novel Tracker.xcodeproj"))
 target = ->(name) { project.targets.find { |item| item.name == name } or raise "Target not found: #{name}" }
@@ -76,11 +77,11 @@ compile = ->(owner, names) { names.each { |name| owner.source_build_phase.add_fi
 { "iOS" => :ios, "macOS" => :osx }.each do |platform, sdk|
   app = target.call("Novel Tracker (#{platform})")
   extension = target.call("Novel Tracker Extension (#{platform})")
-  compile.call(app, EVERYWHERE + APP_AND_EXTENSION + APP_AND_WIDGET + APP_ONLY)
+  compile.call(app, EVERYWHERE + APP_AND_EXTENSION + APP_AND_WIDGET + APP_WIDGET_AND_SHARE + APP_ONLY)
   compile.call(extension, EVERYWHERE + APP_AND_EXTENSION)
 
   widget = project.new_target(:app_extension, "Novel Tracker Widget (#{platform})", sdk, WIDGET_MINIMUM.fetch(platform))
-  compile.call(widget, EVERYWHERE + APP_AND_WIDGET + ["Widget/NovelTrackerWidget.swift"])
+  compile.call(widget, EVERYWHERE + APP_AND_WIDGET + APP_WIDGET_AND_SHARE + ["Widget/NovelTrackerWidget.swift"])
   embed.call(widget, app, extension,
              "PRODUCT_BUNDLE_IDENTIFIER" => WIDGET_BUNDLE_ID,
              "PRODUCT_NAME" => "Novel Tracker Widget",
@@ -93,7 +94,7 @@ compile = ->(owner, names) { names.each { |name| owner.source_build_phase.add_fi
 
   share = project.new_target(:app_extension, "Novel Tracker Share (iOS)", sdk, WIDGET_MINIMUM.fetch(platform))
   compile.call(app, IOS_APP_AND_SHARE)
-  compile.call(share, EVERYWHERE + IOS_APP_AND_SHARE + ["Share/ShareViewController.swift", "Share/ChapterReader.swift"])
+  compile.call(share, EVERYWHERE + IOS_APP_AND_SHARE + APP_WIDGET_AND_SHARE + ["Share/ShareViewController.swift", "Share/ChapterReader.swift"])
   # Written by scripts/share-page.mjs during packaging.
   %w[share-page.js share-sites.json].each { |name| share.resources_build_phase.add_file_reference(native.new_file(name)) }
   embed.call(share, app, extension,

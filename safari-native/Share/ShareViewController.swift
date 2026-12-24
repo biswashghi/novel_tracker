@@ -58,28 +58,6 @@ final class ShareViewController: UIViewController {
     }
 }
 
-/// The colours of the extension's popup, so saving looks the same in both.
-private enum Palette {
-    static let paper = adaptive(0xF6F3EE, 0x10191D)
-    static let sheet = adaptive(0xFFFDFA, 0x182429)
-    static let ink = adaptive(0x15343B, 0xEBE6DE)
-    static let muted = adaptive(0x58686A, 0xA3A8AD)
-    static let line = adaptive(0xDDD4C7, 0x3A4046)
-    static let copper = adaptive(0xAD472E, 0xF29874)
-    static let onCopper = adaptive(0xFFFDFA, 0x10191D)
-    static let auto = adaptive(0x2F6F4B, 0x86C7A0)
-    static let autoSoft = adaptive(0xE3F0E7, 0x1D2C24)
-    static let manual = adaptive(0x8A5A0C, 0xE3B660)
-    static let manualSoft = adaptive(0xF8ECD3, 0x2F2718)
-
-    private static func adaptive(_ light: Int, _ dark: Int) -> Color {
-        Color(uiColor: UIColor { traits in
-            let hex = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
-        })
-    }
-}
-
 private struct ShareForm: View {
     let load: () async -> SharedChapter?
     let read: (String) async -> SharedChapter?
@@ -100,9 +78,9 @@ private struct ShareForm: View {
             header
             content.frame(maxWidth: 520).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Palette.paper.ignoresSafeArea())
-        .foregroundStyle(Palette.ink)
-        .tint(Palette.copper)
+        .background(Theme.paper.color.ignoresSafeArea())
+        .foregroundStyle(Theme.ink.color)
+        .tint(Theme.copper.color)
         .animation(.easeOut(duration: 0.25), value: saved)
         .task {
             chapter = await load()
@@ -124,17 +102,17 @@ private struct ShareForm: View {
     private var header: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("NOVEL TRACKER").font(.caption2.weight(.bold)).tracking(1.4).foregroundStyle(Palette.copper)
-                Text("Save your place").font(.custom("Georgia-Bold", size: 24, relativeTo: .title2))
+                Text("NOVEL TRACKER").font(.caption2.weight(.bold)).tracking(1.4).foregroundStyle(Theme.copper.color)
+                Text("Save your place").font(Theme.heading(24, relativeTo: .title2))
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             Spacer()
             Button(action: close) {
-                Image(systemName: "xmark").font(.subheadline.weight(.bold)).foregroundStyle(Palette.muted)
+                Image(systemName: "xmark").font(.subheadline.weight(.bold)).foregroundStyle(Theme.muted.color)
                     .frame(width: 44, height: 44)
-                    .background(Palette.sheet, in: Circle())
-                    .overlay(Circle().stroke(Palette.line))
+                    .background(Theme.sheet.color, in: Circle())
+                    .overlay(Circle().stroke(Theme.lineStrong.color))
             }
             .accessibilityLabel("Close")
         }
@@ -163,13 +141,13 @@ private struct ShareForm: View {
                 // Without a cover, the fields need the room above the keyboard.
                 if chapter?.coverImageUrl?.isEmpty == false { book(width: 112) }
                 HStack(spacing: 10) {
-                    Label(site, systemImage: "globe").font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
+                    Label(site, systemImage: "globe").font(.footnote.weight(.medium)).foregroundStyle(Theme.muted.color)
                     Label(autoTracked ? "Auto" : "Manual", systemImage: trackingSymbol)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(trackingColor)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(autoTracked ? Palette.autoSoft : Palette.manualSoft, in: Capsule())
+                        .background(autoTracked ? Theme.okSoft.color : Theme.warnSoft.color, in: Capsule())
                 }
                 VStack(alignment: .leading, spacing: 16) {
                     input("Novel title", "Add the title", \.title).focused($editingTitle)
@@ -179,15 +157,15 @@ private struct ShareForm: View {
                             ProgressView()
                             Text("Finding the title…")
                         }
-                        .font(.footnote).foregroundStyle(Palette.muted)
+                        .font(.footnote).foregroundStyle(Theme.muted.color)
                     } else if chapter?.titleTyped == true {
                         Text("Novels you already have keep their title")
-                            .font(.footnote).foregroundStyle(Palette.muted)
+                            .font(.footnote).foregroundStyle(Theme.muted.color)
                     }
                 }
                 .padding(18)
-                .background(Palette.sheet, in: RoundedRectangle(cornerRadius: 18))
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Palette.line))
+                .background(Theme.sheet.color, in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.line.color))
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 4)
@@ -198,29 +176,29 @@ private struct ShareForm: View {
                 // Down here so that the keyboard can't cover it.
                 if siteSupported, !autoTracked {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Image(systemName: "puzzlepiece.extension.fill").foregroundStyle(Palette.copper)
+                        Image(systemName: "puzzlepiece.extension.fill").foregroundStyle(Theme.copper.color)
                         VStack(alignment: .leading, spacing: 1) {
                             Text("Saves this chapter only").fontWeight(.semibold)
                             Text("For auto-update, enable the Safari extension")
                         }
                     }
                     .font(.footnote)
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(Theme.muted.color)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if !problem.isEmpty { Text(problem).font(.footnote).foregroundStyle(Palette.copper) }
+                if !problem.isEmpty { Text(problem).font(.footnote).foregroundStyle(Theme.copper.color) }
                 Button(action: save) {
-                    buttonLabel("Save bookmark", "bookmark.fill", Palette.copper)
+                    buttonLabel("Save bookmark", "bookmark.fill", Theme.copper.color)
                 }
                 .disabled(title.isEmpty)
                 .opacity(title.isEmpty ? 0.45 : 1)
-                Text("Added when you next open the app").font(.caption).foregroundStyle(Palette.muted)
+                Text("Added when you next open the app").font(.caption).foregroundStyle(Theme.muted.color)
             }
             .multilineTextAlignment(.center)
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
-            .background(Palette.paper)
+            .background(Theme.paper.color)
         }
     }
 
@@ -228,12 +206,12 @@ private struct ShareForm: View {
         VStack(spacing: 18) {
             book(width: 112).overlay(alignment: .bottomTrailing) {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 38))
-                    .symbolRenderingMode(.palette).foregroundStyle(Palette.sheet, trackingColor)
+                    .symbolRenderingMode(.palette).foregroundStyle(Theme.sheet.color, trackingColor)
                     .offset(x: 14, y: 14)
             }
             VStack(spacing: 6) {
-                Text(title).font(.custom("Georgia-Bold", size: 24, relativeTo: .title2))
-                if !label.isEmpty { Text(label).font(.subheadline).foregroundStyle(Palette.muted) }
+                Text(title).font(Theme.heading(24, relativeTo: .title2))
+                if !label.isEmpty { Text(label).font(.subheadline).foregroundStyle(Theme.muted.color) }
             }
             .multilineTextAlignment(.center)
         }
@@ -248,20 +226,20 @@ private struct ShareForm: View {
 
     private func buttonLabel(_ text: String, _ symbol: String, _ color: Color) -> some View {
         Label(text, systemImage: symbol).font(.headline).frame(maxWidth: .infinity, minHeight: 52)
-            .foregroundStyle(Palette.onCopper)
+            .foregroundStyle(Theme.onFill.color)
             .background(color, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private var siteSupported: Bool { URL(string: chapter?.lastReadChapterUrl ?? "").map(ChapterReader.supports) ?? false }
     private var autoTracked: Bool { extensionOn && siteSupported }
     private var trackingSymbol: String { autoTracked ? "arrow.triangle.2.circlepath" : "hand.tap" }
-    private var trackingColor: Color { autoTracked ? Palette.auto : Palette.manual }
+    private var trackingColor: Color { autoTracked ? Theme.ok.color : Theme.warn.color }
 
     private func message(_ symbol: String, _ heading: String, _ detail: String) -> some View {
         VStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 44)).foregroundStyle(Palette.copper)
-            Text(heading).font(.custom("Georgia-Bold", size: 22, relativeTo: .title2))
-            Text(detail).font(.subheadline).foregroundStyle(Palette.muted)
+            Image(systemName: symbol).font(.system(size: 44)).foregroundStyle(Theme.copper.color)
+            Text(heading).font(Theme.heading(22, relativeTo: .title2))
+            Text(detail).font(.subheadline).foregroundStyle(Theme.muted.color)
         }
         .multilineTextAlignment(.center)
         .padding(32)
@@ -269,13 +247,13 @@ private struct ShareForm: View {
 
     private func input(_ name: String, _ prompt: String, _ path: WritableKeyPath<SharedChapter, String>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(name).font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
+            Text(name).font(.caption.weight(.semibold)).foregroundStyle(Theme.muted.color)
             TextField(name, text: field(path), prompt: Text(prompt), axis: .vertical)
                 .font(.body.weight(.medium))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 11)
-                .background(Palette.paper, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.line))
+                .background(Theme.paper.color, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.lineStrong.color))
         }
     }
 
@@ -284,7 +262,7 @@ private struct ShareForm: View {
             if let cover {
                 Image(uiImage: cover).resizable().scaledToFill()
             } else {
-                Palette.copper.overlay(Image(systemName: "book.closed.fill").font(.system(size: width / 3)).foregroundStyle(Palette.onCopper))
+                Theme.copper.color.overlay(Image(systemName: "book.closed.fill").font(.system(size: width / 3)).foregroundStyle(Theme.onFill.color))
             }
         }
         .frame(width: width, height: width * 1.42)

@@ -3,7 +3,7 @@ import { buildSaveCandidate, findExistingNovelForSave, getHostname } from "./lib
 
 import { getExtensionApi, isSafariExtension } from "./lib/extension-api.js";
 import { readTabMetadata } from "./lib/site-parser-files.js";
-import { isAutoTrackedUrl } from "./lib/supported-sites.js";
+import { fillTrackingTag, TRACKING, trackingMode } from "./lib/tracking.js";
 import { isWorkNavigation, resumePoint } from "./sites/identity.js";
 import { siteRequestUrl } from "./lib/requests.js";
 import { groupLinkedNovels, lastReadRecord } from "./lib/linked-novels.js";
@@ -174,26 +174,9 @@ function keepsPlace(url) {
   return url === nonChapterUrl || isWorkNavigation(url, existingNovel?.novelHomeUrl);
 }
 
-/**
- * Readers otherwise assume they have to come back and save every chapter by
- * hand, so the popup says whether this site's chapters are followed for them.
- */
-const TRACKING = {
-  auto: { iconName: "sync", tag: "Auto", saved: "Saved · Auto-tracked", hint: "Your place updates as you read" },
-  manual: { iconName: "hand", tag: "Manual", saved: "Saved · Manual", hint: "Save each new chapter yourself" }
-};
-
-function trackingMode(url) {
-  const autoTracked = isAutoTrackedUrl(url);
-  return autoTracked === null ? "" : autoTracked ? "auto" : "manual";
-}
-
-function showTracking(mode) {
-  trackingTag.hidden = !mode;
-  if (!mode) return;
-  trackingTag.dataset.mode = mode;
-  trackingTag.title = TRACKING[mode].hint;
-  trackingTag.replaceChildren(icon(TRACKING[mode].iconName), document.createTextNode(TRACKING[mode].tag));
+function showTracking(url) {
+  trackingTag.hidden = false;
+  fillTrackingTag(trackingTag, trackingMode(url), icon);
 }
 
 /* =========================================================
@@ -360,7 +343,7 @@ async function loadCurrentPage() {
       "ready"
     );
 
-    showTracking(trackingMode(metadata.lastReadChapterUrl));
+    showTracking(metadata.lastReadChapterUrl);
 
     const novels = await getNovels();
 
@@ -456,7 +439,7 @@ form.addEventListener("invalid", (event) => {
   });
 }, true);
 
-fields.chapterUrl.addEventListener("change", () => showTracking(trackingMode(fields.chapterUrl.value.trim())));
+fields.chapterUrl.addEventListener("change", () => showTracking(fields.chapterUrl.value.trim()));
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();

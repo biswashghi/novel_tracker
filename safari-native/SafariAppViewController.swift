@@ -1,6 +1,6 @@
 
-import AuthenticationServices
 import SafariServices
+import SwiftUI
 import WebKit
 
 #if os(iOS)
@@ -55,18 +55,8 @@ private final class SafariGuideImage: UIView {
     }
 }
 
-// Matches the light paper-and-copper palette in src/tokens.css.
-enum AppTheme {
-    static let paper = UIColor(red: 246/255, green: 243/255, blue: 238/255, alpha: 1)
-    static let sheet = UIColor(red: 255/255, green: 253/255, blue: 250/255, alpha: 1)
-    static let ink = UIColor(red: 21/255, green: 52/255, blue: 59/255, alpha: 1)
-    static let muted = UIColor(red: 88/255, green: 104/255, blue: 106/255, alpha: 1)
-    static let copper = UIColor(red: 173/255, green: 71/255, blue: 46/255, alpha: 1)
-    static let copperDark = UIColor(red: 140/255, green: 56/255, blue: 35/255, alpha: 1)
-    static let line = UIColor(red: 221/255, green: 212/255, blue: 199/255, alpha: 1)
-    static let success = UIColor(red: 100/255, green: 132/255, blue: 111/255, alpha: 1)
-    static let danger = UIColor(red: 169/255, green: 80/255, blue: 72/255, alpha: 1)
-}
+/// The Home screen is always light, but a `cgColor` keeps the mode it was read in.
+private let cardBorder = Theme.line.uiColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)).cgColor
 #endif
 
 private let extensionBundleIdentifier = "app.noveltracker.extension.Extension"
@@ -128,7 +118,6 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     /// Before iOS 26.2 the reader says when the extension is on.
     private var saysExtensionIsOn = false
     private let signInStack = UIStackView()
-    private var signInButtons: [UIButton] = []
     private let signOutButton = UIButton(type: .system)
     private let deleteAccountButton = UIButton(type: .system)
 #endif
@@ -159,8 +148,8 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     private func configureIOSView() {
         webView?.isHidden = true
         overrideUserInterfaceStyle = .light
-        view.backgroundColor = AppTheme.paper
-        view.tintColor = AppTheme.copperDark
+        view.backgroundColor = Theme.paper.uiColor
+        view.tintColor = Theme.copperInk.uiColor
 
         // MARK: - Scroll container
 
@@ -226,15 +215,15 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         ])
 
         titleLabel.text = "Novel Tracker"
-        titleLabel.font = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: UIFont(name: "Georgia-Bold", size: 30) ?? .preferredFont(forTextStyle: .largeTitle))
+        titleLabel.font = Theme.uiHeading(30, relativeTo: .largeTitle)
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.numberOfLines = 0
         titleLabel.textAlignment = .center
-        titleLabel.textColor = AppTheme.ink
+        titleLabel.textColor = Theme.ink.uiColor
 
         subtitleLabel.text = "Keeps your place on novel sites."
         subtitleLabel.font = .preferredFont(forTextStyle: .body)
-        subtitleLabel.textColor = AppTheme.muted
+        subtitleLabel.textColor = Theme.muted.uiColor
         subtitleLabel.textAlignment = .center
         subtitleLabel.numberOfLines = 0
 
@@ -264,22 +253,22 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
 
         // MARK: - Account status card
 
-        statusCard.backgroundColor = AppTheme.sheet
+        statusCard.backgroundColor = Theme.sheet.uiColor
         statusCard.layer.cornerRadius = 14
         statusCard.layer.borderWidth = 1
-        statusCard.layer.borderColor = AppTheme.line.cgColor
+        statusCard.layer.borderColor = cardBorder
         statusCard.layer.cornerCurve = .continuous
 
         statusIconView.translatesAutoresizingMaskIntoConstraints = false
         statusIconView.contentMode = .scaleAspectFit
-        statusIconView.tintColor = AppTheme.muted
+        statusIconView.tintColor = Theme.muted.uiColor
 
         statusTitleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
-        statusTitleLabel.textColor = AppTheme.ink
+        statusTitleLabel.textColor = Theme.ink.uiColor
         statusTitleLabel.numberOfLines = 0
 
         statusDetailLabel.font = .preferredFont(forTextStyle: .subheadline)
-        statusDetailLabel.textColor = AppTheme.muted
+        statusDetailLabel.textColor = Theme.muted.uiColor
         statusDetailLabel.numberOfLines = 0
 
         let statusTextStack = UIStackView(arrangedSubviews: [
@@ -317,42 +306,15 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         signInStack.spacing = 12
         signInStack.alignment = .fill
 
-        // One button per entry in `signInProviders`, so adding a provider means
-        // adding a line there rather than another bespoke button here.
-        signInButtons = signInProviders.enumerated().map { index, provider in
-            let button = UIButton(type: .system)
-            var config = UIButton.Configuration.filled()
-            config.title = provider.label
-            config.imagePadding = 10
-            config.cornerStyle = .fixed
-            config.background.cornerRadius = 9
-            config.contentInsets = NSDirectionalEdgeInsets(
-                top: 15,
-                leading: 20,
-                bottom: 15,
-                trailing: 20
-            )
-
-            if provider.id == "apple" {
-                // Apple requires its own mark and a black or white ground for
-                // this button; the copper theme does not apply here.
-                config.image = UIImage(systemName: "apple.logo")
-                config.baseBackgroundColor = .black
-                config.baseForegroundColor = .white
-            } else {
-                config.image = UIImage(systemName: "person.crop.circle.badge.checkmark")
-                config.baseBackgroundColor = AppTheme.copperDark
-                config.baseForegroundColor = .white
-            }
-
-            button.configuration = config
-            button.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
-            button.tag = index
-            button.addTarget(self, action: #selector(signInTapped(_:)), for: .touchUpInside)
-            return button
-        }
-
-        signInButtons.forEach(signInStack.addArrangedSubview)
+        let buttons = UIHostingController(rootView: SignInButtons(window: { [weak self] in self?.view.window }) { [weak self] problem in
+            self?.refreshIOSView(message: problem.isEmpty ? nil : problem)
+        })
+        buttons.view.backgroundColor = .clear
+        // Otherwise the buttons move as they scroll under the tab bar.
+        if #available(iOS 16.4, *) { buttons.safeAreaRegions = [] }
+        addChild(buttons)
+        signInStack.addArrangedSubview(buttons.view)
+        buttons.didMove(toParent: self)
 
         // Keep this guidance short enough for compact iPhone layouts. The
         // account-switch confirmation carries the fuller explanation only
@@ -360,7 +322,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         let providerNoteLabel = UILabel()
         providerNoteLabel.text = "Use the same sign-in on each device."
         providerNoteLabel.font = .preferredFont(forTextStyle: .footnote)
-        providerNoteLabel.textColor = AppTheme.muted
+        providerNoteLabel.textColor = Theme.muted.uiColor
         providerNoteLabel.textAlignment = .center
         providerNoteLabel.numberOfLines = 0
         signInStack.addArrangedSubview(providerNoteLabel)
@@ -369,10 +331,10 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
 
         let accountTitleLabel = UILabel()
         accountTitleLabel.text = "Sync across devices"
-        accountTitleLabel.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: UIFont(name: "Georgia-Bold", size: 20) ?? .preferredFont(forTextStyle: .title2))
+        accountTitleLabel.font = Theme.uiHeading(20, relativeTo: .title2)
         accountTitleLabel.adjustsFontForContentSizeCategory = true
         accountTitleLabel.numberOfLines = 0
-        accountTitleLabel.textColor = AppTheme.ink
+        accountTitleLabel.textColor = Theme.ink.uiColor
 
         let accountContainer = UIStackView(arrangedSubviews: [
             accountTitleLabel,
@@ -388,7 +350,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         // MARK: - Sign out and account deletion
 
         signOutButton.setTitle("Sign Out", for: .normal)
-        signOutButton.setTitleColor(AppTheme.muted, for: .normal)
+        signOutButton.setTitleColor(Theme.muted.uiColor, for: .normal)
         signOutButton.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
         signOutButton.addTarget(self, action: #selector(signOut), for: .touchUpInside)
 
@@ -397,7 +359,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         // Account creation happens in this app on iOS, so account deletion has
         // to be reachable here too (App Store guideline 5.1.1(v)).
         deleteAccountButton.setTitle("Delete Account", for: .normal)
-        deleteAccountButton.setTitleColor(AppTheme.danger, for: .normal)
+        deleteAccountButton.setTitleColor(Theme.danger.uiColor, for: .normal)
         deleteAccountButton.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
         deleteAccountButton.addTarget(self, action: #selector(confirmDeleteAccount), for: .touchUpInside)
 
@@ -405,22 +367,22 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     }
 
     private func configureExtensionCard() {
-        extensionCard.backgroundColor = AppTheme.sheet
+        extensionCard.backgroundColor = Theme.sheet.uiColor
         extensionCard.layer.cornerRadius = 14
         extensionCard.layer.borderWidth = 1
-        extensionCard.layer.borderColor = AppTheme.line.cgColor
+        extensionCard.layer.borderColor = cardBorder
         extensionCard.layer.cornerCurve = .continuous
 
         extensionIconView.translatesAutoresizingMaskIntoConstraints = false
         extensionIconView.contentMode = .scaleAspectFit
 
         extensionTitleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
-        extensionTitleLabel.textColor = AppTheme.ink
+        extensionTitleLabel.textColor = Theme.ink.uiColor
         extensionTitleLabel.numberOfLines = 0
 
         extensionDetailLabel.font = .preferredFont(forTextStyle: .subheadline)
         extensionDetailLabel.adjustsFontForContentSizeCategory = true
-        extensionDetailLabel.textColor = AppTheme.muted
+        extensionDetailLabel.textColor = Theme.muted.uiColor
         extensionDetailLabel.numberOfLines = 0
 
         var config = UIButton.Configuration.filled()
@@ -429,7 +391,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         config.imagePadding = 8
         config.cornerStyle = .fixed
         config.background.cornerRadius = 9
-        config.baseBackgroundColor = AppTheme.copperDark
+        config.baseBackgroundColor = Theme.copperInk.uiColor
         config.baseForegroundColor = .white
         config.contentInsets = NSDirectionalEdgeInsets(top: 13, leading: 18, bottom: 13, trailing: 18)
         extensionActionButton.configuration = config
@@ -509,7 +471,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         stepStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let finished = stage == .confirmed || stage == .done
         extensionIconView.image = UIImage(systemName: finished ? "checkmark.circle.fill" : stage == .turnOn ? "1.circle.fill" : "2.circle.fill")
-        extensionIconView.tintColor = finished ? AppTheme.success : AppTheme.copper
+        extensionIconView.tintColor = finished ? Theme.ok.uiColor : Theme.copper.uiColor
         switch stage {
         case .turnOn: showTurnOn()
         case .firstChapter: showFirstChapter()
@@ -576,13 +538,13 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         let stack = UIStackView(arrangedSubviews: lines.map { line in
             let icon = UIImageView(image: UIImage(systemName: line.symbol))
             icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .body)
-            icon.tintColor = AppTheme.copperDark
+            icon.tintColor = Theme.copperInk.uiColor
             icon.contentMode = .center
             icon.widthAnchor.constraint(equalToConstant: 32).isActive = true
             let text = UILabel()
             text.text = line.text
             text.font = .preferredFont(forTextStyle: .subheadline)
-            text.textColor = AppTheme.ink
+            text.textColor = Theme.ink.uiColor
             text.numberOfLines = 0
             text.adjustsFontForContentSizeCategory = true
             let row = UIStackView(arrangedSubviews: [icon, text])
@@ -600,7 +562,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         label.text = text
         label.font = .preferredFont(forTextStyle: .footnote)
         label.adjustsFontForContentSizeCategory = true
-        label.textColor = AppTheme.muted
+        label.textColor = Theme.muted.uiColor
         label.textAlignment = .center
         label.numberOfLines = 0
         return label
@@ -653,31 +615,31 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     }
 
     private func configureLastTrackedCard() {
-        lastTrackedCard.backgroundColor = AppTheme.sheet
+        lastTrackedCard.backgroundColor = Theme.sheet.uiColor
         lastTrackedCard.layer.cornerRadius = 14
         lastTrackedCard.layer.borderWidth = 1
-        lastTrackedCard.layer.borderColor = AppTheme.line.cgColor
+        lastTrackedCard.layer.borderColor = cardBorder
         lastTrackedCard.layer.cornerCurve = .continuous
 
         lastTrackedKicker.font = .systemFont(ofSize: 12, weight: .bold)
-        lastTrackedKicker.textColor = AppTheme.copperDark
+        lastTrackedKicker.textColor = Theme.copperInk.uiColor
 
-        lastTrackedTitle.font = UIFontMetrics(forTextStyle: .title3).scaledFont(for: UIFont(name: "Georgia-Bold", size: 20) ?? .preferredFont(forTextStyle: .title3))
+        lastTrackedTitle.font = Theme.uiHeading(20, relativeTo: .title3)
         lastTrackedTitle.adjustsFontForContentSizeCategory = true
-        lastTrackedTitle.textColor = AppTheme.ink
+        lastTrackedTitle.textColor = Theme.ink.uiColor
         lastTrackedTitle.numberOfLines = 0
 
         lastTrackedDetail.font = .preferredFont(forTextStyle: .subheadline)
         lastTrackedDetail.adjustsFontForContentSizeCategory = true
-        lastTrackedDetail.textColor = AppTheme.muted
+        lastTrackedDetail.textColor = Theme.muted.uiColor
         lastTrackedDetail.numberOfLines = 0
 
         var config = UIButton.Configuration.tinted()
         config.imagePadding = 8
         config.cornerStyle = .fixed
         config.background.cornerRadius = 9
-        config.baseBackgroundColor = AppTheme.copper
-        config.baseForegroundColor = AppTheme.copperDark
+        config.baseBackgroundColor = Theme.copper.uiColor
+        config.baseForegroundColor = Theme.copperInk.uiColor
         config.image = UIImage(systemName: "safari")
         config.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)
         lastTrackedButton.configuration = config
@@ -778,14 +740,14 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
 
         if signedIn {
             statusIconView.image = UIImage(systemName: "checkmark.circle.fill")
-            statusIconView.tintColor = AppTheme.success
+            statusIconView.tintColor = Theme.ok.uiColor
 
             statusTitleLabel.text = identity ?? "You're signed in"
 
             statusDetailLabel.text = providerLabel.map { "Signed in with \($0)" } ?? "Signed in"
         } else {
             statusIconView.image = UIImage(systemName: "icloud.slash")
-            statusIconView.tintColor = AppTheme.muted
+            statusIconView.tintColor = Theme.muted.uiColor
 
             statusTitleLabel.text = "Sync is off"
             statusDetailLabel.text =
@@ -799,25 +761,6 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
         signInStack.isHidden = signedIn
         signOutButton.isHidden = !signedIn
         deleteAccountButton.isHidden = !signedIn
-    }
-
-    private func setSignInEnabled(_ enabled: Bool) {
-        signInButtons.forEach { $0.isEnabled = enabled }
-    }
-
-    @objc private func signInTapped(_ sender: UIButton) {
-        guard signInProviders.indices.contains(sender.tag) else { return }
-        signIn(provider: signInProviders[sender.tag])
-    }
-
-    private func signIn(provider: SignInProvider) {
-        setSignInEnabled(false)
-        Task {
-            defer { setSignInEnabled(true) }
-            do { try await AppAccount.shared.signIn(with: provider, from: view.window) }
-            catch ASWebAuthenticationSessionError.canceledLogin { refreshIOSView() }
-            catch { refreshIOSView(message: "Sign-in failed: \(error.localizedDescription)") }
-        }
     }
 
     @objc private func accountChanged() {
