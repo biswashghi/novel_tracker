@@ -83,7 +83,7 @@ private struct ContinueReadingView: View {
                 badge(item)
             }
             .font(.caption)
-            Text(item.title).font(.custom("Georgia-Bold", size: 21, relativeTo: .title3)).foregroundStyle(ink).lineLimit(3).minimumScaleFactor(0.75).layoutPriority(1)
+            Text(item.title).font(.custom("IowanOldStyle-Bold", size: 21, relativeTo: .title3)).foregroundStyle(ink).lineLimit(3).minimumScaleFactor(0.75).layoutPriority(1)
             Text(item.chapter).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
             if let lastRead = lastRead(item) { Text(lastRead).font(.caption).foregroundStyle(.secondary).lineLimit(1).layoutPriority(2) }
         }
@@ -98,7 +98,7 @@ private struct ContinueReadingView: View {
                 Link(destination: link(item)) {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: large ? 4 : 1) {
-                            Text(item.title).font(.custom("Georgia-Bold", size: large ? 18 : 15, relativeTo: .subheadline)).foregroundStyle(ink).lineLimit(large ? 2 : 1)
+                            Text(item.title).font(.custom("IowanOldStyle-Bold", size: large ? 18 : 15, relativeTo: .subheadline)).foregroundStyle(ink).lineLimit(large ? 2 : 1)
                             HStack(spacing: 0) {
                                 Text(item.chapter)
                                 // A long chapter name is cut short before the date is.
@@ -134,7 +134,7 @@ private struct ContinueReadingView: View {
             let large = family == .systemLarge
             VStack(spacing: large ? 18 : 10) {
                 Image(systemName: "book.fill").font(.system(size: large ? 72 : 38)).foregroundStyle(copper).widgetAccentable()
-                Text(text).font(.custom("Georgia-Bold", size: large ? 22 : 15, relativeTo: .headline)).foregroundStyle(ink)
+                Text(text).font(.custom("IowanOldStyle-Bold", size: large ? 22 : 15, relativeTo: .headline)).foregroundStyle(ink)
                     .multilineTextAlignment(.center).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
