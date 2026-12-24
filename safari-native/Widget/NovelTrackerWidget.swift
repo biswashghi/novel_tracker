@@ -83,15 +83,11 @@ private struct ContinueReadingView: View {
                 badge(item)
             }
             .font(.caption)
-            Spacer(minLength: 0)
-            Text(item.title).font(.custom("Georgia-Bold", size: 17, relativeTo: .headline)).foregroundStyle(ink).lineLimit(3).minimumScaleFactor(0.85)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(item.chapter).lineLimit(2)
-                if let lastRead = lastRead(item) { Text(lastRead).lineLimit(1) }
-            }
-            .font(.caption).foregroundStyle(.secondary)
+            Text(item.title).font(.custom("Georgia-Bold", size: 21, relativeTo: .title3)).foregroundStyle(ink).lineLimit(3).minimumScaleFactor(0.75).layoutPriority(1)
+            Text(item.chapter).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+            if let lastRead = lastRead(item) { Text(lastRead).font(.caption).foregroundStyle(.secondary).lineLimit(1).layoutPriority(2) }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .privacySensitive()
     }
 
@@ -132,8 +128,19 @@ private struct ContinueReadingView: View {
         .privacySensitive()
     }
 
-    private func message(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    @ViewBuilder private func message(_ text: String) -> some View {
+        switch family {
+        case .systemSmall, .systemMedium, .systemLarge:
+            let large = family == .systemLarge
+            VStack(spacing: large ? 18 : 10) {
+                Image(systemName: "book.fill").font(.system(size: large ? 72 : 38)).foregroundStyle(copper).widgetAccentable()
+                Text(text).font(.custom("Georgia-Bold", size: large ? 22 : 15, relativeTo: .headline)).foregroundStyle(ink)
+                    .multilineTextAlignment(.center).minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        default:
+            Text(text).font(.caption).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
     }
 
     @ViewBuilder private func badge(_ item: ReadingItem) -> some View {
