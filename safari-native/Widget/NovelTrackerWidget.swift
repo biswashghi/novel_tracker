@@ -12,9 +12,9 @@ struct NovelTrackerWidget: Widget {
 
     private var families: [WidgetFamily] {
 #if os(iOS)
-        [.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline]
+        [.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryInline]
 #else
-        [.systemSmall, .systemMedium]
+        [.systemSmall, .systemMedium, .systemLarge]
 #endif
     }
 }
@@ -27,9 +27,11 @@ struct Entry: TimelineEntry {
 
 struct Provider: TimelineProvider {
     private static let example = Entry(date: .now, items: [
-        ("The Lantern Road", "Chapter 42", "2 new"), ("Salt and Cinder", "Chapter 118", ""), ("A Quiet Ascension", "Chapter 7", "")
-    ].map { title, chapter, fresh in
-        ReadingItem(id: title, title: title, otherTitles: [], chapter: chapter, url: URL(string: "https://example.com")!, at: "", fresh: fresh)
+        ("The Lantern Road", "Chapter 42", "2 new", 0), ("Salt and Cinder", "Chapter 118", "", 1),
+        ("A Quiet Ascension", "Chapter 7", "", 3), ("Moth Hour", "Chapter 64", "1 new", 8)
+    ].map { title, chapter, fresh, daysAgo in
+        let at = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(.now - daysAgo * 86400)
+        return ReadingItem(id: title, title: title, otherTitles: [], chapter: chapter, url: URL(string: "https://example.com")!, at: at, fresh: fresh)
     })
 
     func placeholder(in context: Context) -> Entry { Self.example }
@@ -60,8 +62,9 @@ private struct ContinueReadingView: View {
         if let items = entry.items, let first = items.first {
             switch family {
             case .systemMedium: list(items.prefix(3))
+            case .systemLarge: list(items.prefix(4), large: true)
 #if os(iOS)
-            case .accessoryInline: Text("\(first.title) · \(first.chapter)").widgetURL(link(first))
+            case .accessoryInline: Text("\(first.title) · \(first.chapter)").privacySensitive().widgetURL(link(first))
             case .accessoryRectangular: rectangle(first).widgetURL(link(first))
 #endif
             default: single(first).widgetURL(link(first))
@@ -75,36 +78,48 @@ private struct ContinueReadingView: View {
     private func single(_ item: ReadingItem) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Image(systemName: "bookmark.fill").foregroundStyle(copper)
+                Image(systemName: "bookmark.fill").foregroundStyle(copper).widgetAccentable()
                 Spacer()
                 badge(item)
             }
             .font(.caption)
             Spacer(minLength: 0)
             Text(item.title).font(.custom("Georgia-Bold", size: 17, relativeTo: .headline)).foregroundStyle(ink).lineLimit(3).minimumScaleFactor(0.85)
-            Text(item.chapter).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.chapter).lineLimit(2)
+                if let lastRead = lastRead(item) { Text(lastRead).lineLimit(1) }
+            }
+            .font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .privacySensitive()
     }
 
-    private func list(_ items: ArraySlice<ReadingItem>) -> some View {
+    private func list(_ items: ArraySlice<ReadingItem>, large: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(items) { item in
                 if item.id != items.first?.id { Divider() }
                 Link(destination: link(item)) {
                     HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(item.title).font(.custom("Georgia-Bold", size: 15, relativeTo: .subheadline)).foregroundStyle(ink).lineLimit(1)
-                            Text(item.chapter).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        VStack(alignment: .leading, spacing: large ? 4 : 1) {
+                            Text(item.title).font(.custom("Georgia-Bold", size: large ? 18 : 15, relativeTo: .subheadline)).foregroundStyle(ink).lineLimit(large ? 2 : 1)
+                            HStack(spacing: 0) {
+                                Text(item.chapter)
+                                // A long chapter name is cut short before the date is.
+                                if let lastRead = lastRead(item) { Text(item.chapter.isEmpty ? lastRead : " · \(lastRead)").layoutPriority(1) }
+                            }
+                            .font(large ? .footnote : .caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                         badge(item)
-                        Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(copper)
+                        Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(copper).widgetAccentable()
                     }
-                    .frame(maxHeight: .infinity)
+                    .frame(maxHeight: large ? 84 : .infinity)
                 }
             }
         }
+        .frame(maxHeight: .infinity, alignment: large ? .top : .center)
+        .privacySensitive()
     }
 
     private func rectangle(_ item: ReadingItem) -> some View {
@@ -114,6 +129,7 @@ private struct ContinueReadingView: View {
             Text(item.chapter).font(.caption).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .privacySensitive()
     }
 
     private func message(_ text: String) -> some View {
@@ -121,7 +137,18 @@ private struct ContinueReadingView: View {
     }
 
     @ViewBuilder private func badge(_ item: ReadingItem) -> some View {
-        if !item.fresh.isEmpty { Text(item.fresh).font(.caption2.weight(.semibold)).foregroundStyle(copper).lineLimit(1) }
+        if !item.fresh.isEmpty { Text(item.fresh).font(.caption2.weight(.semibold)).foregroundStyle(copper).lineLimit(1).widgetAccentable() }
+    }
+
+    /// By day, because the widget may not be redrawn for an hour.
+    private func lastRead(_ item: ReadingItem) -> String? {
+        guard let at = ISO8601DateFormatter.javaScriptDate(item.at) else { return nil }
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: at), today = calendar.startOfDay(for: entry.date)
+        let days = max(0, calendar.dateComponents([.day], from: day, to: today).day ?? 0)
+        let formatter = RelativeDateTimeFormatter()
+        formatter.dateTimeStyle = .named
+        return days < 7 ? formatter.localizedString(from: DateComponents(day: -days)) : formatter.localizedString(for: day, relativeTo: today)
     }
 
     private func link(_ item: ReadingItem) -> URL {
