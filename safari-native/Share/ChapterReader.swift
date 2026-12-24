@@ -51,7 +51,7 @@ final class ChapterReader: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed = true }
 
-    private static func supports(_ url: URL) -> Bool {
+    static func supports(_ url: URL) -> Bool {
         guard url.scheme == "https", let host = url.host?.lowercased() else { return false }
         return sites.contains { host == $0.host || ($0.subdomains && host.hasSuffix("." + $0.host)) }
     }

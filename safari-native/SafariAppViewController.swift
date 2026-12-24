@@ -482,6 +482,7 @@ class ViewController: PlatformViewController, WKNavigationDelegate, WKScriptMess
     /// is always so before iOS 26.2.
     private func applyExtensionState(_ reported: Bool?) {
         extensionEnabled = reported
+        if let reported { ExtensionStateStore.write(reported) }
         // Only the extension proves it works; the share menu saves without it.
         if let tracked = lastTracked, tracked.source != "share" { UserDefaults.standard.set(true, forKey: "setup.finished") }
         show(stage)

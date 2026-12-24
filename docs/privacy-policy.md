@@ -37,7 +37,9 @@ On iPhone, iPad and Mac, the Safari extension also shares the most recently
 tracked chapter (novel title, chapter label, chapter URL and when it was read)
 with the Novel Tracker app and its widget on the same device, through that
 device's keychain, so they can show it. It is replaced on each save, never leaves
-the device, and is not sent to Novel Tracker servers.
+the device, and is not sent to Novel Tracker servers. The same keychain records
+whether the extension is on, so the share menu can say if a novel is tracked
+automatically.
 
 After signing in, the Novel Tracker app for iPhone, iPad and Mac also shows the
 reader's synced library. It keeps a copy for each account in the app's own

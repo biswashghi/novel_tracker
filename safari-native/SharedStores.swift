@@ -148,6 +148,21 @@ enum LastTrackedStore {
     }
 }
 
+/// Whether the Safari extension is on, for the share menu, which can't ask.
+/// The app records what iOS reports (26.2 and later) and the extension records
+/// that it ran, so before 26.2 switching it off goes unnoticed.
+enum ExtensionStateStore {
+    private static let service = "app.noveltracker.status"
+    private static let account = "extension-on"
+
+    static var isOn: Bool { (try? SharedKeychain.read(service: service, account: account)) == Data([1]) }
+
+    static func write(_ on: Bool) {
+        guard on != isOn else { return }
+        try? SharedKeychain.write(Data([on ? 1 : 0]), service: service, account: account)
+    }
+}
+
 extension ISO8601DateFormatter {
     /// The format of JavaScript's `Date.toISOString()`.
     static func javaScriptDate(_ value: String) -> Date? {
