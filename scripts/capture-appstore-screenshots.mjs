@@ -992,11 +992,11 @@ async function captureBrowser(device, shots, state) {
       }
       if (!layoutsOnly) await page.waitForTimeout(800);
       if (device.side) {
+        const content = page.locator(shot.name === "settings" ? "#settings-page" : "#library .card").first();
+        await content.waitFor();
         if (shot.name === "library" || shot.name === "settings") {
-          const first = page.locator("#library .card").first();
-          await first.waitFor();
-          if ((await first.boundingBox()).y >= device.viewport.height) {
-            throw Error(device.folder + " has no book visible on first load");
+          if ((await content.boundingBox()).y >= device.viewport.height) {
+            throw Error(`${device.folder} ${shot.name} shows nothing on first load`);
           }
           // Safari can reserve a rail on either display. Exercise the
           // reduced viewport as well as the full-size browser preview.
@@ -1024,7 +1024,6 @@ async function captureBrowser(device, shots, state) {
           }
           if (!layoutsOnly) await page.waitForTimeout(400);
         }
-        await page.locator("#library .card").first().waitFor();
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth - innerWidth,
         );
