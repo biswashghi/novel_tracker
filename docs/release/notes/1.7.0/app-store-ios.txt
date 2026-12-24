@@ -1,0 +1,13 @@
+See your library in the app. Sign in to search, edit and continue your novels, even offline.
+
+Add the Continue Reading widget to your Home Screen or Lock Screen and go straight back to your last chapter. It needs iOS 17 or later.
+
+Save a chapter from the share menu. Tap Share, then Novel Tracker, and it joins your library the next time you open the app. You need to be signed in.
+
+Setup is now two short steps.
+
+Auto and Manual tags show which novels update as you read and which ones you save yourself.
+
+Settings has its own page, including backups and account options.
+
+Going offline no longer signs you out.
