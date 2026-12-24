@@ -1,0 +1,9 @@
+See your library in the app. Sign in to search, edit and continue your novels, even offline. If you already signed in through Safari, the app may ask you to sign in once.
+
+Add the Continue Reading widget to your desktop and go straight back to your last chapter. It needs macOS 14 or later.
+
+Auto and Manual tags show which novels update as you read and which ones you save yourself.
+
+Settings has its own page, including backups and account options.
+
+Going offline no longer signs you out.

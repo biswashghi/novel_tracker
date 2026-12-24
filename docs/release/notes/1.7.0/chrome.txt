@@ -1,0 +1,9 @@
+What’s new in 1.7.0
+
+Auto and Manual tags show which novels update as you read and which ones you save yourself.
+
+Settings has its own page, including backups and account options.
+
+Saving a chapter shows shorter, clearer messages.
+
+Going offline no longer signs you out.
