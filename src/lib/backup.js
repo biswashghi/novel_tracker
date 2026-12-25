@@ -7,6 +7,7 @@ import {
   pickKnownFields,
   tickClock
 } from "./sync-core.js";
+import { recoveryCopies } from "./sync-reconcile.js";
 import { canLink } from "./linked-novels.js";
 import { isWorkNavigation } from "../sites/identity.js";
 import { findExistingNovelForSave, getHostname, normalizeUrl } from "./novel-matching.js";
@@ -54,15 +55,8 @@ export async function exportNovelsJson() {
     return novel;
   });
   const backup = { exportedAt: new Date().toISOString(), version: IMPORT_VERSION, novels };
-  // A stale edit may no longer appear on the current generation's card.
-  // Keep a readable recovery copy without device IDs or account receipts.
-  // Import deliberately never replays these old operations.
-  if (state.rejectedChanges?.length) {
-    backup.unsyncedChanges = state.rejectedChanges.map(({ reason, mutation }) => {
-      const { readingPosition: _position, ...payload } = mutation.payload || {};
-      return { reason, novelId: mutation.novelId, type: mutation.type, payload };
-    });
-  }
+  const copies = recoveryCopies(state.recoveryChanges, state.rejectedChanges);
+  if (copies.length) backup.unsyncedChanges = copies;
   return checkBackupSize(JSON.stringify(backup));
 }
 
@@ -73,7 +67,9 @@ function parseBackup(text) {
   if (parsed?.version != null && parsed.version !== IMPORT_VERSION) throw new Error("Unsupported backup version");
   const novels = Array.isArray(parsed) ? parsed : parsed?.novels;
   if (!Array.isArray(novels)) throw new Error("Invalid import format");
-  return novels.filter((item) => item && typeof item === "object");
+  const items = novels.filter((item) => item && typeof item === "object");
+  const copies = Array.isArray(parsed.unsyncedChanges) ? recoveryCopies([], parsed.unsyncedChanges) : [];
+  return { items, copies };
 }
 
 function hasIdentity(item) {
@@ -113,9 +109,30 @@ function backupReads(item) {
  * mention is untouched, and a tracked novel only takes the values the backup
  * states and that differ from what it holds.
  */
-export async function importNovelsJson(text) {
-  const items = parseBackup(text);
+export async function importNovelsJson(text, recoverEdits = false) {
+  const { items, copies } = parseBackup(text);
   const state = await getSyncState();
+  // Recovery is opt-in. Fold values into the ordinary validated import;
+  // never execute a backup's operations, resurrect a book or follow a link.
+  if (recoverEdits && copies.length) {
+    const byId = new Map();
+    for (const item of items) {
+      if (item.id) byId.set(item.id, byId.has(item.id) ? null : item);
+    }
+    const extended = new Set();
+    for (const { novelId, payload } of copies) {
+      const item = byId.get(novelId);
+      if (!item) continue;
+      for (const field of ["notes", "rating", "tags", "status"]) {
+        if (Object.hasOwn(payload, field)) item[field] = payload[field];
+      }
+      if (payload.event) {
+        if (!extended.has(item)) item.chapterHistory = backupReads(item);
+        extended.add(item);
+        item.chapterHistory.push(payload.event);
+      }
+    }
+  }
   const library = new Map(materializeNovels(state).map((novel) => [novel.id, novel]));
 
   // Fields are a fresh local edit, so a restored value beats an older server
@@ -199,6 +216,11 @@ export async function importNovelsJson(text) {
 
     const materialized = materializeNovel(raw);
     if (materialized) library.set(novelId, materialized);
+  }
+
+  if (copies.length) {
+    state.recoveryChanges = recoveryCopies(state.recoveryChanges, copies.map((copy) =>
+      ({ ...copy, novelId: importedIds.get(copy.novelId) || copy.novelId })));
   }
 
   // Resolve forward references only after matching the entire backup. Check

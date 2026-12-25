@@ -12,7 +12,7 @@ import {
 } from "./sync-core.js";
 import { buildSaveCandidate, findExistingNovelForSave, getHostname, matchesSavedChapterPattern, normalizeUrl } from "./novel-matching.js";
 import { MAX_SYNC_ID_LENGTH } from "./sync-policy.js";
-import { remapMutation } from "./sync-reconcile.js";
+import { activeRejections, recoveryCopies, remapMutation } from "./sync-reconcile.js";
 import { canLink } from "./linked-novels.js";
 import { isWorkNavigation } from "../sites/identity.js";
 
@@ -67,6 +67,9 @@ function fieldGroups(registers) {
 // latest library. Old queued edits belong to a different destination.
 export function queueLibrary(state, subject) {
   state.pendingMutations = [];
+  if (state.rejectedChanges?.length) {
+    state.recoveryChanges = recoveryCopies(state.recoveryChanges, state.rejectedChanges);
+  }
   state.rejectedChanges = [];
   const links = [];
   function linkId(key) {
@@ -155,6 +158,9 @@ export async function mergeSyncResult(base, result, novelIdMappings = []) {
     result = { ...result, rejectedChanges: (result.rejectedChanges || []).filter(
       ({ mutation }) => !resolved.has(mutation.mutationId)) };
   }
+  if (current.recoveryChanges) {
+    result = { ...result, recoveryChanges: current.recoveryChanges.map((copy) => remapMutation(copy, mappings)) };
+  }
   if (!recorded.length) return useBaseline(result, current);
   const next = applyMutationBatch(result, recorded, { preserveOrder: true });
   next.pendingMutations = [...result.pendingMutations, ...recorded];
@@ -164,7 +170,7 @@ export async function mergeSyncResult(base, result, novelIdMappings = []) {
 // Records what the linked account now holds, so a later switch back to it
 // can skip the re-upload (see prepareSyncForAccount).
 export async function markAccountSynced(state) {
-  if (state.pendingMutations.length || state.rejectedChanges?.length) {
+  if (state.pendingMutations.length || activeRejections(state).length) {
     await saveSyncState(state);
     return state;
   }
@@ -458,6 +464,8 @@ function retryEditedChanges(state, id, fields) {
   if (!failures?.length) return;
   // A save on the restored generation is a new decision. Never reissue
   // earlier lifecycle operations against it, even after explicit review.
+  const stale = failures.filter(({ reason }) => reason === "stale-generation");
+  if (stale.length) state.recoveryChanges = recoveryCopies(state.recoveryChanges, stale);
   const retry = failures.filter(({ reason }) => reason !== "stale-generation").map(({ mutation }) => {
     const payload = { ...mutation.payload };
     for (const key of Object.keys(fields)) {
@@ -544,7 +552,7 @@ export async function getDeletedNovels() {
 /** Active and restorable novels from a single read of the library. */
 export async function getLibraryView() {
   const state = await getSyncState();
-  const issues = new Map(state.rejectedChanges?.map(({ mutation, reason }) => [mutation.novelId, reason]));
+  const issues = new Map(activeRejections(state).map(({ mutation, reason }) => [mutation.novelId, reason]));
   const novels = materializeNovels(state).map((novel) => ({
     ...novel, headId: state.novels[novel.id].headCheckpointId || "",
     generation: state.novels[novel.id].generation, syncIssue: issues.get(novel.id)

@@ -826,7 +826,10 @@ importFileInput.addEventListener("change", async (event) => {
 
   try {
     const text = await file.text();
-    await sendMessage("novel-tracker:library-import", { text });
+    const recoverEdits = Boolean(JSON.parse(text)?.unsyncedChanges?.length) && window.confirm(
+      "Also recover unsynced notes, ratings, tags, status and reads? These can replace values in the backup. Cancel imports the library and keeps the recovery copy for later."
+    );
+    await sendMessage("novel-tracker:library-import", { text, recoverEdits });
     await refresh();
     location.hash = "";
   } catch (error) {

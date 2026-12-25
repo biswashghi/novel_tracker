@@ -176,3 +176,31 @@ async function exerciseSync(pool, t, client, server, scenario) {
   }
   verify(await cloud());
 }
+
+for (const existing of [false, true]) {
+  databaseTest(`Undo keeps an oversized ${existing ? "patch" : "create"} recoverable after a canonical response`, async (pool) => {
+    const { lib, sync, cloud } = await connect(pool, "current", "current");
+    const notes = "本".repeat(4000);
+    const { id } = await lib.upsertNovel({ title: "Long", lastReadChapterUrl: "https://example.test/1", notes: existing ? "" : notes });
+    if (existing) {
+      await sync();
+      await lib.updateNovel(id, { notes });
+    }
+    await sync();
+    assert.ok((await lib.getLibraryView()).novels[0].syncIssue);
+    await lib.deleteNovel(id);
+    await lib.upsertNovel({ title: "Other", lastReadChapterUrl: "https://other.test/1" });
+    await sync();
+    await sync();
+    assert.deepEqual((await lib.getLibraryView()).novels.map((book) => book.syncIssue), [undefined]);
+    assert.ok((await lib.getSyncState()).syncAccounts.reader);
+    assert.equal((await cloud()).length, 1);
+    await lib.restoreNovel(id);
+    await sync();
+    assert.equal((await lib.getNovels()).find((book) => book.id === id)?.notes, notes);
+    await lib.updateNovel(id, { notes: "Short" });
+    await sync();
+    assert.deepEqual((await lib.getSyncState()).rejectedChanges, []);
+    assert.equal((await cloud()).find((book) => book.id === id)?.notes, "Short");
+  });
+}

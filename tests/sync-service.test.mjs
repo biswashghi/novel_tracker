@@ -193,6 +193,33 @@ test("a reset from a nonzero cursor repopulates the server from the linked libra
   assert.deepEqual(pushes.map((item) => item.type), ["novel.create", "checkpoint.record"]);
 });
 
+for (const phase of ["push", "confirmation"]) {
+  test(`a save during ${phase} remains queued without a false retry error`, async () => {
+    const book = await upsertNovel({ title: "Read", lastReadChapterUrl: "https://test.example/1" });
+    const save = () => libraryWrites(() => updateNovel(book.id, { notes: "Just saved" }));
+    let pulls = 0;
+    const batches = [];
+    const client = {
+      async pull(state) {
+        if (++pulls === 2 && phase === "confirmation") await save();
+        return { state };
+      },
+      async push(state) {
+        batches.push(state.pendingMutations);
+        if (batches.length === 1 && phase === "push") await save();
+        return { current: phase === "push", state: { ...state, pendingMutations: [] } };
+      }
+    };
+    await syncLibrary(client, "reader");
+    const pending = await getSyncState();
+    assert.equal(pending.syncAccounts?.reader, undefined);
+    assert.deepEqual(pending.pendingMutations.map((m) => m.payload.notes), ["Just saved"]);
+    await syncLibrary(client, "reader");
+    assert.deepEqual(batches[1], pending.pendingMutations);
+    assert.deepEqual((await getSyncState()).pendingMutations, []);
+  });
+}
+
 for (const failure of ["reset", "missing acknowledgement"]) {
   test(`a ${failure} during push confirmation keeps the library queued for retry`, async () => {
     await upsertNovel({ title: "Retry", lastReadChapterUrl: "https://test.example/1" });

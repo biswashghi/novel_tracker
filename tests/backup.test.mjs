@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { useLocalLibrary } from "./fixtures/library.js";
 import { MAX_IMPORT_BYTES, exportNovelsJson, importNovelsJson } from "../src/lib/backup.js";
 import {
-  deleteNovel, getDeletedNovels, getNovels, getSyncState, linkNovel, saveSyncState, updateNovel, upsertNovel
+  deleteNovel, getDeletedNovels, getNovels, getSyncState, linkNovel, prepareSyncForAccount, saveSyncState, updateNovel, upsertNovel
 } from "../src/lib/storage.js";
 
 useLocalLibrary();
@@ -319,19 +319,31 @@ test("backup exposes rejected edits for manual recovery without replaying an old
   const book = await upsertNovel(nextChapter);
   const state = await getSyncState();
   state.pendingMutations = [];
-  state.rejectedChanges = ["novel.patch", "novel.delete"].map((type) => ({
+  state.rejectedChanges = ["novel.patch", "novel.delete", "checkpoint.record"].map((type) => ({
     reason: "stale-generation",
     mutation: { novelId: book.id, deviceId: "private-device", mutationId: "private-receipt",
-      type, payload: type === "novel.patch" ? { notes: "old note" } : {} }
+      type, payload: type === "novel.patch" ? { notes: "old note" } : type === "novel.delete" ? {} : {
+        event: { id: "older-read", url: nextChapter.novelHomeUrl + "/chapter/1", readAt: { wallMs: 1000, actorId: "private-device" } }
+      } }
   }));
   await saveSyncState(state);
   const text = await exportNovelsJson();
   assert.doesNotMatch(text, /private-device|private-receipt/);
   assert.equal(JSON.parse(text).unsyncedChanges[0].payload.notes, "old note");
-  await importNovelsJson(text);
-  assert.equal((await getNovels())[0].notes, "");
-  await updateNovel(book.id, { notes: "reviewed" });
+  await updateNovel(book.id, { rating: 3 });
+  await prepareSyncForAccount("different-account");
   const updated = await getSyncState();
   assert.deepEqual(updated.rejectedChanges, []);
   assert.ok(!updated.pendingMutations.some(({ type }) => type === "novel.delete"));
+  assert.deepEqual(JSON.parse(await exportNovelsJson()).unsyncedChanges, JSON.parse(text).unsyncedChanges);
+  localStorage.clear();
+  await importNovelsJson(text);
+  assert.equal((await getNovels())[0].notes, "");
+  const roundTrip = await exportNovelsJson();
+  for (let i = 0; i < 2; i++) await importNovelsJson(roundTrip, true);
+  const [recovered] = await getNovels();
+  assert.equal(recovered.notes, "old note");
+  assert.equal(recovered.chapterHistory.length, 2);
+  assert.equal(recovered.chapterHistory[0].readAt, "1970-01-01T00:00:01.000Z");
+  assert.equal(JSON.parse(await exportNovelsJson()).unsyncedChanges.length, 2);
 });

@@ -53,7 +53,7 @@ const LIBRARY_WRITES = new Map([
   ["novel-tracker:library-update", (payload) => updateNovel(payload?.id, payload?.patch, payload?.expectedHead, payload?.expectedGeneration)],
   ["novel-tracker:library-delete", (payload) => deleteNovel(payload?.id)],
   ["novel-tracker:library-restore", (payload) => restoreNovel(payload?.id)],
-  ["novel-tracker:library-import", (payload) => importNovelsJson(payload?.text)],
+  ["novel-tracker:library-import", (payload) => importNovelsJson(payload?.text, payload?.recoverEdits === true)],
   ["novel-tracker:library-link", (payload) => linkNovel(payload?.id, payload?.aliasOf)]
 ]);
 

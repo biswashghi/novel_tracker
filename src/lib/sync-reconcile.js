@@ -1,4 +1,4 @@
-import { applyMutationBatch, observeClock, setById } from "./sync-core.js";
+import { applyMutationBatch, observeClock, pickKnownFields, setById } from "./sync-core.js";
 import { fitsMutationLimit } from "./sync-policy.js";
 
 export function remapMutation(item, mappings) {
@@ -8,17 +8,54 @@ export function remapMutation(item, mappings) {
   return { ...item, novelId, payload };
 }
 
-export function localEdits(state) {
+// Deleted books keep their local changes for Undo, but there is no card
+// the reader could edit. Older servers may also reject a redundant restore.
+export function activeRejections(state) {
+  return (state.rejectedChanges || []).filter(({ mutation, reason }) =>
+    state.novels[mutation.novelId]?.lifecycle === "active" &&
+    !(reason === "stale-generation" && ["novel.delete", "novel.restore"].includes(mutation.type)));
+}
+
+// Keep data, never instructions or credentials, when a retry queue is
+// replaced. The same projection handles older JSON backups on import.
+export function recoveryCopies(previous = [], changes = []) {
+  const copies = new Map();
+  for (const entry of [...previous, ...changes]) {
+    const { novelId, type, payload, clock } = entry?.mutation || entry || {};
+    if (typeof novelId !== "string" || !payload || !["novel.create", "novel.patch", "checkpoint.record"].includes(type)) continue;
+    const fields = pickKnownFields(payload);
+    delete fields.readingPosition;
+    if (payload.event?.url) {
+      const { id, url, label, source, readAt } = payload.event;
+      const time = clock?.wallMs ?? readAt?.wallMs ?? readAt;
+      const date = new Date(typeof time === "number" || typeof time === "string" ? time : NaN);
+      fields.event = { id, url, label, source, readAt: Number.isFinite(date.getTime()) ? date.toISOString() : "" };
+    }
+    if (!Object.keys(fields).length) continue;
+    const copy = { novelId, type, reason: String(entry.reason || "rejected"), payload: fields };
+    copies.set(JSON.stringify(copy), copy);
+  }
+  return [...copies.values()];
+}
+
+export function localEdits(state, previous = state) {
   const edits = (state.rejectedChanges || [])
-    .filter(({ reason }) => reason !== "stale-generation")
-    .map(({ mutation }) => mutation);
+    .filter(({ reason, mutation }) => reason !== "stale-generation" &&
+      (Object.hasOwn(previous.novels, mutation.novelId) || Object.hasOwn(state.novels, mutation.novelId)))
+    .map(({ mutation }) => {
+      const book = state.novels[mutation.novelId];
+      if (book?.lifecycle === "active" && ["novel.patch", "checkpoint.record"].includes(mutation.type)) {
+        return { ...mutation, generation: book.generation };
+      }
+      return mutation;
+    });
   return edits.concat(state.pendingMutations);
 }
 
 export function preflight(state) {
   const key = (mutation) => `${mutation.generation}:${mutation.novelId}`;
   const blocked = new Set((state.rejectedChanges || [])
-    .filter(({ mutation }) => mutation.type === "novel.create").map(({ mutation }) => key(mutation)));
+    .filter(({ mutation, reason }) => mutation.type === "novel.create" && reason !== "stale-generation").map(({ mutation }) => key(mutation)));
   const failures = [];
   const pendingMutations = [];
   for (const mutation of state.pendingMutations) {
@@ -69,7 +106,7 @@ export function reconcilePush(local, reply, survivors, failures) {
       next.novels[id] = { ...novel, fields: { ...novel.fields, aliasOf } };
     }
   }
-  const replay = localEdits(next);
+  const replay = localEdits(next, local);
   // A mapped edit may have been applied only to the former local id.
   if (!state && mappings.size) {
     for (const item of replay) delete next.appliedMutations[item.mutationId];

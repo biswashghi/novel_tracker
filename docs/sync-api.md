@@ -159,9 +159,16 @@ The client measures each complete mutation as UTF-8 JSON before batching.
 Oversize and rejected changes are retained locally for review and retry.
 A rejected create holds its dependent reads. Correcting and saving that
 book retries those changes, except for operations from a stale generation.
-JSON backups include an optional `unsyncedChanges` section for manual review.
-Import restores the library without replaying these operations. Saving the
-current book dismisses stale operations for that book. A new checkpoint without a book receives
+Deleted books do not show an error. Undo brings back any pending correction.
+An edit made during upload waits for the next pass. Missing receipts for the
+submitted batch and a reset during confirmation still require a retry.
+
+JSON backups include optional `unsyncedChanges`. A local recovery copy survives
+an account switch or editing a restored book. Import keeps copies for later,
+and can explicitly recover notes, ratings, tags, status and reads on matching
+backup rows. It never executes a saved delete or restore.
+
+A new checkpoint without a book receives
 `missing-novel`. On an active book, v1 maps creates, field edits and reads to
 the canonical generation. This includes clients that restored a book offline.
 An outdated delete or duplicate restore gets a receipt and canonical state

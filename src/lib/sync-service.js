@@ -3,6 +3,7 @@ import { READING_TIME_KEY, remapReadingTime } from "./reading-time.js";
 import { platformFetch } from "./platform-http.js";
 import { getStorageLocal } from "./extension-api.js";
 import { disconnectSyncAccount, getSyncState, queueLibrary, markAccountSynced, mergeSyncResult, prepareSyncForAccount, saveSyncState } from "./storage.js";
+import { activeRejections } from "./sync-reconcile.js";
 import { SyncClient } from "./sync-client.js";
 import { API_BASE_URL } from "./config.js";
 import { getApiClientIdentity } from "./api-client-identity.js";
@@ -105,20 +106,24 @@ export async function syncLibrary(client, subject, guard = async () => {}) {
     await guard();
     return prepareSyncForAccount(subject);
   });
-  async function pull(base) {
+  async function pull(base, confirming = false) {
     const pulled = await client.pull(base);
-    return commit(base, pulled.state, [], (state) => {
+    const saved = await commit(base, pulled.state, [], (state) => {
       if (pulled.reset) queueLibrary(state, subject);
       return markAccountSynced(state);
     });
+    if (confirming && pulled.reset) throw new Error("Cloud library changed. Please retry sync.");
+    return saved;
   }
   const base = await pull(initial);
   if (!base.pendingMutations.length) return [];
 
   const pushed = await client.push(base);
   const saved = await commit(base, pushed.state, pushed.novelIdMappings, pushed.current ? markAccountSynced : saveSyncState);
-  const confirmed = pushed.current ? saved : await pull(saved);
-  if (confirmed.pendingMutations.length) throw new Error("Changes are still pending. Please retry sync.");
+  if (!pushed.current) await pull(saved, true);
+  // Only the batch we sent can be missing acknowledgements. A later save
+  // is already queued by the background writer and has never been sent.
+  if (pushed.state.pendingMutations.length) throw new Error("Changes are still pending. Please retry sync.");
   return pushed.rejected || [];
 }
 
@@ -141,8 +146,14 @@ async function synchronize() {
     const client = createApiClient(account);
     const guard = () => assertCurrentAccount(account);
     await syncLibrary(client, account.subject, guard);
-    const rejected = (await getSyncState()).rejectedChanges || [];
+    const state = await getSyncState();
     await guard();
+    if (state.pendingMutations.length) {
+      // Request the next pass without awaiting our own queued task.
+      runQueuedSync();
+      return;
+    }
+    const rejected = activeRejections(state);
     if (rejected.length) {
       const reasons = [...new Set(rejected.map((item) => item.reason))].join(", ");
       const remedy = rejected.some(({ reason }) => reason === "stale-generation")
