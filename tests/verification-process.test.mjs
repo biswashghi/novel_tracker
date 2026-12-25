@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -74,3 +75,38 @@ test("native listing capture is manual and publishers use the committed bundle",
   assert.match(pullRequestWorkflow, /npm run store:layouts/);
   assert.match(releaseWorkflow, /mv build\/listing candidate\/listing/);
 });
+
+for (const [lookup, existing, expected, success] of [
+  ["absent", false, ["push", "create"], true],
+  ["matching", false, ["create"], true],
+  ["matching", true, ["upload"], true],
+  ["different", true, [], false],
+  ["error", false, [], false]
+]) {
+  test(`release finalization with ${lookup} tag and existing release ${existing}`, () => {
+    const result = spawnSync("bash", ["-c", `
+      git() {
+        case "$1" in
+          ls-remote)
+            case "$LOOKUP" in
+              absent) return 2 ;;
+              error) return 128 ;;
+              matching) echo "abc refs/tags/v1.2.3" ;;
+              different) echo "def refs/tags/v1.2.3" ;;
+            esac ;;
+          push) echo push ;;
+          *) exit 99 ;;
+        esac
+      }
+      gh() {
+        if [[ "$2" == view ]]; then [[ "$EXISTING" == true ]]; else echo "$2"; fi
+      }
+      source scripts/finalize-release.sh
+    `], {
+      cwd: new URL("../", import.meta.url), encoding: "utf8",
+      env: { VERSION: "1.2.3", GITHUB_SHA: "abc", LOOKUP: lookup, EXISTING: String(existing) }
+    });
+    assert.equal(result.status === 0, success, result.stderr);
+    assert.deepEqual(result.stdout.trim().split("\n").filter(Boolean), expected);
+  });
+}

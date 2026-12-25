@@ -83,6 +83,12 @@ waiting for review, in review, approved or live. So only the failed parts are
 done again, and no bump is needed. AMO throttles bursts of requests; the
 release waits as long as AMO asks and retries.
 
+If tagging or attaching assets fails after store acceptance, rerun the
+failed finalization job in the same workflow run. It verifies an existing
+tag against the run commit, creates a missing release, and replaces incomplete
+uploads from that run’s artifacts. A failed tag lookup or a tag pointing at
+another commit stops the job. Leave the successful store jobs alone.
+
 Every store submission is the same commit and the same `package.json`
 version. There is no separate beta channel: a bump made only to get an iOS
 build to TestFlight (`"apple": "testflight"`) still submits Chrome and
