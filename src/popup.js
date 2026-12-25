@@ -486,10 +486,17 @@ function openLibrary() {
   extensionApi.runtime.openOptionsPage();
 }
 
-openLibraryButton.addEventListener(
-  "click",
-  openLibrary
-);
+openLibraryButton.addEventListener("click", openLibrary);
+
+if (isSafariExtension()) {
+  const reviewSync = document.querySelector("#review-sync");
+  reviewSync.addEventListener("click", openLibrary);
+  // An app sign-in can wait for permission to merge Safari's local books.
+  // Keep bookmarking available even when the shared keychain is offline.
+  sendMessage("novel-tracker:account-status").then(({ account }) => {
+    reviewSync.hidden = !account?.sharedPending;
+  }).catch(() => {});
+}
 
 /* =========================================================
    START

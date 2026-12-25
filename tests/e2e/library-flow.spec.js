@@ -554,3 +554,32 @@ test('appearance is available signed out, previews locally, and persists across 
   await editor.locator('#save-appearance').click();
   await expect(resume).toHaveCSS('background-color', 'rgb(173, 71, 46)');
 });
+
+test('Safari popup offers review only for an unconfirmed app sign-in', async ({ context, extensionId, serviceWorker }) => {
+  const site = await context.newPage();
+  await mockSitePage(context, CHAPTER_URL, CHAPTER_HTML);
+  await site.goto(CHAPTER_URL);
+  const page = await context.newPage();
+  await stubActiveTab(page, serviceWorker, CHAPTER_URL);
+  await page.addInitScript(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.getURL = () => 'safari-web-extension://fixture/';
+    chrome.runtime.sendMessage = async (message) => {
+      if (message.type === 'novel-tracker:account-status') {
+        return { account: { sharedPending: location.search === '?pending' } };
+      }
+      return send(message);
+    };
+    chrome.runtime.openOptionsPage = () => { document.body.dataset.opened = 'library'; };
+  });
+  const popup = extensionUrl(extensionId, 'popup.html');
+  const prompt = page.locator('#review-sync');
+  await page.goto(popup + '?pending');
+  await expect(prompt).toBeVisible();
+  await expect(page.locator('#title')).toHaveValue('Test Fiction');
+  await prompt.click();
+  await expect(page.locator('body')).toHaveAttribute('data-opened', 'library');
+  await page.goto(popup);
+  await expect(page.locator('#title')).toHaveValue('Test Fiction');
+  await expect(prompt).toBeHidden();
+});

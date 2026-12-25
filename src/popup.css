@@ -179,6 +179,23 @@ svg {
    CURRENT PAGE
 ========================================================= */
 
+#review-sync {
+  width: calc(100% - 32px);
+  min-height: 44px;
+  margin: 12px 16px 0;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--sheet-inset);
+  color: var(--copper-ink);
+  font-size: 0.84rem;
+}
+
+#review-sync strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .current-page-card {
   position: relative;
 
