@@ -66,10 +66,6 @@ export function loadReleasePlan(version, base = root) {
     } catch (error) {
       errors.push(`${path.relative(base, configPath)} is not valid JSON: ${error.message}`);
     }
-    if (!config || typeof config !== "object" || Array.isArray(config)) {
-      errors.push(`${path.relative(base, configPath)} must contain a JSON object`);
-      config = {};
-    }
     const unknown = Object.keys(config).filter((key) => !["apple", "screenshots"].includes(key));
     if (unknown.length) errors.push(`${path.relative(base, configPath)} has unknown keys: ${unknown.join(", ")}`);
   }
@@ -77,7 +73,7 @@ export function loadReleasePlan(version, base = root) {
   const apple = config.apple ?? "app-store";
   const screenshots = config.screenshots ?? "changed";
   if (![true, false, "changed"].includes(screenshots)) {
-    errors.push(`"screenshots" must be true, false or "changed", not ${JSON.stringify(screenshots)}`);
+    errors.push(`"screenshots" must be true or false, not ${JSON.stringify(screenshots)}`);
   }
   if (!APPLE_DISTRIBUTIONS.includes(apple)) {
     errors.push(`"apple" must be one of ${APPLE_DISTRIBUTIONS.join(", ")}, not ${JSON.stringify(apple)}`);

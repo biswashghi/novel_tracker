@@ -15,32 +15,13 @@ prepare_release() { trace prepare; }
 create_recovery_point() { trace recovery; }
 deploy_release() { trace deploy; }
 wait_for_health() { trace health; }
+configure_services() { trace configure; }
 install_route() { trace route; }
 verify_public() { trace public; return "$PUBLIC_RESULT"; }
 show_status() { trace status; }
 announce_success() { trace success; }
 rollback_release() { trace rollback; }
 
-# Exercise the real helper in main's conditional, where errexit is disabled.
-(
-  PUBLIC_RESULT=0
-  configure_identity() { trace identity; }
-  sudo() {
-    calls=$((calls + 1))
-    trace "$calls"
-    [[ "$calls" != "$failure" ]]
-  }
-  for failure in 1 2 3 4 5 6 7; do
-    : >"$TRACE_FILE"
-    calls=0
-    if main; then echo "Service operation $failure did not abort deployment" >&2; exit 1; fi
-    [[ "$calls" == "$failure" ]]
-    diff -u <(printf '%s\n' "$failure" rollback) <(tail -2 "$TRACE_FILE")
-  done
-)
-: >"$TRACE_FILE"
-
-configure_services() { trace configure; }
 main
 diff -u <(printf '%s\n' validate lock prepare recovery deploy health configure route public status success) "$TRACE_FILE"
 

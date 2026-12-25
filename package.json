@@ -39,7 +39,7 @@
     "e2e:stack:down": "node scripts/e2e-stack.mjs down",
     "lint": "eslint .",
     "api:compatibility": "node scripts/check-api-compatibility.mjs",
-    "validate:automation": "for file in scripts/*.sh scripts/remote/*.sh tests/*.sh; do bash -n \"$file\" || exit 1; done && make production-validate",
+    "validate:automation": "bash -n scripts/*.sh scripts/remote/*.sh tests/*.sh && make production-validate",
     "format:check": "prettier --check package.json docs/api-versions.json '.github/workflows/*.yml' .github/dependabot.yml 'compose*.yml'",
     "audit:production": "npm audit --omit=dev --audit-level=high",
     "license:production": "node scripts/check-production-licenses.mjs",

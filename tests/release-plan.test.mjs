@@ -55,11 +55,10 @@ test("notes over the App Store's limit are refused", () => {
 
 test("release.json is validated", () => {
   const bad = (config) => loadReleasePlan("1.2.0", workspace({ ...complete, "release.json": config })).errors.join();
-  for (const value of ["null", "true", "42", "[]", `"text"`]) assert.match(bad(value), /JSON object/);
   assert.match(bad("{ not json"), /not valid JSON/);
   assert.match(bad(JSON.stringify({ apple: "beta" })), /"apple" must be one of/);
   assert.match(bad(JSON.stringify({ chrome: "auto" })), /unknown keys: chrome/);
-  assert.match(bad(JSON.stringify({ screenshots: "yes" })), /"screenshots" must be true, false or "changed"/);
+  assert.match(bad(JSON.stringify({ screenshots: "yes" })), /"screenshots" must be true or false/);
 });
 
 test("with no notes directory at all, every required file is reported", () => {

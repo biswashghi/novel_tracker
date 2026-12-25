@@ -27,43 +27,29 @@ done
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PAYLOAD_FILE="$(mktemp)"
-REMOTE="${DEPLOY_USER}@${SERVER_IP}"
-STAGE_DIR=""
-cleanup() {
-  rm -f "$PAYLOAD_FILE"
-  if [[ "$STAGE_DIR" =~ ^/tmp/novel-deploy\.[A-Za-z0-9]{10}$ ]]; then
-    ssh "$REMOTE" rm -rf -- "$STAGE_DIR" || echo "Could not clean $STAGE_DIR" >&2
-  fi
-}
-trap cleanup EXIT
-STAGE_DIR="$(ssh "$REMOTE" 'mktemp -d /tmp/novel-deploy.XXXXXXXXXX')"
-[[ "$STAGE_DIR" =~ ^/tmp/novel-deploy\.[A-Za-z0-9]{10}$ ]] || { echo "Invalid staging directory" >&2; exit 1; }
+trap 'rm -f "$PAYLOAD_FILE"' EXIT
 chmod 0600 "$PAYLOAD_FILE"
 printf '%s\n' "NOVEL_API_IMAGE=${API_IMAGE}" >"$PAYLOAD_FILE"
 printf '%s\n' "NOVEL_KEYCLOAK_IMAGE=${KEYCLOAK_IMAGE}" >>"$PAYLOAD_FILE"
 printf '%s\n' "NOVEL_RELEASE_SHA=${RELEASE_SHA}" >>"$PAYLOAD_FILE"
 
-upload() { scp -q "$1" "${REMOTE}:${STAGE_DIR}/$2"; }
+scp -q "$ROOT_DIR/compose.yml" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-compose.yml"
+scp -q "$ROOT_DIR/compose.production.yml" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-compose.production.yml"
+scp -q "$ROOT_DIR/infra/keycloak-realm.json" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-keycloak-realm.json"
+scp -q "$ROOT_DIR/infra/novel-tracker-backup.service" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-tracker-backup.service"
+scp -q "$ROOT_DIR/infra/novel-tracker-backup.timer" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-tracker-backup.timer"
+scp -q "$ROOT_DIR/infra/novel-tracker-backup-verify.service" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-tracker-backup-verify.service"
+scp -q "$ROOT_DIR/infra/novel-tracker-backup-verify.timer" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-tracker-backup-verify.timer"
+scp -q "$ROOT_DIR/infra/novel-tracker-apple-secret.service" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-tracker-apple-secret.service"
+scp -q "$ROOT_DIR/infra/novel-tracker-apple-secret.timer" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-tracker-apple-secret.timer"
+scp -q "$ROOT_DIR/scripts/configure-keycloak.sh" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-configure-keycloak.sh"
+scp -q "$ROOT_DIR/scripts/backup-vps.sh" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-backup-vps.sh"
+scp -q "$ROOT_DIR/scripts/verify-backup.sh" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-verify-backup.sh"
+scp -q "$ROOT_DIR/deploy/novel-tracker.caddy.template" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-tracker.caddy.template"
+scp -q "$ROOT_DIR/scripts/remote/deploy-production.sh" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-deploy-production.sh"
+scp -q "$PAYLOAD_FILE" "${DEPLOY_USER}@${SERVER_IP}:/tmp/novel-release.env"
 
-upload "$ROOT_DIR/compose.yml" novel-compose.yml
-upload "$ROOT_DIR/compose.production.yml" novel-compose.production.yml
-upload "$ROOT_DIR/infra/keycloak-realm.json" novel-keycloak-realm.json
-upload "$ROOT_DIR/infra/novel-tracker-backup.service" novel-tracker-backup.service
-upload "$ROOT_DIR/infra/novel-tracker-backup.timer" novel-tracker-backup.timer
-upload "$ROOT_DIR/infra/novel-tracker-backup-verify.service" novel-tracker-backup-verify.service
-upload "$ROOT_DIR/infra/novel-tracker-backup-verify.timer" novel-tracker-backup-verify.timer
-upload "$ROOT_DIR/infra/novel-tracker-apple-secret.service" novel-tracker-apple-secret.service
-upload "$ROOT_DIR/infra/novel-tracker-apple-secret.timer" novel-tracker-apple-secret.timer
-upload "$ROOT_DIR/scripts/configure-keycloak.sh" novel-configure-keycloak.sh
-upload "$ROOT_DIR/scripts/backup-vps.sh" novel-backup-vps.sh
-upload "$ROOT_DIR/scripts/verify-backup.sh" novel-verify-backup.sh
-upload "$ROOT_DIR/deploy/novel-tracker.caddy.template" novel-tracker.caddy.template
-upload "$ROOT_DIR/scripts/remote/deploy-production.sh" novel-deploy-production.sh
-upload "$PAYLOAD_FILE" novel-release.env
-
-# The path is allocated remotely, then validated and expanded locally.
-# shellcheck disable=SC2029
-ssh "$REMOTE" \
+ssh "${DEPLOY_USER}@${SERVER_IP}" \
   API_DOMAIN="$API_DOMAIN" AUTH_DOMAIN="$AUTH_DOMAIN" \
   VERIFY_PUBLIC_DEPLOYMENT="$VERIFY_PUBLIC_DEPLOYMENT" \
-  bash "$STAGE_DIR/novel-deploy-production.sh"
+  'bash /tmp/novel-deploy-production.sh'
