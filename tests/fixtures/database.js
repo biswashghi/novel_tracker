@@ -13,7 +13,7 @@ export function databaseTest(name, run) {
     await pool.query("CREATE SCHEMA " + schema);
     try {
       await runMigrations(pool);
-      await run(pool);
+      await run(pool, t);
     } finally {
       await pool.query("DROP SCHEMA " + schema + " CASCADE");
     }

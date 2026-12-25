@@ -331,22 +331,32 @@ if (!up) {
     assert.deepEqual(Object.keys(result.body.state.novels[canonicalId].chapterHistory), [second.payload.event.id]);
   });
 
-  test("a delayed delete cannot delete a restored book", async () => {
+  test("Undo protects the restored book from delayed deletes while accepting v1 notes and reads", async () => {
     const create = validMutation();
     create.payload.title = create.novelId;
     const change = (type) => validMutation({ type, novelId: create.novelId, payload: {} });
     const remove = change("novel.delete");
     const restore = change("novel.restore");
-    const stale = ["novel.delete", "novel.patch", "checkpoint.record"].map(change);
+    const delayed = change("novel.delete");
+    const note = change("novel.patch");
+    note.payload = { notes: "Offline note" };
+    const read = change("checkpoint.record");
+    read.clock.wallMs += 1000;
+    read.payload = { event: { id: "after-undo", url: "https://example.test/next", label: "Next" } };
     const orphan = validMutation({ type: "checkpoint.record" });
     orphan.payload = { event: { ...orphan.payload.event, url: "https://orphan.example/unrelated/1" } };
-    const result = await pushBatch([create, remove, restore, ...stale, orphan]);
+    const result = await pushBatch([create, remove, restore, delayed, note, read, orphan]);
     assert.equal(result.status, 200);
     const canonical = result.body.novelIdMappings[0].canonicalNovelId;
     assert.equal(result.body.state.novels[canonical].generation, 2);
     assert.equal(result.body.state.novels[canonical].lifecycle, "active");
-    assert.deepEqual(result.body.rejectedMutations.map(({ reason }) => reason),
-      ["stale-generation", "stale-generation", "stale-generation", "missing-novel"]);
+    const book = result.body.state.novels[canonical];
+    assert.equal(book.fields.notes.value, "Offline note");
+    assert.equal(book.headCheckpointId, "after-undo");
+    assert.deepEqual(result.body.rejectedMutations.map(({ reason }) => reason), ["missing-novel"]);
+    assert.ok(result.body.acknowledgedMutationIds.includes(delayed.mutationId));
+    const log = (await authedApi("/v1/sync?cursor=" + (Number(result.body.cursor) - 2))).body.mutations;
+    assert.deepEqual(log.map(({ generation, type }) => [generation, type]), [[2, "novel.patch"], [2, "checkpoint.record"]]);
     assert.equal(result.body.state.novels[orphan.novelId], undefined);
   });
 

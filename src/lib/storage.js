@@ -1,5 +1,6 @@
 import {
   applyMutationBatch,
+  compareClocks,
   createLocalMutation,
   HISTORY_FLOOR_FIELD,
   libraryChecksum,
@@ -46,6 +47,22 @@ export async function prepareSyncForAccount(subject) {
   return state;
 }
 
+function fieldGroups(registers) {
+  // Each v1 mutation carries one clock. Bootstrap identity at the earliest
+  // field time, then send later edits at their actual times, never sign-in time.
+  const groups = [];
+  const entries = Object.entries(registers).sort(([, a], [, b]) => compareClocks(a.clock, b.clock));
+  for (const [name, { value, clock }] of entries) {
+    if (!groups.length || compareClocks(clock, groups.at(-1).clock)) groups.push({ clock, payload: {} });
+    groups.at(-1).payload[name] = value;
+  }
+  if (!groups.length) groups.push({ payload: {} });
+  for (const key of ["title", "sourceSite", "novelHomeUrl", "lastReadChapterUrl", "lastReadChapterLabel"]) {
+    if (registers[key]) groups[0].payload[key] = registers[key].value;
+  }
+  return groups;
+}
+
 // First link and recovery after an explicit cloud reset both start from the
 // latest library. Old queued edits belong to a different destination.
 export function queueLibrary(state, subject) {
@@ -64,25 +81,26 @@ export function queueLibrary(state, subject) {
     state.pendingMutations.push(clock ? { ...mutation, clock } : mutation);
   }
   for (const novel of Object.values(state.novels || {})) {
-    const { [HISTORY_FLOOR_FIELD]: floorRegister, ...registers } = novel.fields || {};
-    const fields = Object.fromEntries(Object.entries(registers).map(([name, register]) => [name, register.value]));
-    if (fields.aliasOf) {
-      links.push({ novelId: novel.id, generation: novel.generation, type: "novel.patch", payload: { aliasOf: fields.aliasOf },
-        mutationId: linkId(`${novel.id}:link:${stableHash(fields.aliasOf)}`) });
-      delete fields.aliasOf;
+    const { [HISTORY_FLOOR_FIELD]: floorRegister, aliasOf, ...registers } = novel.fields || {};
+    const { id: novelId, generation } = novel;
+    if (aliasOf) {
+      links.push({ novelId, generation, type: "novel.patch", clock: aliasOf.clock, payload: { aliasOf: aliasOf.value },
+        mutationId: linkId(`${novelId}:link:${stableHash(JSON.stringify(aliasOf))}`) });
     }
-    const history = Object.values(novel.chapterHistory || {}).sort((left, right) => left.readAt.wallMs - right.readAt.wallMs);
+    const history = Object.values(novel.chapterHistory || {}).sort((a, b) => compareClocks(a.readAt, b.readAt));
+    const [first, ...later] = fieldGroups(registers);
     queue({
-      novelId: novel.id,
-      generation: novel.generation,
-      type: "novel.create",
-      payload: fields,
-      mutationId: linkId(`${novel.id}:${stableHash(JSON.stringify([fields, history[0]?.id || ""]))}`)
+      novelId, generation, type: "novel.create", ...first,
+      mutationId: linkId(`${novelId}:${stableHash(JSON.stringify([first, history[0]?.id || ""]))}`)
     });
+    for (const group of later) {
+      queue({ novelId, generation, type: "novel.patch", ...group,
+        mutationId: linkId(`${novelId}:fields:${stableHash(JSON.stringify(group))}`) });
+    }
     for (const event of history) {
       queue({
-        novelId: novel.id,
-        generation: novel.generation,
+        novelId,
+        generation,
         // A read is dated by its mutation's clock, so it keeps its own.
         clock: event.readAt,
         type: "checkpoint.record",
@@ -93,17 +111,18 @@ export function queueLibrary(state, subject) {
     // After the reads, so the server's newest read is above it (see acceptsHistoryFloor).
     if (floorRegister) {
       queue({
-        novelId: novel.id,
-        generation: novel.generation,
+        novelId,
+        generation,
         type: "novel.patch",
+        clock: floorRegister.clock,
         payload: { [HISTORY_FLOOR_FIELD]: floorRegister.value },
         mutationId: linkId(`${novel.id}:floor:${stableHash(JSON.stringify(floorRegister.value))}`)
       });
     }
     if (novel.lifecycle === "deleted") {
       queue({
-        novelId: novel.id,
-        generation: novel.generation,
+        novelId,
+        generation,
         type: "novel.delete",
         clock: novel.deletedAt,
         payload: {},

@@ -85,7 +85,9 @@ local state). Switching back to an account whose checksum still matches queues
 nothing and resumes from that cursor. Otherwise the queued snapshot uses
 mutation ids derived from the account, novel, and content
 (`link:<subject>:<novelId>:<hash>`), so receipts acknowledge the unchanged
-parts instead of re-applying them.
+parts instead of re-applying them. Group fields by their original edit clock
+and send each group separately. The initial create includes the identity
+fields needed for matching. A recent read must not re-date a note or rating.
 
 ### Rejections
 
@@ -160,8 +162,10 @@ book retries those changes, except for operations from a stale generation.
 JSON backups include an optional `unsyncedChanges` section for manual review.
 Import restores the library without replaying these operations. Saving the
 current book dismisses stale operations for that book. A new checkpoint without a book receives
-`missing-novel`. A generation mismatch receives `stale-generation`.
-The original generation is preserved when mapping IDs, including for deletes.
+`missing-novel`. On an active book, v1 maps creates, field edits and reads to
+the canonical generation. This includes clients that restored a book offline.
+An outdated delete or duplicate restore gets a receipt and canonical state
+without advancing the log or changing the book.
 The `chapterLabelOverride` field carries an event ID and a replacement label
 so a correction does not create another read.
 
@@ -196,7 +200,8 @@ count can drop to the remaining history.
 ### `state` and `appliedMutations`
 
 `state` is the full canonical blob and is **omitted** when a batch applied no
-changes (a duplicate replay or an all-rejected batch), so steady-state polling
+changes (a duplicate replay or an all-rejected batch) except when
+returning the winning book after an obsolete lifecycle operation, so steady-state polling
 stays small. Clients must still adopt `novelIdMappings` from a response that
 carries no `state`, but not its `cursor`: that is the account's latest
 sequence, which can include other devices' changes the response doesn't carry,
@@ -285,8 +290,8 @@ than performing a partial deletion that silently leaves the account alive.
 ## Lifecycle rules
 
 The API must retain accepted mutations for idempotency, retain delete
-tombstones for 30 days, and reject non-restore mutations targeting a deleted
-or prior generation. The server must use the same `sync-core` merge rules as
+tombstones for 30 days, and prevent non-restore mutations from reviving a
+deleted book or an old delete from removing a restored book. The server must use the same `sync-core` merge rules as
 the extension; it must not replace a complete novel document.
 
 ## API lifecycle rules

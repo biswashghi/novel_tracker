@@ -125,6 +125,7 @@ export async function pushMutations(client, subject, mutations) {
   const newMappings = [];
   const newReceipts = [];
   const applied = [];
+  let returnCanonical = false;
   for (const { index, original } of valid) {
     const reject = (reason) => rejectedMutations.push({ index, mutationId: String(original.mutationId), reason });
     const key = mappingKey(String(original.deviceId), String(original.novelId));
@@ -152,10 +153,6 @@ export async function pushMutations(client, subject, mutations) {
       reject("invalid-history-floor");
       continue;
     }
-    if (currentNovel && Number(original.generation) !== Number(currentNovel.generation)) {
-      reject("stale-generation");
-      continue;
-    }
     if (!currentNovel && !purged.has(canonicalId) && original.type === "checkpoint.record") {
       reject("missing-novel");
       continue;
@@ -171,11 +168,21 @@ export async function pushMutations(client, subject, mutations) {
     acknowledgedMutationIds.push(original.mutationId);
     if (purged.has(canonicalId)) continue;
 
+    const lifecycle = original.type === "novel.delete" || original.type === "novel.restore";
+    if (lifecycle && currentNovel && Number(original.generation) !== Number(currentNovel.generation)) {
+      // The old lifecycle has ended. Record a receipt, but never put the
+      // obsolete operation into another replica's log. Return the winning row.
+      returnCanonical = true;
+      continue;
+    }
     sequence += 1;
     const target = original.payload.aliasOf && mappings.get(mappingKey(original.deviceId, original.payload.aliasOf));
     const mutation = clampMutationClock({
       ...original,
       novelId: canonicalId,
+      // A signed-out device's generation is local. Preserve v1's behavior
+      // for reads and field edits that resolve to an active canonical book.
+      generation: !lifecycle && currentNovel?.lifecycle === "active" ? currentNovel.generation : original.generation,
       payload: target ? { ...original.payload, aliasOf: target } : original.payload,
       serverSequence: sequence
     });
@@ -218,8 +225,7 @@ export async function pushMutations(client, subject, mutations) {
     acknowledgedMutationIds,
     rejectedMutations: rejectedMutations.sort((left, right) => left.index - right.index),
     novelIdMappings,
-    // The canonical blob rides along only when something changed.
-    ...(applied.length ? { state } : {}),
+    ...(applied.length || returnCanonical ? { state } : {}),
     mutations: [],
     cursor: String(sequence)
   };
