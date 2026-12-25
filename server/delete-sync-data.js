@@ -1,9 +1,9 @@
-export async function deleteSyncData(database, subject, { deletingAccount = false } = {}) {
+export async function deleteSyncData(database, subject, { deleteIdentity } = {}) {
   const client = await database.connect();
   try {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [subject]);
-    if (deletingAccount) {
+    if (deleteIdentity) {
       await client.query(
         `INSERT INTO account_deletions (subject_digest, expires_at)
          VALUES (sha256(convert_to($1, 'UTF8')), now() + interval '1 day')
@@ -14,6 +14,9 @@ export async function deleteSyncData(database, subject, { deletingAccount = fals
     await client.query("DELETE FROM novel_id_mappings WHERE subject = $1", [subject]);
     await client.query("DELETE FROM sync_states WHERE subject = $1", [subject]);
     await client.query("DELETE FROM sync_mutations WHERE subject = $1", [subject]);
+    // Keep the subject locked through the bounded identity request. If it
+    // fails, roll back both the marker and the library so sync can resume.
+    if (deleteIdentity) await deleteIdentity();
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK");

@@ -247,8 +247,9 @@ app.delete(API_CONTRACTS.v1.endpoints.deleteAccount.path, async (request, reply)
     await revokeAppleToken(appleConfig, brokerToken);
   }
 
-  await deleteSyncData(database, request.userSubject, { deletingAccount: true });
-  await deleteIdentityUser(identityAdminConfig, request.userSubject);
+  await deleteSyncData(database, request.userSubject, {
+    deleteIdentity: () => deleteIdentityUser(identityAdminConfig, request.userSubject)
+  });
   return { deleted: true };
 });
 

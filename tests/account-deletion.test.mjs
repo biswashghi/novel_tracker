@@ -4,26 +4,45 @@ import { deleteSyncData } from "../server/delete-sync-data.js";
 import { pushMutations } from "../server/sync-push.js";
 import { createLocalMutation, createSyncState } from "../src/lib/sync-core.js";
 
-databaseTest("an authorized push cannot recreate an account while identity deletion is pending", async (pool) => {
-  const writer = await pool.connect();
-  try {
+for (const fails of [false, true]) {
+  databaseTest(`identity deletion ${fails ? "failure allows a waiting push to resume" : "success blocks a waiting push"}`, async (pool) => {
+    const writer = await pool.connect();
     const subject = "temporary-reader";
-    await pushMutations(writer, subject, []);
-    await deleteSyncData(pool, subject);
-    // Data-only reset lets the same device repopulate.
-    await pushMutations(writer, subject, []);
-    assert.equal((await writer.query("SELECT * FROM sync_states")).rowCount, 1);
-    await deleteSyncData(pool, subject, { deletingAccount: true });
-    // This connection authenticated before deletion. The external identity
-    // provider has not responded yet. Retrying deletion must also be safe.
-    await assert.rejects(pushMutations(writer, subject, []), { statusCode: 409 });
-    await deleteSyncData(pool, subject, { deletingAccount: true });
-    assert.equal((await writer.query("SELECT * FROM account_deletions")).rowCount, 1);
-    assert.equal((await writer.query("SELECT * FROM sync_states")).rowCount, 0);
-  } finally {
-    writer.release();
-  }
-});
+    try {
+      await pushMutations(writer, subject, []);
+      await deleteSyncData(pool, subject);
+      // Data-only reset lets the same device repopulate.
+      const book = createLocalMutation(createSyncState(), {
+        novelId: "saved", generation: 1, type: "novel.create", payload: { title: "Keep" }
+      });
+      await pushMutations(writer, subject, [book]);
+      let push;
+      const deletion = deleteSyncData(pool, subject, {
+        async deleteIdentity() {
+          const { rows } = await writer.query("SELECT pg_try_advisory_xact_lock(hashtext($1)) AS available", [subject]);
+          assert.equal(rows[0].available, false);
+          push = pushMutations(writer, subject, []);
+          if (fails) throw new Error("Provider unavailable");
+        }
+      });
+      if (fails) {
+        await assert.rejects(deletion, /Provider unavailable/);
+        assert.equal((await push).cursor, "1");
+        assert.equal((await writer.query("SELECT * FROM account_deletions")).rowCount, 0);
+        assert.equal((await writer.query("SELECT * FROM sync_mutation_receipts")).rowCount, 1);
+        assert.equal((await writer.query("SELECT state FROM sync_states")).rows[0].state.novels.saved.fields.title.value, "Keep");
+      } else {
+        await deletion;
+        await assert.rejects(push, { statusCode: 409 });
+      }
+      await deleteSyncData(pool, subject, { deleteIdentity: async () => {} });
+      assert.equal((await writer.query("SELECT * FROM account_deletions")).rowCount, 1);
+      assert.equal((await writer.query("SELECT * FROM sync_states")).rowCount, 0);
+    } finally {
+      writer.release();
+    }
+  });
+}
 
 databaseTest("purging an old delete advances the log floor and prevents offline recreation", async (pool) => {
   const client = await pool.connect();

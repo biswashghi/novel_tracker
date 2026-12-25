@@ -269,7 +269,10 @@ between runs.
 ## `DELETE /v1/account`
 
 Before deleting the identity, the server places a one-day deletion marker
-under the same lock that serializes pushes. A late push receives HTTP 409.
+under the same lock that serializes pushes. The data changes and marker commit
+when the identity provider confirms deletion. The admin requests share a
+ten-second timeout. Failure rolls back the database changes and releases
+waiting pushes. After success a late push receives HTTP 409.
 The marker contains a subject digest and expiry, separate from API usage.
 The data-only reset does not place a marker.
 
@@ -283,8 +286,8 @@ Steps run in this order, chosen for their failure modes:
    `appleid.apple.com/auth/revoke`. Apple requires this on account deletion, and
    the stored token becomes unreadable once the user is gone — so it goes first.
    A token Apple already rejects (`invalid_grant`) counts as revoked.
-2. Erase the synced data, as above.
-3. Delete the Keycloak user through the admin API.
+2. Stage deletion of the synced data inside the subject transaction.
+3. Delete the Keycloak user through the admin API and commit the transaction.
 
 The identity is removed **last** on purpose: any earlier failure leaves the
 reader still signed in and able to retry the whole request, whereas deleting the
