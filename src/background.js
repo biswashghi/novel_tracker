@@ -4,6 +4,8 @@ import {
   deleteNovel,
   findNovelByChapterUrl,
   getNovels,
+  getLibraryView,
+  getSyncState,
   hasLocalLibraryData,
   isLibraryStorageKey,
   linkNovel,
@@ -22,10 +24,10 @@ import {
   signIn,
   signOut
 } from "./lib/auth.js";
-import { createApiClient, createQueuedTask, createSerialQueue, deleteAccount, getSyncStatus, libraryWrites, syncNow } from "./lib/sync-service.js";
+import { createApiClient, createQueuedTask, readingTimeWrites, deleteAccount, getSyncStatus, libraryWrites, syncNow } from "./lib/sync-service.js";
 import { reportLastTracked } from "./lib/last-tracked.js";
-import { addReadingTime, READING_TIME_KEY } from "./lib/reading-time.js";
-import { chaptersToAnnounce, checkNewChapters, countCardsWithNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
+import { addReadingTime, pruneReadingTime, READING_TIME_KEY } from "./lib/reading-time.js";
+import { matchesChapterSource, chaptersToAnnounce, checkNewChapters, countCardsWithNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
 
 const extensionApi = getExtensionApi();
 
@@ -37,8 +39,7 @@ const extensionApi = getExtensionApi();
  * sync state, so two contexts writing concurrently (a background
  * auto-progress landing while the user clicks Save) would let the later write
  * clobber the earlier one's pendingMutations and silently drop sync
- * operations. storage.js also skips novels unchanged since its own last read,
- * which is only sound with one writer. The queue extends that guarantee to the
+ * operations. The queue extends that guarantee to the
  * background's own concurrent handlers.
  */
 
@@ -49,7 +50,7 @@ const LIBRARY_WRITES = new Map([
   ["novel-tracker:library-upsert", (payload) => upsertNovel(payload)],
   // A chapter shared to the iPhone app, handed over by app-bridge.js.
   ["novel-tracker:library-save-shared", (payload) => saveChapterFromPage(payload)],
-  ["novel-tracker:library-update", (payload) => updateNovel(payload?.id, payload?.patch)],
+  ["novel-tracker:library-update", (payload) => updateNovel(payload?.id, payload?.patch, payload?.expectedHead, payload?.expectedGeneration)],
   ["novel-tracker:library-delete", (payload) => deleteNovel(payload?.id)],
   ["novel-tracker:library-restore", (payload) => restoreNovel(payload?.id)],
   ["novel-tracker:library-import", (payload) => importNovelsJson(payload?.text)],
@@ -97,19 +98,14 @@ async function runLibraryWrite(write, payload) {
     }
     throw error;
   }
-  const recovered = storageFull;
+  if (result?.updated === false) return result;
   storageFull = false;
   // Invalidate immediately, before storage.onChanged arrives.
   novelsCache = null;
   // storage.js announces pending work with a runtime message, which a service
   // worker never receives from itself — schedule the sync here instead.
-  // `updated: false` is autoUpdateNovelProgress reporting a no-op.
-  if (result?.updated !== false) {
-    scheduleSync();
-    scheduleBadgeRefresh();
-  } else if (recovered) {
-    refreshNewChapterBadge().catch(() => {});
-  }
+  scheduleSync();
+  scheduleBadgeRefresh();
   return result ?? { ok: true };
 }
 
@@ -134,9 +130,6 @@ function reportTracking(type, result) {
   if (tracked) reportLastTracked(...tracked);
 }
 
-// Its own queue: reading-time reports arrive from every open chapter tab.
-const readingTimeWrites = createSerialQueue();
-
 function recordReadingTime(payload) {
   return readingTimeWrites(async () => {
     const novel = findNovelByChapterUrl(payload?.url, await cachedNovels());
@@ -145,6 +138,17 @@ function recordReadingTime(payload) {
     const current = (await storage.get(READING_TIME_KEY))[READING_TIME_KEY];
     await storage.set({ [READING_TIME_KEY]: addReadingTime(current, { novelId: novel.id, url: String(payload.url), seconds: payload.seconds }) });
     return { recorded: true };
+  });
+}
+
+function pruneReadingHistory() {
+  return readingTimeWrites(async () => {
+    const storage = extensionApi.storage.local;
+    const current = (await storage.get(READING_TIME_KEY))[READING_TIME_KEY];
+    if (!current?.novels) return;
+    const { novels, deleted } = await getLibraryView();
+    const next = pruneReadingTime(current, [...novels, ...deleted]);
+    if (next !== current) await storage.set({ [READING_TIME_KEY]: next });
   });
 }
 
@@ -161,6 +165,9 @@ async function handleMessage(message) {
   }
 
   switch (message?.type) {
+    case "novel-tracker:library-bootstrap":
+      await libraryWrites(getSyncState);
+      return { ready: true };
     case "novel-tracker:account-status":
       return accountSnapshot();
     case "novel-tracker:account-sign-in": {
@@ -172,11 +179,11 @@ async function handleMessage(message) {
       return accountSnapshot();
     }
     case "novel-tracker:account-confirm":
-      await confirmPendingAccount();
+      await confirmPendingAccount(message.payload?.pendingId);
       await syncNow().catch(() => {});
       return accountSnapshot();
     case "novel-tracker:account-cancel":
-      await cancelPendingAccount();
+      await cancelPendingAccount(message.payload?.pendingId);
       return accountSnapshot();
     case "novel-tracker:account-sign-out":
       await signOut();
@@ -265,11 +272,16 @@ const checkForNewChapters = createQueuedTask(async () => {
   // Turned off while the pass was running: drop what it fetched.
   const settings = (await storage.get(NEW_CHAPTER_SETTINGS_KEY))[NEW_CHAPTER_SETTINGS_KEY];
   if (settings?.enabled === false) return;
-  const alerts = settings?.notify ? chaptersToAnnounce(novels, stored[NEW_CHAPTERS_KEY], next) : [];
+  const current = await getNovels();
+  const active = new Map(current.map((novel) => [novel.id, novel]));
+  for (const [id, entry] of Object.entries(next.novels)) {
+    if (!active.has(id) || !matchesChapterSource(active.get(id), entry)) delete next.novels[id];
+  }
+  const alerts = settings?.notify ? chaptersToAnnounce(current, stored[NEW_CHAPTERS_KEY], next) : [];
   // Keep the announced destination across worker restarts and silent refreshes.
   const targets = stored[NEW_CHAPTERS_KEY]?.notificationUrls || {};
-  for (const novel of novels) {
-    if (settings?.notify && targets[novel.id]) (next.notificationUrls ||= {})[novel.id] = targets[novel.id];
+  for (const novel of current) {
+    if (settings?.notify && targets[novel.id] && matchesChapterSource(novel, stored[NEW_CHAPTERS_KEY]?.novels?.[novel.id])) (next.notificationUrls ||= {})[novel.id] = targets[novel.id];
   }
   if (alerts.length <= MAX_NOTIFICATIONS) {
     for (const alert of alerts) (next.notificationUrls ||= {})[alert.novel.id] = (alert.next || alert.latest).url;
@@ -341,12 +353,16 @@ ensureAlarms().catch((error) => console.warn("Novel Tracker could not schedule b
 extensionApi.runtime.onStartup?.addListener(() => {
   syncNow().catch(() => {});
   refreshNewChapterBadge().catch(() => {});
+  pruneReadingHistory().catch(() => {});
 });
 extensionApi.runtime.onInstalled?.addListener(() => {
   syncNow().catch(() => {});
 });
 extensionApi.alarms?.onAlarm.addListener((alarm) => {
-  if (alarm.name === "novel-tracker:sync") syncNow().catch(() => {});
+  if (alarm.name === "novel-tracker:sync") {
+    syncNow().catch(() => {});
+    pruneReadingHistory().catch(() => {});
+  }
   if (alarm.name === NEW_CHAPTERS_ALARM) checkForNewChapters().catch(() => {});
 });
 

@@ -1,7 +1,8 @@
-import { getAccessToken, getAccountStatus, signOut } from "./auth.js";
+import { assertCurrentAccount, getAccessToken, getAccountStatus, signOut } from "./auth.js";
+import { READING_TIME_KEY, remapReadingTime } from "./reading-time.js";
 import { platformFetch } from "./platform-http.js";
 import { getStorageLocal } from "./extension-api.js";
-import { disconnectSyncAccount, markAccountSynced, mergeSyncResult, prepareSyncForAccount, saveSyncState } from "./storage.js";
+import { disconnectSyncAccount, getSyncState, queueLibrary, markAccountSynced, mergeSyncResult, prepareSyncForAccount, saveSyncState } from "./storage.js";
 import { SyncClient } from "./sync-client.js";
 import { API_BASE_URL } from "./config.js";
 import { getApiClientIdentity } from "./api-client-identity.js";
@@ -20,7 +21,13 @@ export function createQueuedTask(task) {
     activeTask = (async () => {
       do {
         rerunRequested = false;
-        await task();
+        try {
+          await task();
+        } catch (error) {
+          // A sign-in can queue a new run just as the old session aborts.
+          // Only the last requested pass determines the shared result.
+          if (!rerunRequested) throw error;
+        }
       } while (rerunRequested);
     })().finally(() => {
       activeTask = null;
@@ -50,6 +57,17 @@ export function createSerialQueue() {
 // The one queue every read-modify-write of the library goes through: the
 // background's message handlers and sync's own saves.
 export const libraryWrites = createSerialQueue();
+export const readingTimeWrites = createSerialQueue();
+
+async function moveReadingTime(mappings) {
+  const storage = getStorageLocal();
+  if (!storage || !mappings?.some(({ localNovelId, canonicalNovelId }) => localNovelId !== canonicalNovelId)) return;
+  await readingTimeWrites(async () => {
+    const record = (await storage.get(READING_TIME_KEY))[READING_TIME_KEY];
+    const next = remapReadingTime(record, mappings);
+    if (next !== record) await storage.set({ [READING_TIME_KEY]: next });
+  });
+}
 
 function storageArea() {
   const storage = getStorageLocal();
@@ -73,34 +91,41 @@ export async function getSyncStatus() {
   };
 }
 
-export async function syncLibrary(client, subject) {
+export async function syncLibrary(client, subject, guard = async () => {}) {
   // Network calls stay outside the queue. Decide whether to push only after
   // merging any local saves that landed during the (possibly paginated) pull.
   const commit = (base, result, mappings, save) => libraryWrites(async () => {
     const merged = await mergeSyncResult(base, result, mappings);
-    return (await save(merged)) || merged;
+    await guard();
+    const saved = await save(merged);
+    await moveReadingTime(mappings);
+    return saved || merged;
   });
-  const initial = await libraryWrites(() => prepareSyncForAccount(subject));
-  const pulled = await client.pull(initial);
-  const base = await commit(initial, pulled.state, [], state =>
-    state.pendingMutations.length ? saveSyncState(state) : markAccountSynced(state)
-  );
+  const initial = await libraryWrites(async () => {
+    await guard();
+    return prepareSyncForAccount(subject);
+  });
+  async function pull(base) {
+    const pulled = await client.pull(base);
+    return commit(base, pulled.state, [], (state) => {
+      if (pulled.reset) queueLibrary(state, subject);
+      return markAccountSynced(state);
+    });
+  }
+  const base = await pull(initial);
   if (!base.pendingMutations.length) return [];
 
   const pushed = await client.push(base);
-  if (pushed.current) {
-    await commit(base, pushed.state, pushed.novelIdMappings, markAccountSynced);
-    return pushed.rejected;
-  }
-  const saved = await commit(base, pushed.state, pushed.novelIdMappings, saveSyncState);
-  await commit(saved, (await client.pull(saved)).state, [], markAccountSynced);
+  const saved = await commit(base, pushed.state, pushed.novelIdMappings, pushed.current ? markAccountSynced : saveSyncState);
+  const confirmed = pushed.current ? saved : await pull(saved);
+  if (confirmed.pendingMutations.length) throw new Error("Changes are still pending. Please retry sync.");
   return pushed.rejected || [];
 }
 
-export function createApiClient() {
+export function createApiClient(account) {
   return new SyncClient({
     baseUrl: API_BASE_URL,
-    getAccessToken,
+    getAccessToken: (options) => getAccessToken({ ...options, account }),
     clientIdentity: getApiClientIdentity(),
     fetchImpl: platformFetch
   });
@@ -113,14 +138,19 @@ async function synchronize() {
   }
   await writeMeta({ state: "syncing", lastError: "" });
   try {
-    const client = createApiClient();
-    const rejected = await syncLibrary(client, account.subject);
+    const client = createApiClient(account);
+    const guard = () => assertCurrentAccount(account);
+    await syncLibrary(client, account.subject, guard);
+    const rejected = (await getSyncState()).rejectedChanges || [];
+    await guard();
     if (rejected.length) {
       const reasons = [...new Set(rejected.map((item) => item.reason))].join(", ");
+      const remedy = rejected.some(({ reason }) => reason === "stale-generation")
+        ? "Export JSON to review edits made before a restore."
+        : "Edit and save the affected book to retry.";
       return writeMeta({
-        state: "synced",
-        lastSyncedAt: new Date().toISOString(),
-        lastError: `${rejected.length} change${rejected.length === 1 ? "" : "s"} rejected (${reasons})`
+        state: "error",
+        lastError: `${rejected.length} change${rejected.length === 1 ? "" : "s"} kept locally (${reasons}). ${remedy}`
       });
     }
     return writeMeta({ state: "synced", lastSyncedAt: new Date().toISOString(), lastError: "" });
@@ -142,14 +172,18 @@ export function syncNow() {
 // App Store guideline 5.1.1(v) — offering only a "disconnect" is not enough.
 // The library stored on this device is deliberately left alone.
 export async function deleteAccount() {
-  const token = await getAccessToken();
+  const account = await getAccountStatus();
+  const token = await getAccessToken({ account });
   if (!token) throw new Error("Sign in is required to delete your account");
   const response = await platformFetch(`${API_BASE_URL}${API_ROUTES.deleteAccount}`, {
     method: "DELETE",
     headers: { authorization: `Bearer ${token}`, ...apiClientHeaders(getApiClientIdentity()) }
   });
   if (!response.ok) throw new Error(`Account deletion failed (${response.status})`);
-  await signOut();
-  await libraryWrites(() => disconnectSyncAccount());
+  await libraryWrites(async () => {
+    await assertCurrentAccount(account);
+    await signOut(account);
+    await disconnectSyncAccount();
+  });
   return writeMeta({ state: "local-only", lastSyncedAt: "", lastError: "" });
 }

@@ -2,7 +2,8 @@ import { defineSite } from "../defaults.js";
 import { pathId, pathMatch } from "../helpers.js";
 
 const chapterRoute = /^\/novel\/([a-z0-9-]+)\/(chapter-[\w.-]+)\/?$/i;
-const homeWork = pathId(/^\/novel\/([a-z0-9-]+)\/?$/i);
+const homeRoute = /^\/novel\/([a-z0-9-]+)\/?$/i;
+const homeWork = pathId(homeRoute);
 
 export default defineSite({
   id: "novelphoenix",
@@ -15,7 +16,7 @@ export default defineSite({
     chapter: (url) => pathMatch(url, chapterRoute)?.[2] || ""
   },
   homeCover: {
-    path: /^\/novel\/([a-z0-9-]+)\/?$/i,
+    path: homeRoute,
     selector: () => ".book-cover img"
   },
   policy: { reason: "No verified cookieless chapter list." }

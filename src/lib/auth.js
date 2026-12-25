@@ -1,3 +1,4 @@
+import { libraryOwnership } from "./library-store.js";
 import { containingAppPlatform, getExtensionApi, getStorageLocal } from "./extension-api.js";
 import { getAuthPlatform } from "./auth-platform.js";
 import { platformFetch } from "./platform-http.js";
@@ -50,7 +51,7 @@ function decodeJwtPayload(token) {
     const encoded = String(token || "").split(".")[1];
     if (!encoded) return {};
     const padded = encoded.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(encoded.length / 4) * 4, "=");
-    return JSON.parse(atob(padded));
+    return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(padded), (char) => char.charCodeAt(0))));
   } catch {
     return {};
   }
@@ -70,6 +71,9 @@ function publicAccount(auth) {
   const token = auth.active;
   return {
     signedIn: Boolean(token?.accessToken),
+    sessionId: auth.sessionId || "",
+    pendingId: auth.pending ? auth.pendingId || "" : "",
+    sharedPending: Boolean(auth.pending?.fromApp),
     subject: token?.subject || "",
     email: token?.email || "",
     name: token?.name || token?.email || "",
@@ -178,6 +182,17 @@ async function appOwnsSession(platform) {
 async function syncSafariSession(auth, platform = getAuthPlatform()) {
   if (platform.kind !== "safari-native") return auth;
 
+  // A pre-upgrade extension may already have adopted the app account
+  // without linking its local library. Verify that record before using it.
+  if (auth.active && !auth.sessionId) {
+    const library = await libraryOwnership();
+    if (library.hasData && library.subject !== auth.active.subject && (library.subject || !containingAppPlatform())) {
+      auth.active = null;
+    } else {
+      auth.sessionId = globalThis.crypto.randomUUID();
+    }
+    await writeAuth(auth);
+  }
   let shared;
   try {
     shared = await platform.sharedSession();
@@ -189,7 +204,7 @@ async function syncSafariSession(auth, platform = getAuthPlatform()) {
   }
 
   const appSessionEnded = !shared?.accessToken || shared.subject !== auth.active?.subject;
-  if (auth.active?.accessToken && appSessionEnded && await appOwnsSession(platform)) {
+  if (auth.active?.accessToken && appSessionEnded && (shared?.accessToken || await appOwnsSession(platform))) {
     const refreshToken = auth.active.refreshToken;
     auth.active = null;
     auth.pending = null;
@@ -197,18 +212,46 @@ async function syncSafariSession(auth, platform = getAuthPlatform()) {
     endServerSession(refreshToken);
   }
 
-  if (auth.active?.accessToken || !shared?.accessToken) return auth;
-  auth.active = tokenRecord({
+  if (auth.pending?.fromApp && auth.pending.subject !== shared?.subject) {
+    auth.pending = null;
+    await writeAuth(auth);
+  }
+  if (!shared?.accessToken || auth.pending || sameSession(auth.active, shared)) return auth;
+  const tokens = sharedTokens(shared);
+  if (auth.active?.subject === tokens.subject) {
+    // Another client refreshed this account. Invalidate any exchange using the old tokens.
+    activate(auth, tokens);
+    return writeAuth(auth);
+  }
+  const library = await libraryOwnership();
+  const owner = library.subject || (auth.sessionId && auth.lastSubject);
+  if (library.hasData && owner !== tokens.subject && (!containingAppPlatform() || library.subject)) {
+    auth.pendingId = globalThis.crypto.randomUUID();
+    auth.pending = { subject: tokens.subject, email: tokens.email, provider: tokens.provider, fromApp: true };
+  } else {
+    activate(auth, tokens);
+  }
+  return writeAuth(auth);
+}
+
+function sharedTokens(shared) {
+  const tokens = tokenRecord({
     access_token: shared.accessToken,
     refresh_token: shared.refreshToken,
     id_token: shared.idToken,
     expires_in: Math.max(0, Math.ceil((Number(shared.expiresAt || 0) - Date.now()) / 1000))
   }, shared);
-  auth.lastSubject = auth.active.subject;
-  auth.lastEmail = auth.active.email;
-  auth.lastProvider = auth.active.provider;
-  await writeAuth(auth);
-  return auth;
+  if (!tokens.subject || tokens.subject !== shared.subject) throw new Error("Shared account changed");
+  return tokens;
+}
+
+function activate(auth, tokens) {
+  auth.active = tokens;
+  auth.sessionId = globalThis.crypto.randomUUID();
+  auth.pending = null;
+  auth.lastSubject = tokens.subject;
+  auth.lastEmail = tokens.email;
+  auth.lastProvider = tokens.provider;
 }
 
 async function persistSafariSession(session, platform) {
@@ -224,12 +267,10 @@ export async function signIn({ provider: providerId = "", hasLocalData = false }
   const platform = getAuthPlatform();
   if (platform.kind === "safari-native") {
     const shared = await platform.sharedSession();
-    if (shared?.accessToken) return activateTokens(tokenRecord({
-      access_token: shared.accessToken,
-      refresh_token: shared.refreshToken,
-      id_token: shared.idToken,
-      expires_in: Math.max(0, Math.ceil((Number(shared.expiresAt || 0) - Date.now()) / 1000))
-    }, shared), hasLocalData, platform);
+    if (shared?.accessToken) {
+      const auth = await syncSafariSession(await readAuth(), platform);
+      return publicAccount(auth);
+    }
   }
 
   const redirectUri = oauthRedirectUri(platform.redirectUri("oauth2"));
@@ -269,43 +310,47 @@ async function activateTokens(tokens, hasLocalData, platform) {
   if (!tokens.subject) throw new Error("Sign-in token did not identify an account");
 
   const auth = await readAuth();
-  if (hasLocalData && auth.lastSubject && auth.lastSubject !== tokens.subject) {
+  const library = await libraryOwnership();
+  const owner = library.subject || auth.lastSubject;
+  if ((hasLocalData || library.hasData) && owner && owner !== tokens.subject) {
+    auth.pendingId = globalThis.crypto.randomUUID();
     auth.pending = tokens;
     await writeAuth(auth);
-    return {
-      ...publicAccount(auth),
-      needsAccountConfirmation: true,
-      pendingEmail: tokens.email,
-      pendingProvider: tokens.provider
-    };
+    return publicAccount(auth);
   }
 
-  auth.active = tokens;
-  auth.pending = null;
-  auth.lastSubject = tokens.subject;
-  auth.lastEmail = tokens.email;
-  auth.lastProvider = tokens.provider;
+  activate(auth, tokens);
   await writeAuth(auth);
   await persistSafariSession(tokens, platform);
   return publicAccount(auth);
 }
 
-export async function confirmPendingAccount() {
+export async function confirmPendingAccount(pendingId) {
   const auth = await readAuth();
+  if (pendingId !== undefined && pendingId !== (auth.pendingId || "")) throw new Error("Pending account changed");
   if (!auth.pending) throw new Error("No account change is waiting for confirmation");
-  auth.active = auth.pending;
-  auth.pending = null;
-  auth.lastSubject = auth.active.subject;
-  auth.lastEmail = auth.active.email;
-  auth.lastProvider = auth.active.provider;
-  await writeAuth(auth);
-  await persistSafariSession(auth.active, getAuthPlatform());
+  const platform = getAuthPlatform();
+  if (auth.pending.fromApp) {
+    const shared = await platform.sharedSession();
+    if (!shared?.accessToken || shared.subject !== auth.pending.subject) throw new Error("Shared account changed");
+    activate(auth, sharedTokens(shared));
+    await writeAuth(auth);
+  } else {
+    activate(auth, auth.pending);
+    await writeAuth(auth);
+    await persistSafariSession(auth.active, platform);
+  }
   return publicAccount(auth);
 }
 
-export async function cancelPendingAccount() {
+export async function cancelPendingAccount(pendingId) {
   const auth = await readAuth();
-  const pendingToken = auth.pending?.refreshToken;
+  if (pendingId !== undefined && pendingId !== (auth.pendingId || "")) throw new Error("Pending account changed");
+  // An app-owned login may still be in use by the app. Keep the extension
+  // disconnected until the user explicitly reviews the merge again.
+  if (auth.pending?.fromApp) return publicAccount(auth);
+  const pending = auth.pending;
+  const pendingToken = pending?.refreshToken;
   auth.pending = null;
   await writeAuth(auth);
   // Keep the message alive during logout, without delaying local cancellation
@@ -314,9 +359,12 @@ export async function cancelPendingAccount() {
     ? endServerSession(pendingToken)
     : undefined;
   const platform = getAuthPlatform();
-  if (platform.kind === "safari-native") {
-    if (auth.active) await platform.storeSharedSession(auth.active);
-    else await platform.clearSharedSession();
+  if (pending && platform.kind === "safari-native") {
+    const shared = await platform.sharedSession();
+    if (sameSession(shared, pending)) {
+      if (auth.active) await platform.storeSharedSession(auth.active, pending);
+      else await platform.clearSharedSession(pending);
+    }
   }
   await logout;
   return publicAccount(auth);
@@ -329,23 +377,34 @@ function sameSession(left, right) {
   return Boolean(left) && left.subject === right.subject && left.accessToken === right.accessToken && left.refreshToken === right.refreshToken;
 }
 
+function checkAccount(auth, expected) {
+  if (expected && (!auth.active || auth.active.subject !== expected.subject ||
+      (auth.sessionId || "") !== expected.sessionId)) throw new Error("Account changed during synchronization");
+}
+
+export async function assertCurrentAccount(account) {
+  checkAccount(await syncSafariSession(await readAuth()), account);
+}
+
 /** `forceRefresh` is for a token the API refused before its stated expiry. */
-export async function getAccessToken({ forceRefresh = false } = {}) {
+export async function getAccessToken({ forceRefresh = false, account } = {}) {
   const platform = getAuthPlatform();
   const auth = await syncSafariSession(await readAuth(), platform);
+  checkAccount(auth, account);
   if (!auth.active?.accessToken) return "";
   if (!forceRefresh && auth.active.expiresAt > Date.now() + TOKEN_EXPIRY_SKEW_MS) return auth.active.accessToken;
   if (!auth.active.refreshToken) {
+    const expired = auth.active;
     auth.active = null;
     await writeAuth(auth);
-    if (platform.kind === "safari-native") await platform.clearSharedSession();
+    if (platform.kind === "safari-native") await platform.clearSharedSession(expired);
     return "";
   }
   // Only callers using this exact session can share the exchange. A late
   // completion from an old session must not clear a newer refresh.
-  if (sameSession(refreshInFlight?.session, auth.active)) return refreshInFlight.promise;
+  if (refreshInFlight?.sessionId === auth.sessionId && sameSession(refreshInFlight?.session, auth.active)) return refreshInFlight.promise;
   const session = { ...auth.active };
-  const flight = { session, promise: refreshTokens(session, platform) };
+  const flight = { session, sessionId: auth.sessionId, promise: refreshTokens(session, platform, auth.sessionId) };
   refreshInFlight = flight;
   try {
     return await flight.promise;
@@ -354,66 +413,49 @@ export async function getAccessToken({ forceRefresh = false } = {}) {
   }
 }
 
-async function sharedSessionWasEnded(tokens, platform) {
-  if (!(await appOwnsSession(platform))) return false;
-  try {
-    const shared = await platform.sharedSession();
-    return !shared?.accessToken || shared.subject !== tokens.subject;
-  } catch {
-    return false;
+async function refreshTokens(session, platform, sessionId) {
+  async function currentSession() {
+    const auth = await syncSafariSession(await readAuth(), platform);
+    return auth.sessionId === sessionId && sameSession(auth.active, session) ? auth : null;
   }
-}
-
-async function refreshTokens(session, platform) {
-  const { refreshToken } = session;
   try {
     const refreshed = await exchangeToken({
       grant_type: "refresh_token",
       client_id: AUTH_CONFIG.clientId,
-      refresh_token: refreshToken
+      refresh_token: session.refreshToken
     });
     const next = tokenRecord(refreshed, session);
-    const ended = await sharedSessionWasEnded(next, platform);
-    const auth = await readAuth();
-    if (!sameSession(auth.active, session) || next.subject !== session.subject) return "";
-    // If the app signed out while this refresh was in flight, writing the
-    // new tokens back would put its session back in the keychain and sign
-    // the app in again behind the reader's back.
-    if (ended) {
-      auth.active = null;
-      auth.pending = null;
-      await writeAuth(auth);
-      endServerSession(next.refreshToken);
-      return "";
-    }
+    const auth = await currentSession();
+    if (!auth || next.subject !== session.subject) return "";
     auth.active = next;
     auth.lastSubject = auth.active.subject;
     auth.lastEmail = auth.active.email;
     auth.lastProvider = auth.active.provider;
     await writeAuth(auth);
-    await persistSafariSession(auth.active, platform);
-    return auth.active.accessToken;
+    if (platform.kind === "safari-native") await platform.storeSharedSession(next, session);
+    return next.accessToken;
   } catch (error) {
     // Offline or a server fault: the session may still be good, so keep it.
     if (!error.refused) throw error;
-    const current = await readAuth();
-    if (sameSession(current.active, session)) {
+    const current = await currentSession();
+    if (current) {
       current.active = null;
       await writeAuth(current);
-      if (platform.kind === "safari-native") await platform.clearSharedSession();
+      if (platform.kind === "safari-native") await platform.clearSharedSession(session);
     }
     throw error;
   }
 }
 
-export async function signOut() {
+export async function signOut(account) {
   const platform = getAuthPlatform();
   const auth = await readAuth();
-  const refreshToken = auth.active?.refreshToken;
+  checkAccount(auth, account);
+  const active = auth.active;
   auth.active = null;
   auth.pending = null;
   await writeAuth(auth);
-  if (platform.kind === "safari-native") await platform.clearSharedSession();
-  endServerSession(refreshToken);
+  if (active && platform.kind === "safari-native") await platform.clearSharedSession(active);
+  endServerSession(active?.refreshToken);
   return publicAccount(auth);
 }

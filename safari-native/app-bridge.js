@@ -74,11 +74,18 @@
     const url = String(resource?.url || resource);
     if (!/^https?:/.test(url)) return pageFetch(resource, options);
     options.signal?.throwIfAborted();
+    const id = crypto.randomUUID();
+    let abort;
     const aborted = new Promise((_, reject) => {
-      options.signal?.addEventListener("abort", () => reject(options.signal.reason), { once: true });
+      abort = () => {
+        reject(options.signal.reason);
+        native("cancelFetch", { id }).catch(() => {});
+      };
+      options.signal?.addEventListener("abort", abort, { once: true });
     });
     const headers = { ...Object.fromEntries(new Headers(options.headers)), "user-agent": navigator.userAgent };
-    const response = await Promise.race([native("fetch", { url, headers }), aborted]);
+    const response = await Promise.race([native("fetch", { id, url, headers }), aborted])
+      .finally(() => options.signal?.removeEventListener("abort", abort));
     if (response.error) throw new TypeError(response.error);
     const empty = [204, 304].includes(response.status);
     return new Response(empty ? null : response.body, { status: response.status, headers: response.headers });
@@ -112,9 +119,8 @@
   }
   globalThis.novelTrackerSync = () => queueSync().catch(() => {});
 
-  // Saving a chapter also sends the novel's notes, rating, tags and status as
-  // this copy has them. Added before a sync, a shared chapter would replace
-  // newer ones from another device, so it waits for a sync that succeeds.
+  // Resolve shared URLs against the latest library, including deletions
+  // that landed after the share extension queued a chapter.
   async function syncAndImport() {
     let reply = await deliver({ type: SYNC_NOW });
     if (reply?.sync?.state !== "synced") return reply;

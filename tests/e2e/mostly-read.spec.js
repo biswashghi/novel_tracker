@@ -37,4 +37,9 @@ test('with "count once mostly read" on, the bookmark moves at the end of the cha
 
   await sitePage.evaluate(() => document.querySelector(".chapter-content").scrollIntoView({ block: "end" }));
   await expect.poll(library, { timeout: 20_000 }).toContain('/test-fiction/8');
+  await expect.poll(() => serviceWorker.evaluate(async () => {
+    const record = (await chrome.storage.local.get("novel-tracker:reading-time"))["novel-tracker:reading-time"];
+    return Object.values(record?.novels || {}).some((novel) => novel.chapters.some((chapter) =>
+      chapter.url.endsWith("/test-fiction/8") && chapter.seconds >= 1));
+  })).toBe(true);
 });

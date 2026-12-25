@@ -151,6 +151,24 @@ A new synced field therefore needs no protocol version. Ship the server first,
 then the client that writes the field, and add the name to `FIELD_NAMES` in the
 version that should display it.
 
+### Local recovery and ordering
+
+The client measures each complete mutation as UTF-8 JSON before batching.
+Oversize and rejected changes are retained locally for review and retry.
+A rejected create holds its dependent reads. Correcting and saving that
+book retries those changes, except for operations from a stale generation.
+JSON backups include an optional `unsyncedChanges` section for manual review.
+Import restores the library without replaying these operations. Saving the
+current book dismisses stale operations for that book. A new checkpoint without a book receives
+`missing-novel`. A generation mismatch receives `stale-generation`.
+The original generation is preserved when mapping IDs, including for deletes.
+The `chapterLabelOverride` field carries an event ID and a replacement label
+so a correction does not create another read.
+
+Apply log pages in server sequence order. Field clocks still determine which
+value wins within a generation. A delayed edit can have an earlier clock
+than the restore that made it valid.
+
 ### History floor
 
 Chapter history is capped per novel by a replicated floor, the `historyFloor`
@@ -216,6 +234,12 @@ rewritten as ordinary mutations in pages of whole novels:
   catches up;
 - a `novel.delete` at `deletedAt` for a tombstone.
 
+Snapshot pages include `snapshot: true`. Updated clients replace the local
+projection only after reading every page, then replay pending local work.
+Both log and snapshot responses can carry `libraryId`, the server state ID.
+After a change of ID, restart at the initial cursor and repopulate from the
+device. An ordinary empty page at the same cursor leaves local records alone.
+
 Their ids start with `snapshot:`, the intermediate cursors with `snapshot:`
 too, and the last page returns the sequence the state was read at, so the
 client continues with the log. Mutations that also appear in the log after
@@ -231,6 +255,11 @@ the endpoint below used to do, and it is the reset the integration suite uses
 between runs.
 
 ## `DELETE /v1/account`
+
+Before deleting the identity, the server places a one-day deletion marker
+under the same lock that serializes pushes. A late push receives HTTP 409.
+The marker contains a subject digest and expiry, separate from API usage.
+The data-only reset does not place a marker.
 
 Deletes the account itself. Required by App Store guideline 5.1.1(v), which
 does not accept deactivating or disconnecting as a substitute.

@@ -413,3 +413,29 @@ test("transaction-owned state matches sequential immutable application, includin
   }
   assert.deepEqual(original.novels, {});
 });
+
+test("a delayed post-restore edit converges for every log page size", () => {
+  const log = [
+    mutation(),
+    mutation({ mutationId: "delete", type: "novel.delete", clock: baseClock(200), payload: {} }),
+    mutation({ mutationId: "restore", type: "novel.restore", clock: baseClock(300), payload: {} }),
+    mutation({ mutationId: "edit", type: "novel.patch", generation: 2, clock: baseClock(250), payload: { notes: "Later" } })
+  ].map((item, index) => ({ ...item, serverSequence: index + 1 }));
+  for (let size = 1; size <= log.length; size++) {
+    let state = createSyncState();
+    for (let i = 0; i < log.length; i += size) state = applyMutationBatch(state, log.slice(i, i + size));
+    assert.equal(materializeNovels(state)[0].notes, "Later");
+  }
+});
+
+for (const id of ["constructor", "__proto__", "toString"]) {
+  test(`a valid ID named ${id} survives apply, serialization and replay`, () => {
+    const event = { id, url: "https://example.test/chapter" };
+    const create = mutation({ mutationId: id, novelId: id, payload: { title: "Reader", event } });
+    const first = applyMutation(createSyncState(), create);
+    const replayed = applyMutation(first, create);
+    assert.deepEqual(replayed, first);
+    assert.equal(materializeNovels(replayed)[0]?.lastReadChapterUrl, event.url);
+    assert.deepEqual(Object.keys(replayed.appliedMutations), [id]);
+  });
+}

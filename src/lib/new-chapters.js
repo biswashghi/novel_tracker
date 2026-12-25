@@ -119,11 +119,17 @@ function nextToRead(available, count, novel, source) {
   return firstToRead(available, source);
 }
 
+export function matchesChapterSource(novel, entry) {
+  const source = sourceFor(novel);
+  if (!source) return false;
+  return !entry?.sourceUrl || entry.sourceUrl === source.publicUrl(source.workId(novel));
+}
+
 // A null count means a newer release is known but the feed is incomplete.
 export function newChapters(novel, entry, previous) {
   const latest = entry?.latest;
   const source = sourceFor(novel);
-  if (!latest || !source) return null;
+  if (!latest || !source || !matchesChapterSource(novel, entry)) return null;
   const bookmark = bookmarkOf(novel);
   const fresh = unreadKeys(novel, source, entry, bookmark);
   const seen = previous?.latest && new Set(previous.keys || [source.identity.chapter(previous.latest.url)]);
@@ -211,6 +217,9 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
     novels: Object.fromEntries(Object.entries(cache.novels || {}).filter(([id]) => library.has(id))),
     hosts: { ...cache.hosts }
   };
+  for (const novel of novels) {
+    if (!matchesChapterSource(novel, next.novels[novel.id])) delete next.novels[novel.id];
+  }
   const isFollowed = followedBy(novels);
   const due = novels
     .filter(isFollowed)
@@ -256,7 +265,7 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
       // Revisit the shared cache at least every six hours, even for dormant works.
       const remaining = Math.min(CHECK_INTERVAL_MS, lifetime - hit.ageMs);
       next.novels[novel.id] = {
-        checkedAt: now, retryAt: now + remaining, keys: hit.keys, recent: hit.recent, latest: hit.recent.at(-1)
+        checkedAt: now, sourceUrl: source.publicUrl(id), retryAt: now + remaining, keys: hit.keys, recent: hit.recent, latest: hit.recent.at(-1)
       };
       continue;
     }
@@ -282,7 +291,7 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
     } else if (outcome === "layout") {
       // An individual page can be malformed while other works are healthy.
       const failures = (previous?.failures || 0) + 1;
-      next.novels[novel.id] = { ...previous, failures, retryAt: now + retryDelay(failures - 1) };
+      next.novels[novel.id] = { ...previous, sourceUrl, failures, retryAt: now + retryDelay(failures - 1) };
     } else {
       const failures = (next.hosts[source.host]?.failures || 0) + 1;
       next.hosts[source.host] = { failures, retryAt: now + retryDelay(failures - 1, result.retryMs) };
@@ -297,13 +306,14 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
  */
 export function chaptersToAnnounce(novels, previous = {}, next = {}) {
   return groupLinkedNovels(novels)
+    .filter((root) => isFollowedStatus(root.status))
     .map(({ linked, ...root }) => {
       const group = [root, ...linked];
       const found = new Map();
       for (const novel of group) {
         const before = previous.novels?.[novel.id];
         const after = next.novels?.[novel.id];
-        if (!before?.latest || !after?.latest) continue;
+        if (!before?.latest || !after?.latest || !matchesChapterSource(novel, before)) continue;
         const result = newChapters(novel, after, before);
         // Another site in the group already had this chapter last pass.
         const known = group.filter((other) => other !== novel).map((other) => ordinalOf(previous.novels?.[other.id]?.latest));

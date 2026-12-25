@@ -451,10 +451,17 @@ test('visible books can fill missing artwork from a public novel page without mo
   const home = 'https://readnovelfull.com/second-world.html';
   const chapter = 'https://readnovelfull.com/second-world/chapter-1.html';
   const requests = [];
+  const unrelated = [];
+  await page.route("https://readnovelfull.com/unrelated*", route => {
+    unrelated.push(route.request().url());
+    return route.abort();
+  });
   await page.route(home, async route => {
     requests.push(await route.request().allHeaders());
     await route.fulfill({ contentType: 'text/html', body: `
       <meta property="og:image" content="/favicon.png">
+      <img src="https://readnovelfull.com/unrelated.png">
+      <iframe src="https://readnovelfull.com/unrelated.html"></iframe>
       <div class="book"><img data-src="/second-world.webp"></div>
       <script>document.title = 'Untrusted'</script>` });
   });
@@ -472,6 +479,8 @@ test('visible books can fill missing artwork from a public novel page without mo
   await expect(card.locator('.cover img')).toBeVisible();
   expect(requests).toHaveLength(1);
   expect(requests[0].cookie).toBeUndefined();
+  expect(unrelated).toEqual([]);
+  expect(await page.title()).not.toBe("Untrusted");
   await expect(card.locator('[data-action="open"]')).toHaveAttribute('title', chapter);
   await page.locator('#settings-open').click();
   await page.locator('#find-covers').uncheck();

@@ -1,4 +1,5 @@
 import {
+  compareClocks,
   HISTORY_FLOOR_FIELD,
   materializeNovel,
   materializeNovels,
@@ -10,7 +11,6 @@ import { canLink } from "./linked-novels.js";
 import { isWorkNavigation } from "../sites/identity.js";
 import { findExistingNovelForSave, getHostname, normalizeUrl } from "./novel-matching.js";
 import {
-  getNovels,
   getSyncState,
   normalizeChapterHistory,
   normalizeNotes,
@@ -23,19 +23,52 @@ import {
 } from "./storage.js";
 
 const IMPORT_VERSION = 1;
-const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+// Leave room for the runtime message envelope, including JSON escaping.
+export const MAX_IMPORT_BYTES = 24 * 1024 * 1024;
+
+function checkBackupSize(text) {
+  if (new TextEncoder().encode(text).length > MAX_IMPORT_BYTES) {
+    throw new Error("This library exceeds the 24 MiB JSON backup limit.");
+  }
+  return text;
+}
 const EPOCH_CLOCK = { wallMs: 0, logical: 0, actorId: "" };
 const SAFE_ID = /^[A-Za-z0-9_-][A-Za-z0-9:_.-]{0,199}$/;
 
 export async function exportNovelsJson() {
   // Positions an older build synced are no longer used.
-  const novels = (await getNovels()).map(({ readingPosition: _position, ...novel }) => novel);
-  return JSON.stringify({ exportedAt: new Date().toISOString(), version: IMPORT_VERSION, novels }, null, 2);
+  const state = await getSyncState();
+  const novels = materializeNovels(state).map(({ readingPosition: _position, ...novel }) => {
+    // ISO timestamps lose sub-millisecond ordering. Keep only the rank
+    // within a millisecond, without exporting device IDs or splitting ties.
+    const history = state.novels[novel.id].chapterHistory;
+    let previous;
+    let rank = 0;
+    for (const read of novel.chapterHistory) {
+      const clock = history[read.id].readAt;
+      if (previous?.wallMs !== clock.wallMs) rank = 0;
+      else if (compareClocks(previous, clock)) rank++;
+      if (rank) read.readOrder = rank;
+      previous = clock;
+    }
+    return novel;
+  });
+  const backup = { exportedAt: new Date().toISOString(), version: IMPORT_VERSION, novels };
+  // A stale edit may no longer appear on the current generation's card.
+  // Keep a readable recovery copy without device IDs or account receipts.
+  // Import deliberately never replays these old operations.
+  if (state.rejectedChanges?.length) {
+    backup.unsyncedChanges = state.rejectedChanges.map(({ reason, mutation }) => {
+      const { readingPosition: _position, ...payload } = mutation.payload || {};
+      return { reason, novelId: mutation.novelId, type: mutation.type, payload };
+    });
+  }
+  return checkBackupSize(JSON.stringify(backup));
 }
 
 function parseBackup(text) {
   if (typeof text !== "string" || !text.trim()) throw new Error("Import file is empty");
-  if (text.length > MAX_IMPORT_BYTES) throw new Error("Import file is too large");
+  checkBackupSize(text);
   const parsed = JSON.parse(text);
   if (parsed?.version != null && parsed.version !== IMPORT_VERSION) throw new Error("Unsupported backup version");
   const novels = Array.isArray(parsed) ? parsed : parsed?.novels;
@@ -59,6 +92,9 @@ function statedFields(item) {
   if (text("status")) fields.status = text("status");
   if (item.tags != null) fields.tags = normalizeTags(item.tags);
   if (item.notes != null) fields.notes = normalizeNotes(item.notes);
+  if (typeof item.chapterLabelOverride?.eventId === "string" && typeof item.chapterLabelOverride.label === "string") {
+    fields.chapterLabelOverride = { eventId: item.chapterLabelOverride.eventId, label: item.chapterLabelOverride.label };
+  }
   if (item.rating != null) fields.rating = normalizeRating(item.rating);
   return fields;
 }
@@ -86,9 +122,9 @@ export async function importNovelsJson(text) {
   // one. Each read keeps the clock of when it happened (an HLC never moves
   // backwards, so the local clock would date a year of reading to today).
   const localClock = () => tickClock(state.clock, state.deviceId);
-  const readClock = (readAt) => {
+  const readClock = ({ readAt, readOrder = 0 }) => {
     const wallMs = Date.parse(readAt || "");
-    return Number.isFinite(wallMs) && wallMs > 0 ? { wallMs, logical: 0, actorId: state.deviceId } : localClock();
+    return Number.isFinite(wallMs) && wallMs > 0 ? { wallMs, logical: readOrder, actorId: state.deviceId } : localClock();
   };
   const record = (novelId, generation, type, clock, payload) => recordLocalMutation(state, {
     mutationId: globalThis.crypto.randomUUID(), deviceId: state.deviceId, novelId, generation, clock, type, payload
@@ -149,7 +185,7 @@ export async function importNovelsJson(text) {
       const event = toEvent(read, novelId, index, state.deviceId);
       if (!event.url || (!read.id && readUrls.has(event.url)) || Object.hasOwn(raw.chapterHistory, event.id)) continue;
       readUrls.add(event.url);
-      record(novelId, generation, "checkpoint.record", readClock(read.readAt), { event });
+      record(novelId, generation, "checkpoint.record", readClock(read), { event });
     }
 
     // A floor at the epoch evicts nothing but carries the backup's earlier count.

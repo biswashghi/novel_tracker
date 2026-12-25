@@ -1,4 +1,5 @@
-import { sameSiteWork, stripPageAnchor, urlKey } from "../sites/identity.js";
+import { matchesNovelIdentity } from "./work-identity.js";
+export { matchesNovelIdentity, belongToDifferentNovels, comparableNovelHome } from "./work-identity.js";
 import { parseChapterOrdinal } from "./chapter-ordinal.js";
 
 export const SYNC_STATE_VERSION = 1;
@@ -33,6 +34,7 @@ const FIELD_NAMES = [
   "rating",
   // No longer written. Older installed copies still sync it.
   "readingPosition",
+  "chapterLabelOverride",
   "aliasOf"
 ];
 
@@ -142,8 +144,14 @@ export function fieldCountAfter(novel, mutation) {
   return names.size;
 }
 
+// IDs are data. Even names inherited from Object.prototype must become
+// ordinary own entries and survive a JSON round trip.
+export function setById(records, id, value) {
+  Object.defineProperty(records, id, { value, writable: true, enumerable: true, configurable: true });
+}
+
 function ensureNovel(state, mutation) {
-  const existing = state.novels[mutation.novelId];
+  const existing = Object.hasOwn(state.novels, mutation.novelId) && state.novels[mutation.novelId];
   if (existing) return existing;
   const novel = {
     id: mutation.novelId,
@@ -153,7 +161,7 @@ function ensureNovel(state, mutation) {
     chapterHistory: {},
     headCheckpointId: ""
   };
-  state.novels[mutation.novelId] = novel;
+  setById(state.novels, mutation.novelId, novel);
   return novel;
 }
 
@@ -261,7 +269,7 @@ function applyCheckpoint(novel, payload, mutation) {
   const extensions = Object.fromEntries(
     Object.entries(event).filter(([key]) => !COMPUTED_EVENT_KEYS.has(key) && isExtensionName(key))
   );
-  novel.chapterHistory[event.id] = {
+  setById(novel.chapterHistory, event.id, {
     ...clone(extensions),
     id: event.id,
     url: event.url,
@@ -271,7 +279,7 @@ function applyCheckpoint(novel, payload, mutation) {
     // clock from the historical timestamp, while live clients receive the
     // logical increment that distinguishes rapid successive reads.
     readAt: clone(mutation.clock)
-  };
+  });
   chooseHead(novel, novel.chapterHistory[event.id]);
 }
 
@@ -294,18 +302,18 @@ function applyMutationTo(state, mutation, { now = Date.now() } = {}) {
   // States that arrive from the server have no `appliedMutations` — receipts
   // are the durable dedup there, so the field is stripped before persisting.
   state.appliedMutations ||= {};
-  if (!mutation?.mutationId || state.appliedMutations[mutation.mutationId]) return state;
+  if (!mutation?.mutationId || Object.hasOwn(state.appliedMutations, mutation.mutationId)) return state;
   state.clock = observeClock(state.clock, mutation.clock, state.deviceId, now);
   // From a newer client: ensureNovel below would leave a blank card.
   if (!MUTATION_TYPES.has(mutation.type)) {
-    state.appliedMutations[mutation.mutationId] = true;
+    setById(state.appliedMutations, mutation.mutationId, true);
     return state;
   }
   // Restoring a novel this state never had (or already purged) has nothing to
   // bring back. Creating it here left an active novel with no fields: a blank
   // card on every device.
-  if (mutation.type === "novel.restore" && !state.novels[mutation.novelId]) {
-    state.appliedMutations[mutation.mutationId] = true;
+  if (mutation.type === "novel.restore" && !Object.hasOwn(state.novels, mutation.novelId)) {
+    setById(state.appliedMutations, mutation.mutationId, true);
     return state;
   }
   const novel = ensureNovel(state, mutation);
@@ -332,7 +340,7 @@ function applyMutationTo(state, mutation, { now = Date.now() } = {}) {
     }
   }
 
-  state.appliedMutations[mutation.mutationId] = true;
+  setById(state.appliedMutations, mutation.mutationId, true);
   return state;
 }
 
@@ -367,8 +375,12 @@ export function enqueueLocalMutation(state, draft, options) {
 
 export function applyMutationBatch(state, mutations, options) {
   const next = clone(state);
-  const ordered = [...mutations].sort((left, right) =>
-    compareClocks(left.clock, right.clock) || String(left.mutationId).localeCompare(String(right.mutationId)));
+  // A sequenced log is a lifecycle history. Sorting by wall clock can
+  // move a delayed generation-2 edit before the restore that created it.
+  const log = mutations.every((item) => item.serverSequence > 0 && item.deviceId !== "snapshot");
+  const ordered = options?.preserveOrder ? mutations : [...mutations].sort(log
+    ? (left, right) => left.serverSequence - right.serverSequence
+    : (left, right) => compareClocks(left.clock, right.clock) || String(left.mutationId).localeCompare(String(right.mutationId)));
   for (const mutation of ordered) applyMutationTo(next, mutation, options);
   pruneAppliedMutations(next);
   return next;
@@ -391,12 +403,12 @@ export function purgeExpiredTombstonesInPlace(state, now = Date.now()) {
   return expiredIds;
 }
 
-export function materializeNovel(novel) {
+export function materializeNovel(novel, { includeHistory = true } = {}) {
   if (!novel || novel.lifecycle === "deleted") return null;
   const fields = Object.fromEntries(
     Object.entries(novel.fields).filter(([name]) => KNOWN_FIELDS.has(name)).map(([name, register]) => [name, register.value])
   );
-  const history = Object.values(novel.chapterHistory)
+  const history = includeHistory ? Object.values(novel.chapterHistory)
     .sort((left, right) => compareClocks(left.readAt, right.readAt) || String(left.id).localeCompare(String(right.id)))
     .map((event) => ({
       id: event.id,
@@ -404,17 +416,21 @@ export function materializeNovel(novel) {
       label: event.label,
       readAt: new Date(event.readAt.wallMs).toISOString(),
       source: event.source
-    }));
+    })) : [];
   const head = novel.chapterHistory[novel.headCheckpointId];
   const floor = historyFloor(novel);
   const lastReadChapterUrl = head?.url || fields.lastReadChapterUrl || "";
-  const lastReadChapterLabel = head?.label || fields.lastReadChapterLabel || "";
+  const override = fields.chapterLabelOverride;
+  const lastReadChapterLabel = head && override?.eventId === head.id && typeof override.label === "string"
+    ? override.label : head?.label || fields.lastReadChapterLabel || "";
   return {
     id: novel.id,
     tags: [],
     notes: "",
     rating: 0,
     ...fields,
+    title: String(fields.title || "Untitled Novel"),
+    sourceSite: String(fields.sourceSite || "Unknown source"),
     lastReadChapterUrl,
     lastReadChapterLabel,
     // Head only: parsing every history entry slowed materializing by ~45%.
@@ -429,10 +445,13 @@ export function materializeNovel(novel) {
 
 /** The floor that would collapse a novel's old reads, or null while too few qualify. */
 export function nextHistoryFloor(novel, now = Date.now()) {
-  const evictable = Object.values(novel?.chapterHistory || {})
-    .sort((left, right) => compareClocks(right.readAt, left.readAt))
-    .slice(HISTORY_KEEP_COUNT)
-    .filter((event) => now - event.readAt.wallMs > HISTORY_KEEP_MS);
+  const history = Object.values(novel?.chapterHistory || {});
+  if (history.length < HISTORY_KEEP_COUNT + HISTORY_EVICT_BATCH) return null;
+  history.sort((left, right) => compareClocks(right.readAt, left.readAt));
+  const retained = history[HISTORY_KEEP_COUNT - 1].readAt;
+  // A clock-only floor cannot distinguish events with the same timestamp.
+  const evictable = history.slice(HISTORY_KEEP_COUNT).filter((event) =>
+    compareClocks(event.readAt, retained) < 0 && now - event.readAt.wallMs > HISTORY_KEEP_MS);
   if (evictable.length < HISTORY_EVICT_BATCH) return null;
   return { at: clone(evictable[0].readAt), count: (historyFloor(novel)?.count || 0) + evictable.length };
 }
@@ -446,8 +465,8 @@ export function acceptsHistoryFloor(novel, payload) {
   return !head || compareClocks(value.at, head.readAt) < 0;
 }
 
-export function materializeNovels(state) {
-  return Object.values(state.novels).map(materializeNovel).filter(Boolean);
+export function materializeNovels(state, options) {
+  return Object.values(state.novels).map((novel) => materializeNovel(novel, options)).filter(Boolean);
 }
 
 // FNV-1a over two seeds: a short, stable, synchronous fingerprint for
@@ -476,120 +495,9 @@ export function libraryChecksum(state) {
   return stableHash(JSON.stringify(novels));
 }
 
-function normalizeIdentityText(value) {
-  return String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
-}
-
-function normalizeIdentityUrl(value) {
-  if (!value) return "";
-  try {
-    const url = new URL(value);
-    stripPageAnchor(url);
-    return url.toString();
-  } catch {
-    return String(value).trim();
-  }
-}
-
-// A path segment that is a site's own numeric id for a work: a bare number
-// of 3+ digits that is not a year (/fiction/21220, /works/10057010), or a long
-// id with a slug (/story/66766637-empire-of-ashes). Slugs that merely start
-// with a number ("1000-years-in-hell") and dates (/2025/01/…) are not ids.
-function workIdSegment(segment) {
-  if (/^\d{3,}$/.test(segment) && !/^(19|20)\d\d$/.test(segment)) return segment;
-  return segment.match(/^(\d{6,})-/)?.[1] || "";
-}
-
-// urlKey cut after the work's id segment, so a work keeps one key when its
-// site renames the slug: /fiction/21220/<old> and /fiction/21220/<new>.
-function pageKey(value) {
-  const key = urlKey(value);
-  if (!key) return "";
-  const [host, ...segments] = key.split("/");
-  const kept = [];
-  for (const segment of segments) {
-    const id = workIdSegment(segment);
-    kept.push(id || segment);
-    if (id) break;
-  }
-  return [host, ...kept].join("/");
-}
-
-function isUnderPage(key, page) {
-  return key === page || key.startsWith(`${page}/`);
-}
-
-/**
- * A comparable form of a record's novel page, or "" when it has no real one:
- * just the site root (Shin Translations' old parser), or the very chapter it
- * was saved from (the generic fallback, e.g. a Patreon post, or a site an
- * older build had no parser for).
- */
-export function comparableNovelHome(record) {
-  const home = urlKey(record?.novelHomeUrl);
-  if (!home || !home.includes("/") || home === urlKey(record?.lastReadChapterUrl)) return "";
-  return pageKey(record.novelHomeUrl);
-}
-
-/**
- * True when two records are evidently different works, whatever else matches
- * (title, or a chapter URL of the same shape):
- * - both name a real novel page, and those differ; or
- * - one names a real novel page on a site that files chapters under it
- *   (/novels/<slug>/<n>, /fiction/<id>/…, /works/<id>/chapters/…), and the
- *   other's chapter in the same section of that site is not under it.
- * The second case covers records with no usable novel page, like those an
- * older build saved for Chikari's /novels/ route: without it, any chapter of
- * any other novel on the site looked like that record's next chapter.
- */
-export function belongToDifferentNovels(saved, incoming) {
-  const savedHome = comparableNovelHome(saved);
-  const incomingHome = comparableNovelHome(incoming);
-  if (savedHome && incomingHome) return savedHome !== incomingHome;
-
-  const chapterOutside = (home, own, other) => {
-    if (!home) return false;
-    const ownChapter = pageKey(own?.lastReadChapterUrl);
-    const otherChapter = pageKey(other?.lastReadChapterUrl);
-    if (!ownChapter || !otherChapter || !isUnderPage(ownChapter, home)) return false;
-    // Same host and same section (/novels vs /novels); a chapter elsewhere on
-    // the site (/collections/…/works/…) may be the same work under another path.
-    const [homeHost, homeSection] = home.split("/");
-    const [otherHost, otherSection] = otherChapter.split("/");
-    return otherHost === homeHost && otherSection === homeSection && !isUnderPage(otherChapter, home);
-  };
-  return chapterOutside(incomingHome, incoming, saved) || chapterOutside(savedHome, saved, incoming);
-}
-
-/**
- * Same work by novel page, chapter URL, or title on the same site, unless
- * the two are evidently different works (belongToDifferentNovels): two works
- * that share a title (a novel and its manhwa), or an old record whose only
- * link to the incoming page is a shared site. Used by the library and by the
- * server's canonical-id mapping, so sync cannot merge them either.
- */
-export function matchesNovelIdentity(existing, incoming) {
-  const sameWork = sameSiteWork(existing, incoming);
-  if (sameWork !== null) return sameWork;
-  if (belongToDifferentNovels(existing, incoming)) return false;
-  const existingHome = normalizeIdentityUrl(existing?.novelHomeUrl);
-  const incomingHome = normalizeIdentityUrl(incoming?.novelHomeUrl);
-  if (existingHome && incomingHome && existingHome === incomingHome) return true;
-  const existingChapter = normalizeIdentityUrl(existing?.lastReadChapterUrl);
-  const incomingChapter = normalizeIdentityUrl(incoming?.lastReadChapterUrl);
-  if (existingChapter && incomingChapter && existingChapter === incomingChapter) return true;
-  const title = normalizeIdentityText(incoming?.title);
-  const source = normalizeIdentityText(incoming?.sourceSite);
-  return Boolean(
-    title && source &&
-    normalizeIdentityText(existing?.title) === title &&
-    normalizeIdentityText(existing?.sourceSite) === source
-  );
-}
-
 /** `novels` lets a caller that applies many mutations reuse its materialized library. */
-export function findCanonicalNovelId(state, mutation, novels = materializeNovels(state)) {
-  if (state.novels?.[mutation.novelId]) return mutation.novelId;
+export function findCanonicalNovelId(state, mutation, novels = materializeNovels(state, { includeHistory: false })) {
+  if (Object.hasOwn(state.novels, mutation.novelId)) return mutation.novelId;
   const event = mutation.payload?.event;
   const candidate = {
     ...mutation.payload,

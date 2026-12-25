@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { jwt } from "./fixtures/auth.js";
+import { browserStorage } from "./fixtures/browser-storage.js";
 
 // Safari has no identity API: sign-in, the shared keychain session and HTTP
 // all go through native messaging to the containing app. This stands in
@@ -14,11 +16,6 @@ let refreshGate = null;
 let httpFailure = null;
 let issued = 0;
 let os = "ios";
-
-function jwt(payload) {
-  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  return `${encode({ alg: "none" })}.${encode(payload)}.`;
-}
 
 function session(subject, overrides = {}) {
   return {
@@ -35,14 +32,17 @@ function session(subject, overrides = {}) {
 }
 
 async function handleHttp(message) {
-  if (httpFailure) return httpFailure;
   const url = new URL(message.url);
   if (url.pathname.endsWith("/logout")) {
     logouts.push(new URLSearchParams(message.body).get("refresh_token"));
     return { status: 204, body: "" };
   }
   const form = new URLSearchParams(message.body);
-  if (form.get("grant_type") === "refresh_token") await refreshGate?.promise;
+  if (form.get("grant_type") === "refresh_token" && refreshGate) {
+    refreshGate.started.resolve();
+    await refreshGate.resume.promise;
+  }
+  if (httpFailure) return httpFailure;
   const subject = form.get("grant_type") === "refresh_token" ? form.get("refresh_token").replace(/^refresh-/, "") : "signed-in-here";
   return {
     status: 200,
@@ -55,22 +55,13 @@ async function handleHttp(message) {
 }
 
 globalThis.browser = {
-  storage: {
-    local: {
-      async get(key) {
-        return { [key]: store.get(key) };
-      },
-      async set(values) {
-        for (const [key, value] of Object.entries(values)) store.set(key, value);
-      }
-    }
-  },
+  storage: browserStorage(store),
   runtime: {
     async getPlatformInfo() {
       return { os };
     },
     async sendNativeMessage(_applicationId, message) {
-      nativeLog.push({ type: message.type, localSubject: store.get("novel-tracker:auth")?.active?.subject || "" });
+      nativeLog.push(message.type);
       switch (message.type) {
         case "novel-tracker.auth.get":
           if (keychainError) return { error: keychainError };
@@ -104,10 +95,9 @@ test.beforeEach(() => {
   logouts.length = 0;
   refreshGate = null;
   httpFailure = null;
+  issued = 0;
   os = "ios";
 });
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test("the extension adopts the session the app signed in with", async () => {
   keychain = session("apple-reader");
@@ -125,7 +115,6 @@ test("signing out in the app signs the extension out too", async () => {
   const account = await auth.getAccountStatus();
   assert.equal(account.signedIn, false);
   assert.equal(await auth.getAccessToken(), "", "no token is handed to sync after the app signed out");
-  await settle();
   assert.deepEqual(logouts, ["refresh-apple-reader"], "the server session behind our copy is ended too");
 });
 
@@ -137,7 +126,6 @@ test("signing into a different account in the app switches the extension to it",
   const account = await auth.getAccountStatus();
   assert.equal(account.signedIn, true);
   assert.equal(account.subject, "second-reader");
-  await settle();
   assert.deepEqual(logouts, ["refresh-first-reader"]);
 });
 
@@ -170,7 +158,6 @@ test("on macOS, where the extension signs itself in, an empty keychain doesn't s
   keychain = null;
   assert.equal((await auth.getAccountStatus()).signedIn, true);
   assert.ok(await auth.getAccessToken());
-  await settle();
   assert.deepEqual(logouts, []);
 });
 
@@ -185,41 +172,40 @@ test("on macOS a refresh writes the rotated tokens back even if the keychain had
   assert.equal(keychain.accessToken, token);
 });
 
-test("a token refresh that finishes after the app signed out doesn't sign the app back in", async () => {
-  keychain = session("apple-reader", { expiresAt: Date.now() - 1000 });
-  await auth.getAccountStatus();
-
-  let release;
-  refreshGate = { promise: new Promise((resolve) => { release = resolve; }) };
-  const pending = auth.getAccessToken();
-  await settle();
-
-  keychain = null; // The app signs out while the refresh is in flight.
-  release();
-
-  assert.equal(await pending, "");
-  assert.equal(keychain, null, "the keychain stays signed out");
-  assert.equal((await auth.getAccountStatus()).signedIn, false);
-});
-
-test("an ordinary refresh keeps the app and the extension on the same tokens", async () => {
-  keychain = session("apple-reader", { expiresAt: Date.now() - 1000 });
-  await auth.getAccountStatus();
-
-  const token = await auth.getAccessToken();
-  assert.ok(token);
-  assert.equal(keychain.accessToken, token, "the rotated tokens are written back for the app");
-  assert.equal((await auth.getAccountStatus()).signedIn, true);
-});
+for (const [platform, change, replacement, refused] of [
+  ["ios", "sign-out", null, false],
+  ["mac", "account switch", session("other"), false],
+  ["ios", "account switch", session("other"), true],
+  ["mac", "token rotation", session("reader", { refreshToken: "rotated" }), true],
+  ["ios", "token rotation", session("reader", { refreshToken: "rotated" }), false]
+]) {
+  test(`a late ${refused ? "refusal" : "refresh"} respects ${platform} ${change}`, async () => {
+    os = platform;
+    keychain = session("reader", { expiresAt: 1 });
+    await auth.getAccountStatus();
+    refreshGate = { started: Promise.withResolvers(), resume: Promise.withResolvers() };
+    const pending = auth.getAccessToken();
+    await refreshGate.started.promise;
+    keychain = replacement;
+    if (refused) httpFailure = { status: 400, body: '{"error":"invalid_grant"}' };
+    refreshGate.resume.resolve();
+    if (refused) await assert.rejects(pending, /400/);
+    else assert.equal(await pending, "");
+    assert.deepEqual(keychain, replacement);
+    assert.equal((await auth.getAccountStatus()).subject, replacement?.subject || "");
+    if (replacement) assert.equal(await auth.getAccessToken(), replacement.accessToken);
+  });
+}
 
 test("an expired session from the keychain is refreshed, not treated as fresh", async () => {
   keychain = session("apple-reader", { expiresAt: Date.now() - 1000 });
   const before = keychain.accessToken;
   const token = await auth.getAccessToken();
   assert.ok(token);
-  assert.ok(nativeLog.some((entry) => entry.type === "novel-tracker.http.request"), "a refresh exchange ran");
+  assert.ok(nativeLog.includes("novel-tracker.http.request"), "a refresh exchange ran");
   assert.equal(keychain.accessToken, token);
-  assert.equal(before === token, false, "the stale access token isn't handed out");
+  assert.notEqual(before, token, "the stale access token isn't handed out");
+  assert.equal((await auth.getAccountStatus()).signedIn, true);
 });
 
 test("canceling a pending Safari switch ends only the new session and restores the prior keychain entry", async () => {
@@ -246,3 +232,49 @@ test("only a refused refresh ends the session, not being offline", async () => {
   assert.equal(keychain, null);
   assert.equal((await auth.getAccountStatus()).signedIn, false);
 });
+
+for (const choice of ["confirm", "cancel", "switch again"]) {
+  test(`an app session cannot adopt another reader's library until approved — ${choice}`, async () => {
+    keychain = session("first");
+    await auth.getAccountStatus();
+    store.set("novel-tracker:library", { version: 1, novelIds: ["book"], syncAccountSubject: "first" });
+    keychain = session("second");
+    const pending = await auth.getAccountStatus();
+    assert.equal(pending.needsAccountConfirmation, true);
+    assert.equal(pending.signedIn, false);
+    assert.equal(await auth.getAccessToken(), "");
+    if (choice === "confirm") {
+      assert.equal((await auth.confirmPendingAccount()).subject, "second");
+    } else if (choice === "cancel") {
+      await auth.cancelPendingAccount();
+      assert.equal(await auth.getAccessToken(), "");
+      assert.equal(keychain.subject, "second");
+      assert.ok(!logouts.includes("refresh-second"));
+    } else {
+      keychain = session("third");
+      await assert.rejects(auth.confirmPendingAccount(pending.pendingId), /changed/);
+      await auth.getAccountStatus();
+      await assert.rejects(auth.confirmPendingAccount(pending.pendingId), /changed/);
+      assert.equal(await auth.getAccessToken(), "");
+    }
+  });
+}
+
+test("a sync cannot borrow another subject's token after a keychain switch", async () => {
+  keychain = session("first");
+  const account = await auth.getAccountStatus();
+  keychain = session("second");
+  await assert.rejects(auth.getAccessToken({ account }), /changed/);
+});
+
+for (const [owner, upgraded] of [["", false], ["", true], ["previous", true]]) {
+  test(`Safari ${upgraded ? "upgrade" : "sign-in"} requests consent for ${owner || "unowned"} data`, async () => {
+    keychain = session("current");
+    store.set("novel-tracker:library", { version: 1, novelIds: ["book"], syncAccountSubject: owner });
+    if (upgraded) store.set(auth.AUTH_STORAGE_KEY, { active: keychain, lastSubject: keychain.subject });
+    const account = await auth.signIn({ provider: "apple" });
+    assert.equal(account.signedIn, false);
+    assert.equal(account.sharedPending, true);
+    assert.equal(await auth.getAccessToken(), "");
+  });
+}

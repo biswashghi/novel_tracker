@@ -10,8 +10,10 @@
     reader,
     parse({ core, root, url }) {
       const path = url.pathname.match(VIEWER);
-      const titleNo = url.searchParams.get("title_no");
-      if (!path || !/^\d+$/.test(titleNo || "") || !/^\d+$/.test(url.searchParams.get("episode_no") || "")) return null;
+      // Same numeric prefix and length limits as the site identity adapter.
+      const titleNo = url.searchParams.get("title_no")?.match(/^[1-9]\d{0,9}(?!\d)/)?.[0];
+      const episodeNo = url.searchParams.get("episode_no")?.match(/^[1-9]\d{0,6}(?!\d)/)?.[0];
+      if (!path || !titleNo || !episodeNo) return null;
       const label = core.firstText(root, ["h1.subj_episode", "h1.h1_viewer"]);
       const heading = core.metaContent(root, "og:title");
       const suffix = " - " + label;

@@ -1,0 +1,24 @@
+export async function deleteSyncData(database, subject, { deletingAccount = false } = {}) {
+  const client = await database.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [subject]);
+    if (deletingAccount) {
+      await client.query(
+        `INSERT INTO account_deletions (subject_digest, expires_at)
+         VALUES (sha256(convert_to($1, 'UTF8')), now() + interval '1 day')
+         ON CONFLICT (subject_digest) DO UPDATE SET expires_at = EXCLUDED.expires_at`, [subject]);
+    }
+    await client.query("DELETE FROM purged_novel_ids WHERE subject = $1", [subject]);
+    await client.query("DELETE FROM sync_mutation_receipts WHERE subject = $1", [subject]);
+    await client.query("DELETE FROM novel_id_mappings WHERE subject = $1", [subject]);
+    await client.query("DELETE FROM sync_states WHERE subject = $1", [subject]);
+    await client.query("DELETE FROM sync_mutations WHERE subject = $1", [subject]);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}

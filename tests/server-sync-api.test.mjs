@@ -82,6 +82,10 @@ async function authedApi(path, options = {}) {
   });
 }
 
+function pushBatch(mutations) {
+  return authedApi("/v1/sync/mutations", { method: "POST", body: JSON.stringify({ mutations }) });
+}
+
 function validMutation(overrides = {}) {
   const novelId = overrides.novelId || `api-novel-${RUN_ID}-${Math.random().toString(16).slice(2, 8)}`;
   const now = Date.now();
@@ -135,26 +139,23 @@ if (!up) {
     assert.match(body.schema, /^\d{4}_[a-z0-9_-]+\.sql$/);
   });
 
-  test.before(async () => {
-    await authedApi("/v1/account/data", { method: "DELETE" }).catch(() => {});
-  });
-
-  test.after(async () => {
-    await authedApi("/v1/account/data", { method: "DELETE" }).catch(() => {});
-  });
+  async function resetLibrary() {
+    const result = await authedApi("/v1/account/data", { method: "DELETE" });
+    assert.equal(result.status, 200, "reset the disposable integration account");
+  }
+  test.before(resetLibrary);
+  test.after(resetLibrary);
 
   test("valid push is acknowledged and returns the canonical state blob", async () => {
     const mutation = validMutation();
-    const result = await authedApi("/v1/sync/mutations", {
-      method: "POST",
-      body: JSON.stringify({ mutations: [mutation] })
-    });
+    const result = await pushBatch([mutation]);
     assert.equal(result.status, 200);
     assert.equal(result.headers.get("x-novel-tracker-api-version"), "1");
     assert.deepEqual(result.body.acknowledgedMutationIds, [mutation.mutationId]);
     assert.equal(result.body.cursor, "1");
     assert.ok(result.body.state, "a batch that applied changes must return the canonical state");
     assert.ok(result.body.state.novels[mutation.novelId], "state contains the created novel");
+    assert.equal("appliedMutations" in result.body.state, false, "clients keep their own deduplication map");
 
     const pull = await authedApi("/v1/sync");
     assert.equal(pull.status, 200);
@@ -168,7 +169,7 @@ if (!up) {
     const mutation = validMutation();
     const [pull, push] = await Promise.all([
       authedApi("/v1/sync?cursor=" + before.body.cursor),
-      authedApi("/v1/sync/mutations", { method: "POST", body: JSON.stringify({ mutations: [mutation] }) })
+      pushBatch([mutation])
     ]);
     assert.equal(push.status, 200);
     assert.equal(pull.status, 200);
@@ -187,40 +188,34 @@ if (!up) {
     assert.equal(result.headers.get("x-novel-tracker-api-version"), "1");
   });
 
-  test("structurally invalid mutations are explicitly rejected, not silently skipped", async () => {
-    const bad = validMutation({ type: "bogus.type" });
-    const result = await authedApi("/v1/sync/mutations", {
-      method: "POST",
-      body: JSON.stringify({ mutations: [bad] })
+  for (const [reason, overrides] of [
+    ["invalid-mutation", { type: "bogus.type" }],
+    ["payload-too-large", { payload: { title: "Big", notes: "x".repeat(40 * 1024) } }]
+  ]) {
+    test(`a rejected ${reason} is reported by position and ID and stays out of the log`, async () => {
+      const mutation = validMutation(overrides);
+      const result = await pushBatch([mutation]);
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.body.acknowledgedMutationIds, []);
+      assert.deepEqual(result.body.rejectedMutations, [{ index: 0, mutationId: mutation.mutationId, reason }]);
+      const pull = await authedApi("/v1/sync");
+      assert.equal(pull.status, 200);
+      assert.ok(!pull.body.mutations.some((item) => item.mutationId === mutation.mutationId));
     });
-    assert.equal(result.status, 200);
-    assert.equal(result.body.acknowledgedMutationIds.length, 0);
-    assert.ok(Array.isArray(result.body.rejectedMutations), "rejectedMutations must be reported");
-    assert.equal(result.body.rejectedMutations.length, 1);
-    assert.equal(result.body.rejectedMutations[0].mutationId, bad.mutationId);
-    assert.match(result.body.rejectedMutations[0].reason, /invalid/);
+  }
 
-    // And the pull log must not contain it.
-    const pull = await authedApi("/v1/sync");
-    assert.ok(!pull.body.mutations.some((item) => item.mutationId === bad.mutationId));
-  });
-
-  test("an oversized single payload is rejected individually with payload-too-large", async () => {
-    const big = validMutation({
-      payload: { title: "Big", notes: "x".repeat(40 * 1024) }
-    });
-    const serialized = JSON.stringify(big);
-    assert.ok(serialized.length > 32 * 1024, "test payload must exceed the per-mutation cap");
-
-    const result = await authedApi("/v1/sync/mutations", {
-      method: "POST",
-      body: JSON.stringify({ mutations: [big] })
-    });
-    assert.equal(result.status, 200, "one large item must not sink the whole batch transport");
-    assert.equal(result.body.acknowledgedMutationIds.length, 0);
-    assert.equal(result.body.rejectedMutations.length, 1);
-    assert.equal(result.body.rejectedMutations[0].mutationId, big.mutationId);
-    assert.equal(result.body.rejectedMutations[0].reason, "payload-too-large");
+  test("a novel named after an inherited property is created once and can be updated", async () => {
+    const create = validMutation({ novelId: "constructor" });
+    create.payload.title = `Distinct work ${RUN_ID}`;
+    const first = await pushBatch([create]);
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.body.acknowledgedMutationIds, [create.mutationId]);
+    assert.ok(Object.hasOwn(first.body.state.novels, create.novelId));
+    const patch = validMutation({ novelId: create.novelId, type: "novel.patch", payload: { notes: "Updated" } });
+    const updated = await pushBatch([create, patch]);
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.state.novels[create.novelId].fields.notes.value, "Updated");
+    assert.equal(Number(updated.body.cursor), Number(first.body.cursor) + 1);
   });
 
   test("a multi-megabyte body yields per-item rejections instead of a body-size failure", async () => {
@@ -236,10 +231,7 @@ if (!up) {
     assert.ok(bodySize > 1024 * 1024, "batch must exceed the old 1MB bodyLimit");
     assert.ok(bodySize < 4 * 1024 * 1024, "batch must fit the new 4MB bodyLimit");
 
-    const result = await authedApi("/v1/sync/mutations", {
-      method: "POST",
-      body: JSON.stringify({ mutations: items })
-    });
+    const result = await pushBatch(items);
     assert.equal(result.status, 200, `expected 200 with rejections, got ${result.status}: ${JSON.stringify(result.body)}`);
     assert.equal(result.body.acknowledgedMutationIds.length, 0);
     assert.equal(result.body.rejectedMutations.length, items.length);
@@ -250,10 +242,7 @@ if (!up) {
     const nameless = validMutation();
     delete nameless.mutationId;
     const good = validMutation();
-    const result = await authedApi("/v1/sync/mutations", {
-      method: "POST",
-      body: JSON.stringify({ mutations: [nameless, good] })
-    });
+    const result = await pushBatch([nameless, good]);
     assert.equal(result.status, 200);
     assert.deepEqual(result.body.acknowledgedMutationIds, [good.mutationId]);
     assert.equal(result.body.rejectedMutations.length, 1);
@@ -263,18 +252,6 @@ if (!up) {
     assert.equal(result.body.rejectedMutations[0].mutationId, "");
   });
 
-  test("the canonical state blob never ships appliedMutations", async () => {
-    // Receipts are the durable dedup; keeping the map in the JSONB state made
-    // sync_states grow without bound. Clients restore their own local map.
-    const result = await authedApi("/v1/sync/mutations", {
-      method: "POST",
-      body: JSON.stringify({ mutations: [validMutation()] })
-    });
-    assert.equal(result.status, 200);
-    assert.ok(result.body.state, "an applied batch returns state");
-    assert.equal("appliedMutations" in result.body.state, false);
-  });
-
   test("a full legal batch is validated per item rather than refused wholesale", async () => {
     // MAX_MUTATIONS_PER_BATCH x MAX_MUTATION_JSON_BYTES must fit under
     // bodyLimit, or a worst-case legal batch dies on an opaque body-size error
@@ -282,10 +259,7 @@ if (!up) {
     const items = Array.from({ length: 500 }, (_, index) =>
       validMutation({ payload: { title: `Bulk ${index}`, notes: "n".repeat(4000) } })
     );
-    const result = await authedApi("/v1/sync/mutations", {
-      method: "POST",
-      body: JSON.stringify({ mutations: items })
-    });
+    const result = await pushBatch(items);
     assert.equal(result.status, 200, `expected 200, got ${result.status}: ${JSON.stringify(result.body)?.slice(0, 200)}`);
     assert.equal(result.body.rejectedMutations.length, 0, "a legal batch has nothing to reject");
     assert.equal(result.body.acknowledgedMutationIds.length, items.length);
@@ -293,18 +267,12 @@ if (!up) {
 
   test("duplicate-only replay omits the canonical state blob from the response", async () => {
     const mutation = validMutation();
-    const first = await authedApi("/v1/sync/mutations", {
-      method: "POST",
-      body: JSON.stringify({ mutations: [mutation] })
-    });
+    const first = await pushBatch([mutation]);
     assert.equal(first.status, 200);
     assert.deepEqual(first.body.acknowledgedMutationIds, [mutation.mutationId]);
     assert.ok(first.body.state, "first application must return state");
 
-    const replay = await authedApi("/v1/sync/mutations", {
-      method: "POST",
-      body: JSON.stringify({ mutations: [mutation] })
-    });
+    const replay = await pushBatch([mutation]);
     assert.equal(replay.status, 200);
     assert.deepEqual(replay.body.acknowledgedMutationIds, [mutation.mutationId], "replay stays idempotent");
     assert.equal(
@@ -320,10 +288,7 @@ if (!up) {
     mutation.payload.title = `Forward-compatible ${mutation.novelId}`;
     mutation.payload.readingMode = "scroll";
     mutation.payload.event.ordinal = { chapter: 1 };
-    const result = await authedApi("/v1/sync/mutations", {
-      method: "POST",
-      body: JSON.stringify({ mutations: [mutation] })
-    });
+    const result = await pushBatch([mutation]);
     assert.deepEqual(result.body.acknowledgedMutationIds, [mutation.mutationId]);
     const canonicalId = result.body.novelIdMappings[0]?.canonicalNovelId || mutation.novelId;
     const novel = result.body.state.novels[canonicalId];
@@ -338,16 +303,13 @@ if (!up) {
   test("a mutation that would give a novel too many fields is rejected", async () => {
     const create = validMutation();
     create.payload.title = `Field cap ${create.novelId}`;
-    await authedApi("/v1/sync/mutations", { method: "POST", body: JSON.stringify({ mutations: [create] }) });
+    await pushBatch([create]);
     const wide = validMutation({
       novelId: create.novelId,
       type: "novel.patch",
       payload: Object.fromEntries(Array.from({ length: 70 }, (_, index) => [`extra${index}`, index]))
     });
-    const result = await authedApi("/v1/sync/mutations", {
-      method: "POST",
-      body: JSON.stringify({ mutations: [wide] })
-    });
+    const result = await pushBatch([wide]);
     assert.equal(result.status, 200);
     assert.deepEqual(result.body.acknowledgedMutationIds, []);
     assert.equal(result.body.rejectedMutations[0].reason, "too-many-fields");
@@ -363,12 +325,46 @@ if (!up) {
       payload: { event: { id: `${create.novelId}-event-2`, url: `https://example.test/${create.novelId}/chapter-2`, label: "Chapter 2" } }
     });
     const floor = (at) => validMutation({ novelId: create.novelId, type: "novel.patch", payload: { historyFloor: { at, count: 1 } } });
-    const result = await authedApi("/v1/sync/mutations", {
-      method: "POST",
-      body: JSON.stringify({ mutations: [create, second, floor(create.clock), floor(second.clock)] })
-    });
+    const result = await pushBatch([create, second, floor(create.clock), floor(second.clock)]);
     assert.deepEqual(result.body.rejectedMutations.map((item) => [item.index, item.reason]), [[3, "invalid-history-floor"]]);
     const canonicalId = result.body.novelIdMappings[0].canonicalNovelId;
     assert.deepEqual(Object.keys(result.body.state.novels[canonicalId].chapterHistory), [second.payload.event.id]);
+  });
+
+  test("a delayed delete cannot delete a restored book", async () => {
+    const create = validMutation();
+    create.payload.title = create.novelId;
+    const change = (type) => validMutation({ type, novelId: create.novelId, payload: {} });
+    const remove = change("novel.delete");
+    const restore = change("novel.restore");
+    const stale = ["novel.delete", "novel.patch", "checkpoint.record"].map(change);
+    const orphan = validMutation({ type: "checkpoint.record" });
+    orphan.payload = { event: { ...orphan.payload.event, url: "https://orphan.example/unrelated/1" } };
+    const result = await pushBatch([create, remove, restore, ...stale, orphan]);
+    assert.equal(result.status, 200);
+    const canonical = result.body.novelIdMappings[0].canonicalNovelId;
+    assert.equal(result.body.state.novels[canonical].generation, 2);
+    assert.equal(result.body.state.novels[canonical].lifecycle, "active");
+    assert.deepEqual(result.body.rejectedMutations.map(({ reason }) => reason),
+      ["stale-generation", "stale-generation", "stale-generation", "missing-novel"]);
+    assert.equal(result.body.state.novels[orphan.novelId], undefined);
+  });
+
+  test("a linked book refers to its canonical root after a merge, including a later batch", async () => {
+    const root = validMutation();
+    root.payload.title = root.novelId;
+    const { body: initial } = await pushBatch([root]);
+    const canonical = initial.novelIdMappings[0].canonicalNovelId;
+    const duplicate = validMutation({ payload: root.payload });
+    const child = validMutation();
+    child.payload.title = child.novelId;
+    child.payload.aliasOf = duplicate.novelId;
+    const { body: merged } = await pushBatch([duplicate, child]);
+    assert.equal(merged.novelIdMappings[0].canonicalNovelId, canonical);
+    const childId = merged.novelIdMappings[1].canonicalNovelId;
+    const { body: later } = await pushBatch([
+      validMutation({ novelId: child.novelId, type: "novel.patch", payload: { aliasOf: duplicate.novelId } })
+    ]);
+    for (const result of [merged, later]) assert.equal(result.state.novels[childId].fields.aliasOf.value, canonical);
   });
 }

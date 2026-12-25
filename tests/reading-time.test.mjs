@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addReadingTime, estimateMinutes, readingSecondsThisWeek } from "../src/lib/reading-time.js";
+import { remapReadingTime, pruneReadingTime, addReadingTime, estimateMinutes, readingSecondsThisWeek } from "../src/lib/reading-time.js";
 
 const at = (day) => new Date(2026, 11, day, 21, 0);
 
@@ -41,4 +41,22 @@ test("URL-only test builds keep totals and restart the pace sample", () => {
   const record = addReadingTime(old, { novelId: "n", url: "d", seconds: 60 });
   assert.equal(record.novels.n.seconds, 1860);
   assert.deepEqual(record.novels.n.chapters, [{ url: "d", seconds: 60 }]);
+});
+
+test("pruning chapter URLs after the restore window leaves daily totals and retained books intact", () => {
+  const record = ["active", "restorable", "gone"].reduce((value, novelId) =>
+    addReadingTime(value, { novelId, url: "chapter", seconds: 60, now: at(12) }), {});
+  const remaining = pruneReadingTime(record, [{ id: "active" }, { id: "restorable" }]);
+  assert.deepEqual(Object.keys(remaining.novels), ["active", "restorable"]);
+  assert.deepEqual(remaining.days, record.days);
+});
+
+test("canonical ID merges preserve pace samples exactly once", () => {
+  const original = ["local", "cloud"].reduce((record, novelId) =>
+    addReadingTime(record, { novelId, url: "chapter", seconds: 60, now: at(12) }), {});
+  const mappings = [{ localNovelId: "local", canonicalNovelId: "cloud" }];
+  const merged = remapReadingTime(original, mappings);
+  assert.deepEqual(merged.novels, { cloud: { seconds: 120, chapters: [{ url: "chapter", seconds: 120 }] } });
+  assert.equal(remapReadingTime(merged, mappings), merged);
+  assert.deepEqual(merged.days, original.days);
 });
