@@ -1,203 +1,25 @@
 import {
   applyMutationBatch,
-  applyMutationInPlace,
+  compareClocks,
   createLocalMutation,
-  createSyncState,
   HISTORY_FLOOR_FIELD,
   libraryChecksum,
   materializeNovel,
   materializeNovels,
   nextHistoryFloor,
-  pickKnownFields,
-  purgeExpiredTombstonesInPlace,
   stableHash,
   TOMBSTONE_RETENTION_MS
 } from "./sync-core.js";
 import { buildSaveCandidate, findExistingNovelForSave, getHostname, matchesSavedChapterPattern, normalizeUrl } from "./novel-matching.js";
-import { getStorageLocal } from "./extension-api.js";
+import { MAX_SYNC_ID_LENGTH } from "./sync-policy.js";
+import { activeRejections, recoveryCopies, remapMutation } from "./sync-reconcile.js";
 import { canLink } from "./linked-novels.js";
 import { isWorkNavigation } from "../sites/identity.js";
 
-// Earlier layouts, read once to migrate: the pre-sync novel array, then the
-// whole sync state in one key (rewritten on every change, however small).
-const STORAGE_KEY = "novel-tracker:novels";
-const SYNC_STORAGE_KEY = "novel-tracker:sync-state";
-// The sync state without its novels, plus `novelIds`; each novel has its own key.
-const LIBRARY_INDEX_KEY = "novel-tracker:library";
-const NOVEL_KEY_PREFIX = "novel-tracker:novel:";
-
-const novelKey = (id) => `${NOVEL_KEY_PREFIX}${id}`;
-
-/** True for the keys a library read depends on, for pages that re-read on change. */
-export function isLibraryStorageKey(key) {
-  return key === LIBRARY_INDEX_KEY || String(key).startsWith(NOVEL_KEY_PREFIX);
-}
-
-// Each novel as last read or written here, so a save writes only the novels
-// that changed. Sound because the background is the only writer and reads
-// before every write (see background.js). Local writes change novels in place
-// and name them in `touched`; any other state is compared field by field.
-let storedNovels = new Map();
-const touched = new WeakMap();
-// Novels exactly as a read returned them. One saved without being named in
-// `touched` may have been edited in place, so it is always written.
-const readNovels = new WeakSet();
-
-function markTouched(state, novelId) {
-  if (!touched.has(state.novels)) touched.set(state.novels, new Set());
-  touched.get(state.novels).add(novelId);
-}
-
-/** Applies a mutation this device authored to a state it just read, and queues it for sync. */
-export function recordLocalMutation(state, mutation) {
-  applyMutationInPlace(state, mutation);
-  state.pendingMutations.push(mutation);
-  markTouched(state, mutation.novelId);
-  return state;
-}
-
-function getStorageArea() {
-  const storage = getStorageLocal();
-  if (storage) {
-    return storage;
-  }
-
-  return {
-    async get(key) {
-      const keys = Array.isArray(key) ? key : [key];
-      return Object.fromEntries(keys.map((item) => {
-        const raw = globalThis.localStorage?.getItem(item);
-        return [item, raw ? JSON.parse(raw) : undefined];
-      }));
-    },
-    async set(value) {
-      for (const [key, val] of Object.entries(value)) {
-        globalThis.localStorage?.setItem(key, JSON.stringify(val));
-      }
-    },
-    async remove(key) {
-      for (const item of Array.isArray(key) ? key : [key]) globalThis.localStorage?.removeItem(item);
-    }
-  };
-}
-
-function legacyEventId(novelId, entry, index) {
-  return `legacy:${novelId}:${encodeURIComponent(normalizeUrl(entry.url))}:${entry.readAt || index}`;
-}
-
-export function toEvent(entry, novelId, index, deviceId) {
-  const parsed = Date.parse(entry.readAt || "");
-  return {
-    id: entry.id || legacyEventId(novelId, entry, index),
-    url: normalizeUrl(entry.url),
-    label: String(entry.label || "").trim(),
-    source: entry.source || "manual",
-    readAt: { wallMs: Number.isFinite(parsed) ? parsed : index, logical: 0, actorId: deviceId }
-  };
-}
-
-async function readLibrary(storage, { novelIds = [], ...index }) {
-  const stored = novelIds.length ? await storage.get(novelIds.map(novelKey)) : {};
-  const novels = {};
-  storedNovels = new Map();
-  for (const id of novelIds) {
-    const novel = stored[novelKey(id)];
-    // A reader can land between the writer's set and its removal of a novel.
-    if (!novel) continue;
-    novels[id] = novel;
-    readNovels.add(novel);
-    storedNovels.set(id, { novel, json: "" });
-  }
-  return { ...index, novels };
-}
-
-function withoutExpiredTombstones(state) {
-  purgeExpiredTombstonesInPlace(state);
-  return state;
-}
-
-export async function getSyncState() {
-  const storage = getStorageArea();
-  const { [LIBRARY_INDEX_KEY]: index } = await storage.get([LIBRARY_INDEX_KEY]);
-  if (index?.version) {
-    return withoutExpiredTombstones(await readLibrary(storage, index));
-  }
-
-  storedNovels = new Map();
-  const result = await storage.get([SYNC_STORAGE_KEY, STORAGE_KEY]);
-  const migrated = async (state) => {
-    await saveSyncState(state);
-    if (result[SYNC_STORAGE_KEY] || result[STORAGE_KEY]) await storage.remove?.([SYNC_STORAGE_KEY, STORAGE_KEY]);
-    return state;
-  };
-  if (result[SYNC_STORAGE_KEY]?.version) {
-    return withoutExpiredTombstones(await migrated(result[SYNC_STORAGE_KEY]));
-  }
-
-  let state = createSyncState();
-  const legacyNovels = Array.isArray(result[STORAGE_KEY]) ? result[STORAGE_KEY] : [];
-  for (const [index, legacy] of legacyNovels.entries()) {
-    const novelId = legacy.id || globalThis.crypto.randomUUID();
-    const history = normalizeChapterHistory(legacy.chapterHistory);
-    const event = toEvent(history[history.length - 1] || {
-      url: legacy.lastReadChapterUrl,
-      label: legacy.lastReadChapterLabel,
-      readAt: legacy.updatedAt
-    }, novelId, index, state.deviceId);
-    const mutation = {
-      mutationId: `migration:${novelId}`,
-      deviceId: state.deviceId,
-      novelId,
-      generation: 1,
-      clock: event.readAt,
-      type: "novel.create",
-      payload: { ...pickKnownFields(legacy), event }
-    };
-    applyMutationInPlace(state, mutation);
-    state.pendingMutations.push(mutation);
-    for (const [historyIndex, item] of history.entries()) {
-      const importedEvent = toEvent(item, novelId, historyIndex, state.deviceId);
-      const historyMutation = {
-        ...mutation,
-        mutationId: `migration:${novelId}:${importedEvent.id}`,
-        clock: importedEvent.readAt,
-        type: "checkpoint.record",
-        payload: { event: importedEvent }
-      };
-      applyMutationInPlace(state, historyMutation);
-      state.pendingMutations.push(historyMutation);
-    }
-  }
-  return migrated(state);
-}
-
-function hasChanged(baseline, id, novel, changedIds) {
-  const stored = baseline.get(id);
-  if (!stored) return true;
-  if (changedIds) return changedIds.has(id);
-  if (readNovels.has(novel)) return true;
-  stored.json ||= JSON.stringify(stored.novel);
-  return stored.json !== JSON.stringify(novel);
-}
-
-export async function saveSyncState(state) {
-  const storage = getStorageArea();
-  const { novels = {}, ...index } = state;
-  const baseline = storedNovels;
-  const changedIds = touched.get(novels);
-  const ids = Object.keys(novels);
-  const changes = { [LIBRARY_INDEX_KEY]: { ...index, novelIds: ids } };
-  for (const id of ids) {
-    if (hasChanged(baseline, id, novels[id], changedIds)) changes[novelKey(id)] = novels[id];
-  }
-  const removed = [...baseline.keys()].filter((id) => !Object.hasOwn(novels, id)).map(novelKey);
-  // Index and changed novels in one set, so the writer never reads a mix.
-  await storage.set(changes);
-  // What was just written is the new baseline; it must not change in place untracked.
-  storedNovels = new Map(ids.map((id) => [id, changes[novelKey(id)] ? { novel: structuredClone(novels[id]), json: "" } : baseline.get(id)]));
-  touched.delete(novels);
-  if (removed.length) await storage.remove?.(removed);
-}
+import {
+  getSyncState, saveSyncState, recordLocalMutation, toEvent, unchangedNovels, useBaseline
+} from "./library-store.js";
+export { getSyncState, saveSyncState, isLibraryStorageKey, recordLocalMutation, toEvent, normalizeChapterHistory } from "./library-store.js";
 
 /**
  * Links this device's library to `subject`, queueing whatever that account
@@ -211,32 +33,77 @@ export async function saveSyncState(state) {
  * re-applying them.
  */
 export async function prepareSyncForAccount(subject) {
-  let state = await getSyncState();
+  const state = await getSyncState();
   if (state.syncAccountSubject === subject) return state;
   const known = state.syncAccounts?.[subject];
   state.syncAccountSubject = subject;
   state.cursor = known?.cursor || "";
-  if (known?.checksum === libraryChecksum(state)) {
-    touched.set(state.novels, new Set());
-    await saveSyncState(state);
-    return state;
+  state.libraryId = known?.libraryId || "";
+  if (state.pendingMutations.length || state.rejectedChanges?.length || known?.checksum !== libraryChecksum(state)) {
+    queueLibrary(state, subject);
   }
-  const linkId = (key) => `link:${subject}:${key}`;
+  unchangedNovels(state);
+  await saveSyncState(state);
+  return state;
+}
+
+function fieldGroups(registers) {
+  // Each v1 mutation carries one clock. Bootstrap identity at the earliest
+  // field time, then send later edits at their actual times, never sign-in time.
+  const groups = [];
+  const entries = Object.entries(registers).sort(([, a], [, b]) => compareClocks(a.clock, b.clock));
+  for (const [name, { value, clock }] of entries) {
+    if (!groups.length || compareClocks(clock, groups.at(-1).clock)) groups.push({ clock, payload: {} });
+    groups.at(-1).payload[name] = value;
+  }
+  if (!groups.length) groups.push({ payload: {} });
+  for (const key of ["title", "sourceSite", "novelHomeUrl", "lastReadChapterUrl", "lastReadChapterLabel"]) {
+    if (registers[key]) groups[0].payload[key] = registers[key].value;
+  }
+  return groups;
+}
+
+// First link and recovery after an explicit cloud reset both start from the
+// latest library. Old queued edits belong to a different destination.
+export function queueLibrary(state, subject) {
+  state.pendingMutations = [];
+  if (state.rejectedChanges?.length) {
+    state.recoveryChanges = recoveryCopies(state.recoveryChanges, state.rejectedChanges);
+  }
+  state.rejectedChanges = [];
+  const links = [];
+  function linkId(key) {
+    const id = `link:${subject}:${key}`;
+    return id.length <= MAX_SYNC_ID_LENGTH ? id : `link:${stableHash(id)}`;
+  }
+  // These values are already in the library. Applying them again would
+  // re-date every field and change which edit wins against remote updates.
+  function queue({ clock, ...draft }) {
+    const mutation = createLocalMutation(state, draft);
+    state.clock = mutation.clock;
+    state.pendingMutations.push(clock ? { ...mutation, clock } : mutation);
+  }
   for (const novel of Object.values(state.novels || {})) {
-    const { [HISTORY_FLOOR_FIELD]: floorRegister, ...registers } = novel.fields || {};
-    const fields = Object.fromEntries(Object.entries(registers).map(([name, register]) => [name, register.value]));
-    const history = Object.values(novel.chapterHistory || {}).sort((left, right) => left.readAt.wallMs - right.readAt.wallMs);
-    state = enqueue(state, {
-      novelId: novel.id,
-      generation: novel.generation,
-      type: "novel.create",
-      payload: fields,
-      mutationId: linkId(`${novel.id}:${stableHash(JSON.stringify([fields, history[0]?.id || ""]))}`)
+    const { [HISTORY_FLOOR_FIELD]: floorRegister, aliasOf, ...registers } = novel.fields || {};
+    const { id: novelId, generation } = novel;
+    if (aliasOf) {
+      links.push({ novelId, generation, type: "novel.patch", clock: aliasOf.clock, payload: { aliasOf: aliasOf.value },
+        mutationId: linkId(`${novelId}:link:${stableHash(JSON.stringify(aliasOf))}`) });
+    }
+    const history = Object.values(novel.chapterHistory || {}).sort((a, b) => compareClocks(a.readAt, b.readAt));
+    const [first, ...later] = fieldGroups(registers);
+    queue({
+      novelId, generation, type: "novel.create", ...first,
+      mutationId: linkId(`${novelId}:${stableHash(JSON.stringify([first, history[0]?.id || ""]))}`)
     });
+    for (const group of later) {
+      queue({ novelId, generation, type: "novel.patch", ...group,
+        mutationId: linkId(`${novelId}:fields:${stableHash(JSON.stringify(group))}`) });
+    }
     for (const event of history) {
-      state = enqueue(state, {
-        novelId: novel.id,
-        generation: novel.generation,
+      queue({
+        novelId,
+        generation,
         // A read is dated by its mutation's clock, so it keeps its own.
         clock: event.readAt,
         type: "checkpoint.record",
@@ -246,25 +113,27 @@ export async function prepareSyncForAccount(subject) {
     }
     // After the reads, so the server's newest read is above it (see acceptsHistoryFloor).
     if (floorRegister) {
-      state = enqueue(state, {
-        novelId: novel.id,
-        generation: novel.generation,
+      queue({
+        novelId,
+        generation,
         type: "novel.patch",
+        clock: floorRegister.clock,
         payload: { [HISTORY_FLOOR_FIELD]: floorRegister.value },
         mutationId: linkId(`${novel.id}:floor:${stableHash(JSON.stringify(floorRegister.value))}`)
       });
     }
     if (novel.lifecycle === "deleted") {
-      state = enqueue(state, {
-        novelId: novel.id,
-        generation: novel.generation,
+      queue({
+        novelId,
+        generation,
         type: "novel.delete",
+        clock: novel.deletedAt,
         payload: {},
         mutationId: linkId(`${novel.id}:del:${novel.generation}`)
       });
     }
   }
-  await saveSyncState(state);
+  for (const link of links) queue(link);
   return state;
 }
 
@@ -280,24 +149,36 @@ export async function mergeSyncResult(base, result, novelIdMappings = []) {
   const mappings = new Map(novelIdMappings.map((item) => [item.localNovelId, item.canonicalNovelId]));
   const recorded = current.pendingMutations
     .filter((item) => !known.has(item.mutationId))
-    .map((item) => {
-      const novelId = mappings.get(item.novelId) || item.novelId;
-      return { ...item, novelId, generation: result.novels?.[novelId]?.generation || item.generation };
-    });
-  if (!recorded.length) return result;
-  const next = applyMutationBatch(result, recorded);
+    .map((item) => remapMutation(item, mappings));
+  // A reader can correct a rejected edit during either network request.
+  // Retire only failures they reviewed, keeping fresh server rejections.
+  if (base.rejectedChanges?.length) {
+    const resolved = new Set(base.rejectedChanges.map(({ mutation }) => mutation.mutationId));
+    for (const { mutation } of current.rejectedChanges || []) resolved.delete(mutation.mutationId);
+    result = { ...result, rejectedChanges: (result.rejectedChanges || []).filter(
+      ({ mutation }) => !resolved.has(mutation.mutationId)) };
+  }
+  if (current.recoveryChanges) {
+    result = { ...result, recoveryChanges: current.recoveryChanges.map((copy) => remapMutation(copy, mappings)) };
+  }
+  if (!recorded.length) return useBaseline(result, current);
+  const next = applyMutationBatch(result, recorded, { preserveOrder: true });
   next.pendingMutations = [...result.pendingMutations, ...recorded];
-  return next;
+  return useBaseline(next, current);
 }
 
 // Records what the linked account now holds, so a later switch back to it
 // can skip the re-upload (see prepareSyncForAccount).
 export async function markAccountSynced(state) {
+  if (state.pendingMutations.length || activeRejections(state).length) {
+    await saveSyncState(state);
+    return state;
+  }
   const next = {
     ...state,
     syncAccounts: {
       ...state.syncAccounts,
-      [state.syncAccountSubject]: { cursor: state.cursor || "", checksum: libraryChecksum(state) }
+      [state.syncAccountSubject]: { cursor: state.cursor || "", libraryId: state.libraryId || "", checksum: libraryChecksum(state) }
     }
   };
   await saveSyncState(next);
@@ -312,7 +193,7 @@ export async function hasLocalLibraryData() {
 export async function disconnectSyncAccount() {
   const state = await getSyncState();
   const next = { ...state, cursor: "", syncAccountSubject: "" };
-  touched.set(next.novels, new Set());
+  unchangedNovels(next);
   await saveSyncState(next);
   return next;
 }
@@ -342,6 +223,13 @@ function novelFields(input, existing, now) {
   };
 }
 
+function changedFields(input, existing) {
+  const fields = novelFields(input, existing, existing.updatedAt);
+  return Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
+    key !== "createdAt" && key !== "updatedAt" && Object.hasOwn(input, key) &&
+    JSON.stringify(value) !== JSON.stringify(existing[key] ?? "")));
+}
+
 function rawNovel(state, id) {
   return state.novels[id];
 }
@@ -362,30 +250,6 @@ function enqueueCheckpoint(state, novelId, event, clock) {
     : next;
 }
 
-export function normalizeChapterHistory(history) {
-  if (!Array.isArray(history)) {
-    return [];
-  }
-
-  const seen = new Map();
-  for (const entry of history) {
-    const url = normalizeUrl(entry?.url);
-    if (!url) {
-      continue;
-    }
-
-    seen.set(entry.id ? "id:" + entry.id : url, {
-      // Keep an event's id so re-importing a backup does not duplicate it.
-      ...(entry?.id ? { id: String(entry.id) } : {}),
-      url,
-      label: String(entry?.label || "").trim(),
-      readAt: String(entry?.readAt || "").trim() || new Date().toISOString()
-    });
-  }
-
-  return [...seen.values()];
-}
-
 /**
  * Saves a chapter read straight from a page, with no form to review it (the
  * keyboard shortcut and context menu). Like the popup, a novel that is
@@ -396,7 +260,7 @@ export function normalizeChapterHistory(history) {
 export async function saveChapterFromPage(metadata) {
   const candidate = buildSaveCandidate(metadata);
   const state = await getSyncState();
-  const novels = materializeNovels(state);
+  const novels = materializeNovels(state, { includeHistory: false });
   const existing = findExistingNovelForSave(novels, candidate);
   if (existing) {
     candidate.novelHomeUrl = existing.novelHomeUrl || candidate.novelHomeUrl;
@@ -421,7 +285,7 @@ function deletedSince(state, candidate, readAt) {
 
 const MAX_TAG_LENGTH = 40;
 const MAX_TAGS = 20;
-const MAX_NOTES_LENGTH = 4000;
+export const MAX_NOTES_LENGTH = 4000;
 
 export function normalizeTags(value) {
   const list = Array.isArray(value)
@@ -461,7 +325,7 @@ export async function getNovels() {
 
 export async function upsertNovel(input) {
   const state = await getSyncState();
-  return upsertInLibrary(state, materializeNovels(state), input);
+  return upsertInLibrary(state, materializeNovels(state, { includeHistory: false }), input);
 }
 
 async function upsertInLibrary(state, novels, input) {
@@ -471,7 +335,7 @@ async function upsertInLibrary(state, novels, input) {
   const existing = findExistingNovelForSave(novels, input);
   const novelId = existing?.id || globalThis.crypto.randomUUID();
   const raw = rawNovel(state, novelId);
-  const fields = novelFields(input, existing, now);
+  const fields = existing ? changedFields(input, existing) : novelFields(input, existing, now);
   const event = toEvent({
     url: input.lastReadChapterUrl,
     label: input.lastReadChapterLabel,
@@ -490,7 +354,7 @@ async function upsertInLibrary(state, novels, input) {
     }
   }
   const clock = shared ? event.readAt : undefined;
-  state = enqueue(state, {
+  if (Object.keys(fields).length) state = enqueue(state, {
     novelId,
     generation: raw?.generation || 1,
     clock,
@@ -507,7 +371,7 @@ async function upsertInLibrary(state, novels, input) {
 
 export async function autoUpdateNovelProgress(input) {
   let state = await getSyncState();
-  const novels = materializeNovels(state);
+  const novels = materializeNovels(state, { includeHistory: false });
   const existing = findExistingNovelForSave(novels, input);
   if (!existing) {
     return { updated: false, reason: "not-tracked" };
@@ -523,7 +387,7 @@ export async function autoUpdateNovelProgress(input) {
   const currentHomeUrl = normalizeUrl(existing.novelHomeUrl);
 
   if (
-    existing.chapterHistory.length && nextChapterUrl === currentChapterUrl &&
+    rawNovel(state, existing.id).headCheckpointId && nextChapterUrl === currentChapterUrl &&
     (!nextHomeUrl || nextHomeUrl === currentHomeUrl)
   ) {
     return { updated: false, reason: "unchanged", novel: existing };
@@ -531,44 +395,86 @@ export async function autoUpdateNovelProgress(input) {
 
   const now = new Date().toISOString();
   const raw = rawNovel(state, existing.id);
-  state = enqueue(state, {
-    novelId: existing.id,
-    generation: raw.generation,
-    type: "novel.patch",
-    payload: novelFields({
-      ...input,
-      novelHomeUrl: nextHomeUrl || currentHomeUrl,
-      // A chapter may omit the cover or advertise a generic site image.
-      coverImageUrl: existing.coverImageUrl || input.coverImageUrl
-    }, existing, now)
-  });
+  const repairs = {};
+  if (nextHomeUrl && nextHomeUrl !== currentHomeUrl) repairs.novelHomeUrl = nextHomeUrl;
+  if (!existing.coverImageUrl && normalizeUrl(input.coverImageUrl)) repairs.coverImageUrl = normalizeUrl(input.coverImageUrl);
+  if (Object.keys(repairs).length) {
+    enqueue(state, { novelId: existing.id, generation: raw.generation, type: "novel.patch", payload: repairs });
+  }
   const event = toEvent({
     url: nextChapterUrl,
     label: input.lastReadChapterLabel || existing.lastReadChapterLabel,
     readAt: now,
     source: "auto"
   }, existing.id, Date.now(), state.deviceId);
-  state = enqueueCheckpoint(state, existing.id, event);
+  if (!raw.headCheckpointId || nextChapterUrl !== currentChapterUrl) state = enqueueCheckpoint(state, existing.id, event);
   await saveSyncState(state);
   notifyPendingSync();
   const updatedNovel = materializeNovel(rawNovel(state, existing.id));
   return { updated: true, reason: "progress-updated", novel: updatedNovel };
 }
 
-export async function updateNovel(id, patch) {
-  let state = await getSyncState();
-  const raw = rawNovel(state, id);
-  if (!raw || raw.id !== id) return;
+export async function updateNovel(id, patch, expectedHead, expectedGeneration) {
+  const state = await getSyncState();
+  const raw = state.novels[id];
   const existing = materializeNovel(raw);
-  if (!existing) return;
-  const now = new Date().toISOString();
-  state = enqueue(state, { novelId: id, generation: raw.generation, type: "novel.patch", payload: novelFields(patch, existing, now) });
-  if (normalizeUrl(patch.lastReadChapterUrl) && normalizeUrl(patch.lastReadChapterUrl) !== normalizeUrl(existing.lastReadChapterUrl)) {
-    const event = toEvent({ url: patch.lastReadChapterUrl, label: patch.lastReadChapterLabel, readAt: now }, id, Date.now(), state.deviceId);
-    state = enqueueCheckpoint(state, id, event);
+  if (!existing) throw new Error("This book is no longer in the library.");
+  if (expectedGeneration !== undefined && expectedGeneration !== raw.generation) {
+    throw new Error("This book was restored. Reopen the editor to review your changes.");
   }
+  for (const [field, label] of [["novelHomeUrl", "novel home"], ["coverImageUrl", "cover image"]]) {
+    if (patch[field] && !normalizeUrl(patch[field])) throw new Error(`Use a valid HTTP or HTTPS ${label} URL.`);
+  }
+  const fields = changedFields(patch, existing);
+  if (Object.hasOwn(patch, "aliasOf")) {
+    if (patch.aliasOf && !canLink(id, patch.aliasOf, materializeNovels(state, { includeHistory: false }))) {
+      throw new Error("The selected book is missing or would create a circular link.");
+    }
+    fields.aliasOf = patch.aliasOf || "";
+  }
+  const editsBookmark = Object.hasOwn(patch, "lastReadChapterUrl") || Object.hasOwn(patch, "lastReadChapterLabel");
+  if (editsBookmark && expectedHead !== undefined && expectedHead !== (raw.headCheckpointId || "")) {
+    throw new Error("Your bookmark moved while you were editing. Reopen the editor to change the current chapter.");
+  }
+  const url = normalizeUrl(patch.lastReadChapterUrl);
+  if (Object.hasOwn(patch, "lastReadChapterUrl") && !url) throw new Error("Use a valid HTTP or HTTPS chapter URL.");
+  const moved = url && url !== normalizeUrl(existing.lastReadChapterUrl);
+  if (!moved && Object.hasOwn(patch, "lastReadChapterLabel")) {
+    const label = String(patch.lastReadChapterLabel || "").trim();
+    if (raw.headCheckpointId) fields.chapterLabelOverride = { eventId: raw.headCheckpointId, label };
+    else fields.lastReadChapterLabel = label;
+  }
+  if (Object.keys(fields).length) {
+    enqueue(state, { novelId: id, generation: raw.generation, type: "novel.patch", payload: fields });
+  }
+  if (moved) {
+    const event = toEvent({ url, label: patch.lastReadChapterLabel, readAt: new Date().toISOString() }, id, Date.now(), state.deviceId);
+    enqueueCheckpoint(state, id, event);
+  }
+  retryEditedChanges(state, id, fields);
   await saveSyncState(state);
   notifyPendingSync();
+  return { updated: true };
+}
+
+// Retry quarantined edits explicitly when the user saves that book. Replace
+// only the rejected values they corrected and leave historical clocks intact.
+function retryEditedChanges(state, id, fields) {
+  const failures = state.rejectedChanges?.filter(({ mutation }) => mutation.novelId === id);
+  if (!failures?.length) return;
+  // A save on the restored generation is a new decision. Never reissue
+  // earlier lifecycle operations against it, even after explicit review.
+  const stale = failures.filter(({ reason }) => reason === "stale-generation");
+  if (stale.length) state.recoveryChanges = recoveryCopies(state.recoveryChanges, stale);
+  const retry = failures.filter(({ reason }) => reason !== "stale-generation").map(({ mutation }) => {
+    const payload = { ...mutation.payload };
+    for (const key of Object.keys(fields)) {
+      if (Object.hasOwn(payload, key)) payload[key] = fields[key];
+    }
+    return { ...mutation, payload, mutationId: globalThis.crypto.randomUUID() };
+  });
+  state.pendingMutations.unshift(...retry);
+  state.rejectedChanges = state.rejectedChanges.filter(({ mutation }) => mutation.novelId !== id);
 }
 
 /** The novel a chapter URL belongs to: its current chapter or one in its history. */
@@ -597,7 +503,7 @@ export async function linkNovel(id, aliasOf) {
 export async function deleteNovel(id) {
   let state = await getSyncState();
   const raw = rawNovel(state, id);
-  if (!raw || raw.lifecycle === "deleted") return;
+  if (!raw || raw.lifecycle === "deleted") return { updated: false };
   state = enqueue(state, { novelId: id, generation: raw.generation, type: "novel.delete", payload: {} });
   await saveSyncState(state);
   notifyPendingSync();
@@ -606,7 +512,7 @@ export async function deleteNovel(id) {
 export async function restoreNovel(id) {
   let state = await getSyncState();
   const raw = rawNovel(state, id);
-  if (!raw || raw.lifecycle !== "deleted") return;
+  if (!raw || raw.lifecycle !== "deleted") return { updated: false };
   state = enqueue(state, { novelId: id, generation: raw.generation, type: "novel.restore", payload: {} });
   await saveSyncState(state);
   notifyPendingSync();
@@ -632,10 +538,10 @@ function deletedNovelsFrom(state, now = Date.now()) {
       return {
         ...materializeNovel({ ...novel, lifecycle: "active" }),
         deletedAt: new Date(deletedAtMs).toISOString(),
-        purgeAt: new Date(deletedAtMs + TOMBSTONE_RETENTION_MS - RESTORE_SAFETY_MS).toISOString()
+        restoreUntil: new Date(deletedAtMs + TOMBSTONE_RETENTION_MS - RESTORE_SAFETY_MS).toISOString()
       };
     })
-    .filter((novel) => Date.parse(novel.purgeAt) > now)
+    .filter((novel) => Date.parse(novel.restoreUntil) > now)
     .sort((left, right) => right.deletedAt.localeCompare(left.deletedAt));
 }
 
@@ -646,5 +552,10 @@ export async function getDeletedNovels() {
 /** Active and restorable novels from a single read of the library. */
 export async function getLibraryView() {
   const state = await getSyncState();
-  return { novels: materializeNovels(state), deleted: deletedNovelsFrom(state) };
+  const issues = new Map(activeRejections(state).map(({ mutation, reason }) => [mutation.novelId, reason]));
+  const novels = materializeNovels(state).map((novel) => ({
+    ...novel, headId: state.novels[novel.id].headCheckpointId || "",
+    generation: state.novels[novel.id].generation, syncIssue: issues.get(novel.id)
+  }));
+  return { novels, deleted: deletedNovelsFrom(state) };
 }

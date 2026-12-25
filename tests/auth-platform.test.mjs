@@ -46,15 +46,18 @@ test("Safari native adapter uses the correct native app ID and callback contract
   assert.equal(platform.kind, "safari-native");
   assert.equal(messages.length, 0);
   assert.equal(await platform.authorize("https://auth.test"), "noveltracker://oauth/callback?code=ok");
-  assert.deepEqual(await platform.sharedSession(), { accessToken: "token" });
-  await platform.storeSharedSession({ accessToken: "next" });
-  await platform.clearSharedSession();
+  const expected = await platform.sharedSession();
+  assert.deepEqual(expected, { accessToken: "token" });
+  const session = { accessToken: "next" };
+  await platform.storeSharedSession(session, expected);
+  await platform.clearSharedSession(session);
 
-  assert.deepEqual(messages.map(({ applicationId, message }) => ({ applicationId, type: message.type })), [
-    { applicationId: "app.noveltracker.extension", type: "novel-tracker.oauth.authorize" },
-    { applicationId: "app.noveltracker.extension", type: "novel-tracker.auth.get" },
-    { applicationId: "app.noveltracker.extension", type: "novel-tracker.auth.store" },
-    { applicationId: "app.noveltracker.extension", type: "novel-tracker.auth.clear" }
+  assert.ok(messages.every(({ applicationId }) => applicationId === "app.noveltracker.extension"));
+  assert.deepEqual(messages.map(({ message }) => message), [
+    { type: "novel-tracker.oauth.authorize", authorizationUrl: "https://auth.test", callbackScheme: "noveltracker" },
+    { type: "novel-tracker.auth.get" },
+    { type: "novel-tracker.auth.store", session, expected },
+    { type: "novel-tracker.auth.clear", expected: session }
   ]);
 });
 

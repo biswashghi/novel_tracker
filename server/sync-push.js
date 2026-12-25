@@ -9,17 +9,17 @@ import {
   materializeNovel,
   purgeExpiredTombstonesInPlace
 } from "../src/lib/sync-core.js";
-import { clampMutationClock } from "../src/lib/sync-policy.js";
+import { clampMutationClock, fitsMutationLimit, MAX_SYNC_ID_LENGTH } from "../src/lib/sync-policy.js";
+export { MAX_MUTATIONS_PER_BATCH, MAX_MUTATION_JSON_BYTES } from "../src/lib/sync-policy.js";
 
-export const MAX_MUTATIONS_PER_BATCH = 500;
-// A single legal mutation stays well under this: notes cap at 4,000 chars and
-// tags at 20 x 40 (see src/lib/storage.js).
-export const MAX_MUTATION_JSON_BYTES = 8 * 1024;
 // Tombstones count: they hold their id until purged.
 export const MAX_NOVELS_PER_ACCOUNT = 20_000;
 
 export async function lockedState(client, subject) {
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [subject]);
+  const deleting = await client.query(
+    "SELECT 1 FROM account_deletions WHERE subject_digest = sha256(convert_to($1, 'UTF8')) AND expires_at > now()", [subject]);
+  if (deleting.rowCount) throw Object.assign(new Error("Account deletion in progress"), { statusCode: 409 });
   const row = await client.query("SELECT state, sequence FROM sync_states WHERE subject = $1 FOR UPDATE", [subject]);
   if (row.rowCount) {
     const state = row.rows[0].state;
@@ -36,6 +36,8 @@ export async function lockedState(client, subject) {
 export async function purgeLockedTombstones(client, subject, state) {
   const ids = purgeExpiredTombstonesInPlace(state);
   if (!ids.length) return false;
+  // A client below this sequence may have missed a now-removed delete.
+  await client.query("UPDATE sync_states SET log_floor_sequence = sequence WHERE subject = $1", [subject]);
   await client.query(
     `INSERT INTO purged_novel_ids (subject, canonical_novel_id)
      SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING`,
@@ -50,14 +52,14 @@ export async function purgeLockedTombstones(client, subject, state) {
 
 function structuralProblem(original) {
   if (
-    !original?.mutationId || String(original.mutationId).length > 200 ||
-    !original?.deviceId || String(original.deviceId).length > 200 ||
-    !original?.novelId || String(original.novelId).length > 200 ||
+    !original?.mutationId || String(original.mutationId).length > MAX_SYNC_ID_LENGTH ||
+    !original?.deviceId || String(original.deviceId).length > MAX_SYNC_ID_LENGTH ||
+    !original?.novelId || String(original.novelId).length > MAX_SYNC_ID_LENGTH ||
     !isKnownMutationType(original?.type) || !original?.clock ||
     !Number.isInteger(Number(original.generation)) || Number(original.generation) < 1 ||
     typeof original.payload !== "object" || original.payload === null
   ) return "invalid-mutation";
-  if (Buffer.byteLength(JSON.stringify(original), "utf8") > MAX_MUTATION_JSON_BYTES) return "payload-too-large";
+  if (!fitsMutationLimit(original)) return "payload-too-large";
   return "";
 }
 
@@ -89,6 +91,12 @@ export async function pushMutations(client, subject, mutations) {
   const ids = valid.map(({ original }) => String(original.mutationId));
   const devices = valid.map(({ original }) => String(original.deviceId));
   const localIds = valid.map(({ original }) => String(original.novelId));
+  for (const { original } of valid) {
+    if (original.payload.aliasOf) {
+      devices.push(String(original.deviceId));
+      localIds.push(String(original.payload.aliasOf));
+    }
+  }
   const [receipts, mapped] = await Promise.all([
     client.query("SELECT mutation_id FROM sync_mutation_receipts WHERE subject = $1 AND mutation_id = ANY($2::text[])", [subject, ids]),
     client.query(
@@ -108,7 +116,7 @@ export async function pushMutations(client, subject, mutations) {
   const materialized = new Map();
   function* library() {
     for (const id of Object.keys(state.novels)) {
-      if (!materialized.has(id)) materialized.set(id, materializeNovel(state.novels[id]));
+      if (!materialized.has(id)) materialized.set(id, materializeNovel(state.novels[id], { includeHistory: false }));
       yield materialized.get(id);
     }
   }
@@ -117,6 +125,7 @@ export async function pushMutations(client, subject, mutations) {
   const newMappings = [];
   const newReceipts = [];
   const applied = [];
+  let returnCanonical = false;
   for (const { index, original } of valid) {
     const reject = (reason) => rejectedMutations.push({ index, mutationId: String(original.mutationId), reason });
     const key = mappingKey(String(original.deviceId), String(original.novelId));
@@ -134,16 +143,21 @@ export async function pushMutations(client, subject, mutations) {
       acknowledgedMutationIds.push(original.mutationId);
       continue;
     }
+    const currentNovel = Object.hasOwn(state.novels, canonicalId) ? state.novels[canonicalId] : undefined;
     // Enforced here, not in sync-core: the server's order is the one every replica sees.
-    if (fieldCountAfter(state.novels?.[canonicalId], original) > MAX_FIELDS_PER_NOVEL) {
+    if (fieldCountAfter(currentNovel, original) > MAX_FIELDS_PER_NOVEL) {
       reject("too-many-fields");
       continue;
     }
-    if (!acceptsHistoryFloor(state.novels?.[canonicalId], original.payload)) {
+    if (!acceptsHistoryFloor(currentNovel, original.payload)) {
       reject("invalid-history-floor");
       continue;
     }
-    const isNew = !state.novels?.[canonicalId] && !purged.has(canonicalId) && original.type !== "novel.restore";
+    if (!currentNovel && !purged.has(canonicalId) && original.type === "checkpoint.record") {
+      reject("missing-novel");
+      continue;
+    }
+    const isNew = !currentNovel && !purged.has(canonicalId) && original.type !== "novel.restore";
     if (isNew && novelCount >= MAX_NOVELS_PER_ACCOUNT) {
       reject("too-many-novels");
       continue;
@@ -154,12 +168,22 @@ export async function pushMutations(client, subject, mutations) {
     acknowledgedMutationIds.push(original.mutationId);
     if (purged.has(canonicalId)) continue;
 
+    const lifecycle = original.type === "novel.delete" || original.type === "novel.restore";
+    if (lifecycle && currentNovel && Number(original.generation) !== Number(currentNovel.generation)) {
+      // The old lifecycle has ended. Record a receipt, but never put the
+      // obsolete operation into another replica's log. Return the winning row.
+      returnCanonical = true;
+      continue;
+    }
     sequence += 1;
-    const currentNovel = state.novels?.[canonicalId];
+    const target = original.payload.aliasOf && mappings.get(mappingKey(original.deviceId, original.payload.aliasOf));
     const mutation = clampMutationClock({
       ...original,
       novelId: canonicalId,
-      generation: currentNovel?.lifecycle === "active" ? currentNovel.generation : original.generation,
+      // A signed-out device's generation is local. Preserve v1's behavior
+      // for reads and field edits that resolve to an active canonical book.
+      generation: !lifecycle && currentNovel?.lifecycle === "active" ? currentNovel.generation : original.generation,
+      payload: target ? { ...original.payload, aliasOf: target } : original.payload,
       serverSequence: sequence
     });
     applyMutationInPlace(state, mutation);
@@ -201,8 +225,7 @@ export async function pushMutations(client, subject, mutations) {
     acknowledgedMutationIds,
     rejectedMutations: rejectedMutations.sort((left, right) => left.index - right.index),
     novelIdMappings,
-    // The canonical blob rides along only when something changed.
-    ...(applied.length ? { state } : {}),
+    ...(applied.length || returnCanonical ? { state } : {}),
     mutations: [],
     cursor: String(sequence)
   };

@@ -1,3 +1,4 @@
+import { deleteSyncData } from "./delete-sync-data.js";
 import { catalogConfig, registerCatalog } from "./chapter-catalog.js";
 import { startCatalog } from "./chapter-worker.js";
 import Fastify from "fastify";
@@ -180,7 +181,7 @@ app.get(API_CONTRACTS.v1.endpoints.pullSync.path, async (request) => {
     // snapshot. Otherwise a push between two SELECTs can advance an empty
     // page's cursor past a mutation the reader never received.
     const { rows } = await database.query(
-      `SELECT s.sequence AS latest, s.log_floor_sequence, page.sequence, page.mutation
+      `SELECT s.sequence AS latest, s.log_floor_sequence, s.state->>'deviceId' AS library_id, page.sequence, page.mutation
        FROM sync_states s
        LEFT JOIN LATERAL (
          SELECT sequence, mutation FROM sync_mutations
@@ -195,6 +196,7 @@ app.get(API_CONTRACTS.v1.endpoints.pullSync.path, async (request) => {
       return {
         mutations: rows[0]?.sequence == null ? [] : rows.map((row) => row.mutation),
         cursor: String(pageCursor),
+        libraryId: rows[0]?.library_id,
         hasMore: pageCursor < latestSequence
       };
     }
@@ -208,31 +210,12 @@ app.get(API_CONTRACTS.v1.endpoints.pullSync.path, async (request) => {
   });
 });
 
-async function deleteSyncData(subject) {
-  const client = await database.connect();
-  try {
-    await client.query("BEGIN");
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [subject]);
-    await client.query("DELETE FROM purged_novel_ids WHERE subject = $1", [subject]);
-    await client.query("DELETE FROM sync_mutation_receipts WHERE subject = $1", [subject]);
-    await client.query("DELETE FROM novel_id_mappings WHERE subject = $1", [subject]);
-    await client.query("DELETE FROM sync_states WHERE subject = $1", [subject]);
-    await client.query("DELETE FROM sync_mutations WHERE subject = $1", [subject]);
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
 // Erases everything synced to the account while leaving the account itself in
 // place, so the next sync repopulates the server from whatever the device still
 // holds. This is the pre-existing behaviour of `DELETE /v1/account`, split out
 // under its own path now that that route deletes the account for real.
 app.delete(API_CONTRACTS.v1.endpoints.deleteSyncData.path, async (request) => {
-  await deleteSyncData(request.userSubject);
+  await deleteSyncData(database, request.userSubject);
   return { deleted: true };
 });
 
@@ -264,8 +247,9 @@ app.delete(API_CONTRACTS.v1.endpoints.deleteAccount.path, async (request, reply)
     await revokeAppleToken(appleConfig, brokerToken);
   }
 
-  await deleteSyncData(request.userSubject);
-  await deleteIdentityUser(identityAdminConfig, request.userSubject);
+  await deleteSyncData(database, request.userSubject, {
+    deleteIdentity: () => deleteIdentityUser(identityAdminConfig, request.userSubject)
+  });
   return { deleted: true };
 });
 
@@ -306,6 +290,7 @@ async function truncateSyncLog(client, subject) {
 }
 
 async function purgeExpiredServerTombstones() {
+  await database.query("DELETE FROM account_deletions WHERE expires_at < now()").catch((error) => app.log.error(error));
   // Keyset-paginated by subject: an updated_at cursor would livelock on
   // subjects with nothing to purge (they never move forward). Each chunk
   // takes the SAME per-subject advisory lock the mutation path uses — before
@@ -390,4 +375,10 @@ function shutdown(signal) {
 
 for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => shutdown(signal));
 
+await app.ready();
+for (const contract of Object.values(API_CONTRACTS)) {
+  for (const { method, path } of Object.values(contract.endpoints)) {
+    if (!app.hasRoute({ method, url: path })) throw new Error(`Missing API handler ${method} ${path}`);
+  }
+}
 await app.listen({ host: "0.0.0.0", port: Number(process.env.PORT || 3000) });

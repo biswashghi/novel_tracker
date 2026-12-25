@@ -17,11 +17,9 @@ export function coverPage(novel) {
 }
 
 export function extractHomeCover(html, { url, selector }) {
-  // Template contents are inert. Never insert the site's markup into the
-  // extension page or use its base URL, scripts, frames or styles.
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  const root = template.content;
+  // Parse into a detached document. Only read strings, never adopt page
+  // nodes or resolve links against the site's supplied base element.
+  const root = new DOMParser().parseFromString(html, "text/html");
   if (/just a moment|access denied|verify you are human/i.test(root.querySelector("title")?.textContent)) return "";
   const image = root.querySelector(selector);
   const sources = [image?.dataset.src, image?.dataset.lazySrc, image?.getAttribute("src"),

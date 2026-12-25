@@ -2,26 +2,26 @@
 // there is exactly one writer for the sync blob (see background.js).
 import { initAppearance } from "./appearance.js";
 import { createCoverLoader } from "./lib/home-cover.js";
-import { getLibraryView, isLibraryStorageKey, normalizeTags } from "./lib/storage.js";
-import { exportNovelsJson } from "./lib/backup.js";
+import { actionButton, element, icon, relativeTime, sendMessage } from "./lib/ui.js";
+import { createEditForm, editorChanges, STATUS_LABELS } from "./lib/library-editor.js";
+import { getLibraryView, isLibraryStorageKey } from "./lib/storage.js";
+import { exportNovelsJson, MAX_IMPORT_BYTES } from "./lib/backup.js";
 import { AUTH_STORAGE_KEY } from "./lib/auth.js";
 import { SYNC_META_KEY } from "./lib/sync-service.js";
 
 import { computeReadingHeatmap, computeReadingStats } from "./lib/reading-stats.js";
 import { novelsToCsv } from "./lib/csv.js";
 import { chaptersRead as countChaptersRead, SORT_MODES, sortNovels } from "./lib/library-sort.js";
-import { groupLinkedNovels, lastReadRecord } from "./lib/linked-novels.js";
+import { readingWorks } from "./lib/linked-novels.js";
 import { FEATURE_REQUEST_URL, siteRequestUrl } from "./lib/requests.js";
 import { fillTrackingTag, trackingMode } from "./lib/tracking.js";
 import { siteForUrl } from "./sites/index.js";
 import { resumePoint } from "./sites/identity.js";
 
-import { containingAppPlatform, getExtensionApi, getStorageLocal } from "./lib/extension-api.js";
+import { getExtensionApi, getStorageLocal } from "./lib/extension-api.js";
 import { groupNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTER_SITE_NAMES, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
 import { estimateMinutes, formatMinutes, READING_TIME_KEY, readingSecondsThisWeek } from "./lib/reading-time.js";
-import { requireFirefoxSyncDataConsent } from "./lib/firefox-data-consent.js";
-
-import { AUTH_PROVIDERS } from "./lib/config.js";
+import { initAccount } from "./lib/account-ui.js";
 
 const library = document.querySelector("#library");
 const trash = document.querySelector("#trash");
@@ -68,144 +68,9 @@ const exportCsvButton = document.querySelector("#export-csv");
 const importJsonButton = document.querySelector("#import-json");
 const importFileInput = document.querySelector("#import-file");
 
-const accountTitle = document.querySelector("#account-title");
-const syncDetail = document.querySelector("#sync-detail");
-const syncIndicator = document.querySelector("#sync-indicator");
-
-const signInActions = document.querySelector("#sign-in-actions");
-const signOutButton = document.querySelector("#sign-out");
-const syncNowButton = document.querySelector("#sync-now");
-const deleteAccountButton = document.querySelector("#delete-account");
-const accountDetails = document.querySelector("#account-details");
-
 let novels = [];
 let newChapterChecks = true;
 let animateEntrance = true;
-
-/* =========================================================
-   SVG HELPERS
-========================================================= */
-
-function icon(name, className = "") {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  if (className) svg.setAttribute("class", className);
-  svg.setAttribute("aria-hidden", "true");
-
-  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-  use.setAttribute("href", `#i-${name}`);
-  svg.append(use);
-  return svg;
-}
-
-/* =========================================================
-   EXTENSION MESSAGING
-========================================================= */
-
-async function sendMessage(type, payload) {
-  const result = await getExtensionApi().runtime.sendMessage({ type, payload });
-  if (result?.error) throw new Error(result.error);
-  return result;
-}
-
-/* =========================================================
-   ACCOUNT
-========================================================= */
-
-function setVisible(element, visible) {
-  if (!element) return;
-  element.hidden = !visible;
-  element.classList.toggle("is-hidden", !visible);
-}
-
-// On phones the account pill in the top bar is hidden for lack of room, and
-// a short line under the heading carries its state instead. Mirror the pill
-// rather than render both, so every path that updates it (sign-in, sync,
-// errors) keeps the two in step.
-const syncLineText = document.querySelector("#sync-line-text");
-const syncLineDot = document.querySelector("#sync-line-dot");
-
-function mirrorSyncLine() {
-  syncLineText.textContent = `${accountTitle.textContent.trim()} · ${syncDetail.textContent.trim()}`;
-  syncLineDot.className = syncIndicator.className;
-  document.querySelector("#settings-account").textContent = accountTitle.textContent.trim();
-  document.querySelector("#settings-sync").textContent = syncDetail.textContent.trim();
-}
-
-new MutationObserver(mirrorSyncLine).observe(document.querySelector(".account-summary"), {
-  subtree: true,
-  childList: true,
-  characterData: true,
-  attributes: true,
-  attributeFilter: ["class"]
-});
-
-function providerName(providerId) {
-  const provider = AUTH_PROVIDERS.find((candidate) => candidate.id === providerId);
-  // Labels read "Sign in with Google"; the bare name is what reads well mid-sentence.
-  return provider ? provider.label.replace(/^Sign in with\s+/i, "") : "";
-}
-
-function renderAccount(snapshot) {
-  const account = snapshot?.account || {};
-  const sync = snapshot?.sync || {};
-  const signedIn = Boolean(account.signedIn);
-
-  // Signed out: only the sign-in buttons are shown. Signed in: Sync, and the account in Settings.
-  setVisible(signInActions, !signedIn);
-  setVisible(syncNowButton, signedIn);
-  setVisible(accountDetails, signedIn);
-
-  syncIndicator?.classList.remove("syncing", "error", "signed-out");
-
-  if (signedIn) {
-    accountTitle.textContent = account.name || account.email || "Novel Tracker account";
-  } else {
-    accountTitle.textContent = "On this device";
-    syncIndicator?.classList.add("signed-out");
-  }
-
-  if (!signedIn) {
-    syncDetail.textContent = "No account needed";
-  } else if (sync.state === "syncing") {
-    syncDetail.textContent = "Synchronizing…";
-    syncIndicator?.classList.add("syncing");
-  } else if (sync.state === "error") {
-    syncDetail.textContent = sync.lastError ? `Sync paused · ${sync.lastError}` : "Sync paused";
-    syncIndicator?.classList.add("error");
-  } else if (sync.lastError) {
-    // Synced, but the server refused some changes (e.g. schema drift).
-    syncDetail.textContent = `Synced ${formatRelativeDate(sync.lastSyncedAt)} · ${sync.lastError}`;
-    syncIndicator?.classList.add("error");
-  } else if (sync.lastSyncedAt) {
-    syncDetail.textContent = `Synced ${formatRelativeDate(sync.lastSyncedAt)}`;
-  } else {
-    syncDetail.textContent = "Ready to sync";
-  }
-}
-
-async function refreshAccount() {
-  try {
-    renderAccount(await sendMessage("novel-tracker:account-status"));
-  } catch (error) {
-    syncDetail.textContent = error.message;
-    syncIndicator.classList.add("error");
-  }
-}
-
-async function withBusy(button, operation) {
-  button.disabled = true;
-  button.classList.add("busy");
-
-  try {
-    return await operation();
-  } catch (error) {
-    window.alert(error.message || "The account request failed.");
-    return null;
-  } finally {
-    button.disabled = false;
-    button.classList.remove("busy");
-  }
-}
 
 /* =========================================================
    DATE FORMATTING
@@ -222,23 +87,7 @@ function formatDate(value) {
 }
 
 function formatRelativeDate(value) {
-  try {
-    const date = new Date(value);
-    const diff = Date.now() - date.getTime();
-    const minutes = Math.floor(diff / 60000);
-    if (minutes < 1) return "just now";
-    if (minutes < 60) return `${minutes}m ago`;
-
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${hours}h ago`;
-
-    const days = Math.floor(hours / 24);
-    if (days < 7) return `${days}d ago`;
-
-    return formatDate(value);
-  } catch {
-    return "recently";
-  }
+  return relativeTime(value, 7, formatDate) || "Unknown time";
 }
 
 /* =========================================================
@@ -259,7 +108,7 @@ function currentFilter() {
       (novel.notes || "").toLowerCase().includes(query);
 
     const statusMatch = status === "all" || novel.status === status;
-    const tagMatch = tag === "all" || tags.includes(tag);
+    const tagMatch = tag === "" || tags.includes(tag);
 
     return searchMatch && statusMatch && tagMatch;
   };
@@ -281,7 +130,7 @@ function populateTagFilter(items) {
 
   tagFilter.replaceChildren();
   const allOption = element("option", "", "All");
-  allOption.value = "all";
+  allOption.value = "";
   tagFilter.append(allOption);
 
   for (const tag of sorted) {
@@ -290,7 +139,7 @@ function populateTagFilter(items) {
     tagFilter.append(option);
   }
 
-  tagFilter.value = sorted.includes(previous) ? previous : "all";
+  tagFilter.value = sorted.includes(previous) ? previous : "";
 }
 
 /* =========================================================
@@ -301,11 +150,15 @@ function renderStats(items) {
   const stats = computeReadingStats(items);
   statStreak.textContent = String(stats.streakDays);
   statWeek.textContent = String(stats.chaptersThisWeek);
-  const minutes = Math.round(readingSecondsThisWeek(readingTime) / 60);
-  statWeekLabel.textContent = minutes ? `Read this week · ${formatMinutes(minutes).replaceAll(" ", "\u00a0")}` : "Read this week";
+  renderWeeklyMinutes();
   statMonth.textContent = String(stats.chaptersThisMonth);
   statCompleted.textContent = String(stats.completedCount);
   statTotal.textContent = String(stats.totalNovels);
+}
+
+function renderWeeklyMinutes() {
+  const minutes = Math.round(readingSecondsThisWeek(readingTime) / 60);
+  statWeekLabel.textContent = minutes ? `Read this week · ${formatMinutes(minutes).replaceAll(" ", "\u00a0")}` : "Read this week";
 }
 
 /* =========================================================
@@ -381,22 +234,6 @@ activityGrid.addEventListener("mouseleave", () => {
    DOM HELPERS
 ========================================================= */
 
-function element(tag, className = "", text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = String(text);
-  return node;
-}
-
-function actionButton(text, action, iconName, className = "") {
-  const node = element("button", className);
-  node.type = "button";
-  node.dataset.action = action;
-  if (iconName) node.append(icon(iconName));
-  node.append(document.createTextNode(text));
-  return node;
-}
-
 function iconButton(label, action, iconName, className = "") {
   const node = element("button", `icon-button ${className}`.trim());
   node.type = "button";
@@ -405,79 +242,6 @@ function iconButton(label, action, iconName, className = "") {
   node.setAttribute("aria-label", label);
   node.append(icon(iconName));
   return node;
-}
-
-// The one set of status names: card pills, the edit form and the filter all
-// use it (the popup's select says the same).
-const STATUS_LABELS = { active: "Reading", paused: "Paused", completed: "Completed", dropped: "Dropped" };
-
-function field(labelText, name, value) {
-  const wrapper = element("div", "field");
-  const label = element("label", "", labelText);
-  const input = document.createElement("input");
-  input.name = name;
-  input.value = String(value || "");
-  wrapper.append(label, input);
-  return wrapper;
-}
-
-function tagsField(tags) {
-  const wrapper = element("div", "field");
-  const label = element("label", "", "Tags");
-  const input = document.createElement("input");
-  input.name = "tags";
-  input.placeholder = "comma, separated, tags";
-  input.value = (Array.isArray(tags) ? tags : []).join(", ");
-  wrapper.append(label, input);
-  return wrapper;
-}
-
-function notesField(value) {
-  const wrapper = element("div", "field field-wide");
-  const label = element("label", "", "Notes");
-  const textarea = document.createElement("textarea");
-  textarea.name = "notes";
-  textarea.rows = 3;
-  textarea.placeholder = "Personal notes about this novel…";
-  textarea.value = String(value || "");
-  wrapper.append(label, textarea);
-  return wrapper;
-}
-
-function ratingField(value) {
-  const wrapper = element("div", "field");
-  const label = element("label", "", "Rating");
-  const picker = element("div", "rating-input");
-
-  const hidden = document.createElement("input");
-  hidden.type = "hidden";
-  hidden.name = "rating";
-  hidden.value = String(value || 0);
-
-  function paint() {
-    const current = Number(hidden.value) || 0;
-    for (const button of picker.querySelectorAll("button")) {
-      button.classList.toggle("is-filled", Number(button.dataset.value) <= current);
-    }
-  }
-
-  for (let starValue = 1; starValue <= 5; starValue += 1) {
-    const button = element("button", "rating-star");
-    button.type = "button";
-    button.dataset.value = String(starValue);
-    button.setAttribute("aria-label", `Rate ${starValue} star${starValue === 1 ? "" : "s"}`);
-    button.append(icon("star"));
-    button.addEventListener("click", () => {
-      const current = Number(hidden.value) || 0;
-      hidden.value = String(current === starValue ? 0 : starValue);
-      paint();
-    });
-    picker.append(button);
-  }
-
-  paint();
-  wrapper.append(label, picker, hidden);
-  return wrapper;
 }
 
 /* =========================================================
@@ -562,6 +326,9 @@ function createCard(novel, { expanded = false, preview = false }) {
   chapterPill.append(icon("bookmark"), element("span", "chapter-pill-text", resume.label || "Saved page"));
   const chaptersRead = countChaptersRead(novel);
   progress.append(chapterPill);
+  if (novel.syncIssue) {
+    progress.append(element("span", "sync-issue", `Saved locally · ${novel.syncIssue}. Edit to retry.`));
+  }
   if (novel.newChapters) progress.append(createNewChaptersPill(novel.newChapters, novel.id));
   if (chaptersRead > 1) progress.append(element("span", "progress-count", `${chaptersRead} chapters read`));
   content.append(progress);
@@ -651,62 +418,6 @@ function createHistoryList(historyEntries) {
   return historyList;
 }
 
-// Each link picker lists the whole library. Build only the one being edited.
-function createEditForm(novel) {
-  const form = element("form", "edit-grid");
-  form.dataset.form = "edit";
-  form.append(
-    field("Novel title", "title", novel.title),
-    field("Chapter", "lastReadChapterLabel", novel.lastReadChapterLabel),
-    field("Current page", "lastReadChapterUrl", novel.lastReadChapterUrl),
-    field("Novel home", "novelHomeUrl", novel.novelHomeUrl),
-    field("Cover image", "coverImageUrl", novel.coverImageUrl),
-    tagsField(novel.tags),
-    ratingField(novel.rating),
-    notesField(novel.notes)
-  );
-
-  const statusField = element("div", "field");
-  const statusLabel = element("label", "", "Status");
-  const statusSelect = document.createElement("select");
-  statusSelect.name = "status";
-
-  for (const [value, label] of Object.entries(STATUS_LABELS)) {
-    const option = element("option", "", label);
-    option.value = value;
-    option.selected = novel.status === value;
-    statusSelect.append(option);
-  }
-  statusField.append(statusLabel, statusSelect);
-
-  const linkField = element("div", "field");
-  const linkLabel = element("label", "", "Same novel as");
-  const linkSelect = document.createElement("select");
-  linkSelect.name = "aliasOf";
-  const unlinked = element("option", "", "Not linked");
-  unlinked.value = "";
-  linkSelect.append(unlinked);
-  for (const other of novels.filter((item) => item.id !== novel.id && !item.aliasOf)) {
-    const option = element("option", "", `${other.title} (${other.sourceSite})`);
-    option.value = other.id;
-    option.selected = novel.aliasOf === other.id;
-    linkSelect.append(option);
-  }
-  linkField.append(linkLabel, linkSelect);
-
-  const formActions = element("div", "actions");
-  const submit = element("button", "primary-card-action");
-  submit.type = "submit";
-  submit.append(icon("check"), document.createTextNode("Save changes"));
-  formActions.append(submit, actionButton("Cancel", "cancel", null));
-
-  // Status sits beside Rating, ahead of the full-width Notes.
-  form.insertBefore(statusField, form.querySelector(".field-wide"));
-  form.insertBefore(linkField, form.querySelector(".field-wide"));
-  form.append(formActions);
-  return form;
-}
-
 /* =========================================================
    EMPTY STATE
 ========================================================= */
@@ -751,7 +462,7 @@ function renderTrash(items) {
     );
 
     const restore = actionButton("Restore", "restore", "history");
-    restore.title = `Restorable until ${formatDate(novel.purgeAt)}`;
+    restore.title = `Restorable until ${formatDate(novel.restoreUntil)}`;
     const actions = element("div", "actions");
     actions.append(restore);
 
@@ -832,6 +543,10 @@ let groups = [];
 
 // New storage data or cover settings invalidate every card. Sorting and
 // filtering can keep the cards that are still on screen.
+// Keep open forms (including unsaved values and their initial baseline)
+// across filtering, settings changes and saves on other cards.
+const drafts = new Map();
+
 function render(rebuild = false) {
   const matches = currentFilter();
   const filtered = sortNovels(groups.filter((novel) => matches(novel) || novel.linked.some(matches)), sortSelect.value);
@@ -858,7 +573,12 @@ function render(rebuild = false) {
   if (!filtered.length) library.append(createEmptyState());
   let next = library.firstElementChild;
   filtered.forEach((novel, index) => {
-    const card = reusable.get(novel.id) || createCard(novel, { expanded: expandedCards.has(novel.id) });
+    const draft = drafts.get(novel.id)?.form;
+    const card = reusable.get(novel.id) || createCard(novel, { expanded: Boolean(draft) || expandedCards.has(novel.id) });
+    if (draft && !card.contains(draft)) {
+      card.querySelector(".content").append(draft);
+      card.classList.add("editing");
+    }
     if (openHistories.has(novel.id)) card.querySelector("details.history")?.setAttribute("open", "");
     if (animateEntrance && index < 9) {
       card.classList.add("is-entering");
@@ -868,6 +588,7 @@ function render(rebuild = false) {
     next = card.nextElementSibling;
   });
   animateEntrance = false;
+  if (refreshHeldForEdit && !isEditing()) scheduleRefresh();
 }
 
 function createNewChaptersPill({ count, latest, next, ordinal, source }, novelId) {
@@ -900,21 +621,16 @@ async function readNewChapters() {
   return newChapterChecks ? stored[NEW_CHAPTERS_KEY]?.novels || {} : {};
 }
 
+let refreshVersion = 0;
 async function refresh() {
+  const version = ++refreshVersion;
   const [view, checked] = await Promise.all([getLibraryView(), readNewChapters()]);
+  if (version !== refreshVersion) return;
   const deleted = view.deleted;
   novels = view.novels.map((novel) => ({ ...novel, newChapters: newChapters(novel, checked[novel.id]) }));
-  groups = groupLinkedNovels(novels).map((novel) => {
-    // A work read on another site lately continues there and sorts as recent.
-    const group = [novel, ...novel.linked];
-    const continueFrom = lastReadRecord(group);
-    return {
-      ...novel,
-      continueFrom,
-      updatedAt: continueFrom.updatedAt,
-      newChapters: groupNewChapters(group, (record) => record.newChapters)
-    };
-  });
+  groups = readingWorks(novels).map((work) => ({
+    ...work, newChapters: groupNewChapters(work.group, (record) => record.newChapters)
+  }));
   populateTagFilter(novels);
   renderStats(novels);
   renderActivity(novels);
@@ -963,16 +679,21 @@ library.addEventListener("click", async (event) => {
   }
 
   if (action === "edit") {
-    if (!card.querySelector(".edit-grid")) card.querySelector(".content").append(createEditForm(novel));
+    if (!drafts.has(id)) {
+      const draft = createEditForm(novel, novels);
+      drafts.set(id, draft);
+      card.querySelector(".content").append(draft.form);
+    }
     card.classList.add("editing");
     card.querySelector('input[name="title"]')?.focus();
     return;
   }
 
   if (action === "cancel") {
+    drafts.delete(id);
     card.classList.remove("editing");
     card.querySelector(".edit-grid")?.remove();
-    catchUpAfterEditing();
+    if (refreshHeldForEdit) scheduleRefresh();
     return;
   }
 
@@ -986,6 +707,7 @@ library.addEventListener("click", async (event) => {
     // No confirm(): the delete is undoable from the toast, and from Recently
     // deleted for the next 30 days.
     await sendMessage("novel-tracker:library-delete", { id });
+    drafts.delete(id);
     await refresh();
     showUndoToast(novel);
   }
@@ -1000,27 +722,19 @@ library.addEventListener("submit", async (event) => {
   const id = card?.dataset.id;
   if (!id) return;
 
-  const data = new FormData(form);
-
-  const patch = {
-    title: String(data.get("title") || "").trim(),
-    lastReadChapterLabel: String(data.get("lastReadChapterLabel") || "").trim(),
-    lastReadChapterUrl: String(data.get("lastReadChapterUrl") || "").trim(),
-    novelHomeUrl: String(data.get("novelHomeUrl") || "").trim(),
-    coverImageUrl: String(data.get("coverImageUrl") || "").trim(),
-    status: String(data.get("status") || "active").trim(),
-    tags: normalizeTags(String(data.get("tags") || "")),
-    notes: String(data.get("notes") || "").trim(),
-    rating: Number(data.get("rating") || 0)
-  };
-
-  await sendMessage("novel-tracker:library-update", { id, patch });
-  const aliasOf = String(data.get("aliasOf") || "");
-  if (aliasOf !== (novels.find((item) => item.id === id)?.aliasOf || "")) {
-    await sendMessage("novel-tracker:library-link", { id, aliasOf });
+  const submit = form.querySelector('button[type="submit"]');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  try {
+    const draft = drafts.get(id);
+    await sendMessage("novel-tracker:library-update", { id, ...editorChanges(draft) });
+    if (drafts.get(id) === draft) drafts.delete(id);
+    await refresh();
+  } catch (error) {
+    form.querySelector('[role="alert"]').textContent = error.message;
+  } finally {
+    submit.disabled = false;
   }
-
-  await refresh();
 });
 
 /* =========================================================
@@ -1073,7 +787,13 @@ showPage();
 ========================================================= */
 
 exportJsonButton.addEventListener("click", async () => {
-  const text = await exportNovelsJson();
+  let text;
+  try {
+    text = await exportNovelsJson();
+  } catch (error) {
+    window.alert(error.message);
+    return;
+  }
   const stamp = new Date().toISOString().slice(0, 10);
   downloadTextFile(`novel-tracker-backup-${stamp}.json`, text);
 });
@@ -1098,7 +818,7 @@ importFileInput.addEventListener("change", async (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
 
-  if (file.size > 5 * 1024 * 1024) {
+  if (file.size > MAX_IMPORT_BYTES) {
     window.alert("That JSON file is too large to import.");
     importFileInput.value = "";
     return;
@@ -1106,7 +826,10 @@ importFileInput.addEventListener("change", async (event) => {
 
   try {
     const text = await file.text();
-    await sendMessage("novel-tracker:library-import", { text });
+    const recoverEdits = Boolean(JSON.parse(text)?.unsyncedChanges?.length) && window.confirm(
+      "Also recover unsynced notes, ratings, tags, status and reads? These can replace values in the backup. Cancel imports the library and keeps the recovery copy for later."
+    );
+    await sendMessage("novel-tracker:library-import", { text, recoverEdits });
     await refresh();
     location.hash = "";
   } catch (error) {
@@ -1116,133 +839,6 @@ importFileInput.addEventListener("change", async (event) => {
     importFileInput.value = "";
   }
 });
-
-/* =========================================================
-   SIGN IN
-========================================================= */
-
-function confirmAccountSwitch({ pendingEmail, pendingProvider }) {
-  const dialog = document.querySelector("#account-switch");
-  const name = providerName(pendingProvider);
-  const account = name ? `your ${name} account` : "the new account";
-  document.querySelector("#account-switch-target").textContent =
-    pendingEmail ? `${account} (${pendingEmail})` : account;
-
-  // Escape preserves a dialog's last return value, even after a previous merge.
-  dialog.returnValue = "cancel";
-  return new Promise((resolve) => {
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "merge"), { once: true });
-    dialog.showModal();
-  });
-}
-
-async function startSignIn(provider) {
-  await requireFirefoxSyncDataConsent();
-  let snapshot = await sendMessage("novel-tracker:account-sign-in", { provider });
-
-  if (snapshot.account?.needsAccountConfirmation) {
-    const confirmed = await confirmAccountSwitch(snapshot.account);
-    snapshot = await sendMessage(confirmed ? "novel-tracker:account-confirm" : "novel-tracker:account-cancel");
-  }
-
-  renderAccount(snapshot);
-  await refresh();
-}
-
-function renderProviderButtons() {
-  for (const provider of AUTH_PROVIDERS) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.id = `sign-in-${provider.id}`;
-    button.className = "top-action primary-action sign-in-button";
-    button.dataset.provider = provider.id;
-    // The visible label is hidden on narrow screens; keep the button named.
-    button.setAttribute("aria-label", provider.label);
-
-    const label = document.createElement("span");
-    label.textContent = provider.label;
-    button.append(icon(provider.icon || "user"), label);
-
-    button.addEventListener("click", () => withBusy(button, () => startSignIn(provider.id)));
-    signInActions.append(button);
-  }
-}
-
-// Safari on iOS can't run a sign-in from the extension (SafariWebExtension-
-// Handler refuses it and points at the app), so offering Google and Apple
-// buttons there only leads to an error. Send the reader to the app instead:
-// it registers noveltracker://, and the extension picks up the session the
-// app stores in the shared keychain.
-function renderAppSignInLink() {
-  const link = document.createElement("a");
-  link.id = "sign-in-app";
-  link.className = "top-action primary-action app-sign-in";
-  link.href = "noveltracker://sign-in";
-  link.title = "Sign in from the Novel Tracker app to sync this library";
-
-  const label = document.createElement("span");
-  label.textContent = "Sign in";
-  const detail = document.createElement("span");
-  detail.className = "app-sign-in-detail";
-  detail.textContent = " with the app";
-  label.append(detail);
-  link.setAttribute("aria-label", "Sign in with the app");
-  link.append(icon("user"), label);
-  signInActions.append(link);
-}
-
-async function isIOSSafari() {
-  try {
-    return (await getExtensionApi()?.runtime?.getPlatformInfo?.())?.os === "ios";
-  } catch {
-    return false;
-  }
-}
-
-isIOSSafari().then((iOS) => (iOS ? renderAppSignInLink() : renderProviderButtons()));
-
-/* =========================================================
-   SYNC
-========================================================= */
-
-syncNowButton.addEventListener("click", () =>
-  withBusy(syncNowButton, async () => {
-    syncDetail.textContent = "Synchronizing…";
-    syncIndicator.classList.add("syncing");
-
-    const snapshot = await sendMessage("novel-tracker:sync-now");
-    renderAccount(snapshot);
-    await refresh();
-  })
-);
-
-/* =========================================================
-   SIGN OUT
-========================================================= */
-
-signOutButton.addEventListener("click", () =>
-  withBusy(signOutButton, async () => {
-    renderAccount(await sendMessage("novel-tracker:account-sign-out"));
-  })
-);
-
-/* =========================================================
-   DELETE ACCOUNT
-========================================================= */
-
-deleteAccountButton.addEventListener("click", () =>
-  withBusy(deleteAccountButton, async () => {
-    const confirmed = window.confirm(
-      "Permanently delete your Novel Tracker account? This removes the account and everything synced to it. " +
-      (containingAppPlatform()
-        ? "The library in this app is removed too. You can export it first. The library saved in Safari on this device stays."
-        : "Your library will remain on this device, and you can export it first from the library page.")
-    );
-    if (!confirmed) return;
-
-    renderAccount(await sendMessage("novel-tracker:account-delete"));
-  })
-);
 
 /* =========================================================
    THEME
@@ -1363,6 +959,7 @@ initAppearance(createCard);
 // another tab, where auto-progress and sync change storage underneath it.
 // Re-read whenever the library or account state changes, and when the tab
 // comes back into view (Safari may have suspended it in the meantime).
+const refreshAccount = initAccount({ refresh, formatRelativeDate });
 const ACCOUNT_KEYS = new Set([AUTH_STORAGE_KEY, SYNC_META_KEY]);
 const REFRESH_DELAY_MS = 250;
 let refreshTimer = null;
@@ -1375,8 +972,7 @@ function isEditing() {
 function scheduleRefresh() {
   window.clearTimeout(refreshTimer);
   refreshTimer = window.setTimeout(() => {
-    // Re-rendering would throw away what the reader is typing into an edit
-    // form. Hold the refresh until they save or cancel.
+    // Keep focus in a visible editor. Filtered-out forms stay in drafts.
     if (isEditing()) {
       refreshHeldForEdit = true;
       return;
@@ -1386,14 +982,14 @@ function scheduleRefresh() {
   }, REFRESH_DELAY_MS);
 }
 
-function catchUpAfterEditing() {
-  if (refreshHeldForEdit) scheduleRefresh();
-}
-
 getExtensionApi()?.storage?.onChanged?.addListener((changes, areaName) => {
   if (areaName !== "local") return;
   const keys = Object.keys(changes);
-  if (keys.some((key) => isLibraryStorageKey(key) || key === NEW_CHAPTERS_KEY || key === NEW_CHAPTER_SETTINGS_KEY || key === READING_TIME_KEY)) scheduleRefresh();
+  if (keys.some((key) => isLibraryStorageKey(key) || key === NEW_CHAPTERS_KEY || key === NEW_CHAPTER_SETTINGS_KEY)) scheduleRefresh();
+  if (changes[READING_TIME_KEY]) {
+    readingTime = changes[READING_TIME_KEY].newValue || {};
+    renderWeeklyMinutes();
+  }
   if (keys.some((key) => ACCOUNT_KEYS.has(key))) refreshAccount();
 });
 

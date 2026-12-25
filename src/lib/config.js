@@ -13,8 +13,8 @@ export const AUTH_ISSUER = "https://auth.novel.bghimire.com/realms/novel-tracker
 // Sign-in options offered to the reader, in display order. Each entry is one
 // Keycloak identity provider: `idpHint` becomes `kc_idp_hint` on the authorize
 // request, which skips Keycloak's own provider chooser and goes straight to
-// Google or Apple. Adding a provider is a config change, not a code change —
-// auth.js, the options page, and the iOS app all iterate this list.
+// Google or Apple. Keep the Swift list in safari-native/AppAccount.swift in
+// sync with this configuration. The provider parity test checks both.
 //
 // Apple is required by App Store guideline 4.8 (it collects only name and
 // email, offers private email relay, and does not track for advertising).

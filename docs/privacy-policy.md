@@ -63,7 +63,7 @@ Tracker receives the account identifier, name, and email supplied through
 Keycloak. Readers who use Sign in with Apple may choose Apple's private email
 relay, in which case Novel Tracker only ever sees the relay address. Novel
 Tracker also stores the reader's saved novel titles, source sites, chapter URLs,
-chapter labels, cover URLs, reading status, chapter history, and
+chapter labels, cover URLs, reading status, chapter history, notes, tags, ratings, links between editions, and
 synchronization timestamps. Older versions may also sync a paragraph number,
 a short fingerprint of its opening words and a scroll percentage. Current
 versions preserve this data for compatibility but no longer record it or use
@@ -73,7 +73,9 @@ advertising, or run behavioral analytics.
 
 Signing in with Google and signing in with Apple create two separate Novel
 Tracker accounts, even when both use the same email address, and each keeps its
-own synced library.
+own synced library. The Safari app and extension share a sign-in on the
+device. If the extension has local books without a matching owner, it asks
+before combining them with the app account.
 
 Readers may sign out at any time without deleting the library stored on that
 device. **Delete Account** — available in the Novel Tracker app on iPhone and
@@ -85,6 +87,9 @@ under Sign in with Apple in iOS Settings. The library stored in the browser is
 retained and can be exported beforehand; the app's own copy is removed when the
 account is deleted from the app. Deleted-novel tombstones are retained
 for up to 30 days to prevent offline devices from restoring stale records.
+During account deletion the server temporarily retains a hash of the account
+identifier to block late writes. It expires after one day and is removed by
+scheduled cleanup. This hash is separate from API usage counts.
 
 JSON export and import occur only when explicitly initiated by the reader.
 

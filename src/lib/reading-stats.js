@@ -1,5 +1,4 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
-const WEEK_MS = 7 * DAY_MS;
 const MONTH_MS = 30 * DAY_MS;
 
 function dateKey(date) {
@@ -34,10 +33,8 @@ export function computeReadingStats(novels, { now = new Date() } = {}) {
   const readDates = collectReadDates(list);
   const nowTime = now.getTime();
 
-  const chaptersThisWeek = readDates.filter((date) => {
-    const delta = nowTime - date.getTime();
-    return delta >= 0 && delta <= WEEK_MS;
-  }).length;
+  const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+  const chaptersThisWeek = readDates.filter((date) => date >= weekStart && date <= now).length;
 
   const chaptersThisMonth = readDates.filter((date) => {
     const delta = nowTime - date.getTime();
@@ -47,15 +44,15 @@ export function computeReadingStats(novels, { now = new Date() } = {}) {
   const activeDayKeys = new Set(readDates.map(dateKey));
 
   let streakDays = 0;
-  let cursor = startOfDay(now);
+  const cursor = startOfDay(now);
   if (!activeDayKeys.has(dateKey(cursor))) {
     // Today has no activity yet; a streak is still "current" as long as
     // yesterday had activity, so start checking from there instead.
-    cursor = new Date(cursor.getTime() - DAY_MS);
+    cursor.setDate(cursor.getDate() - 1);
   }
   while (activeDayKeys.has(dateKey(cursor))) {
     streakDays += 1;
-    cursor = new Date(cursor.getTime() - DAY_MS);
+    cursor.setDate(cursor.getDate() - 1);
   }
 
   return {

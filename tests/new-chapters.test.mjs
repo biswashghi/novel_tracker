@@ -211,6 +211,8 @@ test("a linked site shows on the card only once it is past everything read on th
 test("one release on two linked sites is announced once", () => {
   const before = { novels: { a: feed(1, 48, 50), b: feed(2, 48, 50) } };
   const both = { novels: { a: feed(1, 48, 51), b: feed(2, 48, 51) } };
+  assert.deepEqual(chaptersToAnnounce([{ ...root, status: "dropped" }, linked], before, both), []);
+  assert.equal(newChapters(root, { ...both.novels.a, sourceUrl: "https://example.org/old-work" }), null);
   assert.deepEqual(chaptersToAnnounce([root, linked], before, both).map(({ novel, count }) => [novel.id, count]), [["a", 1]]);
   const later = { novels: { a: feed(1, 48, 51), b: feed(2, 48, 50) } };
   assert.deepEqual(chaptersToAnnounce([root, linked], later, both), [], "the second site to publish it stays quiet");

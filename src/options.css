@@ -1679,7 +1679,7 @@ a.top-action {
   grid-column: 1 / -1;
 }
 
-.field label {
+.field > :is(label, .rating-label) {
   color: var(--muted);
 
   font-size: 0.7rem;
@@ -1717,6 +1717,13 @@ a.top-action {
   border-color: var(--copper);
   box-shadow: var(--focus-ring);
 }
+
+.sync-issue {
+  color: var(--danger);
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+}
+.sync-issue:empty { display: none; }
 
 .rating-input {
   display: flex;
@@ -2193,14 +2200,8 @@ a.top-action {
   border: 2px solid var(--badge-border, var(--paper));
   font-size: 11px;
   white-space: nowrap;
-}
-
-:is(:root:not([data-layout="shelf"]) .library.collapsible, #appearance-dialog:not([data-layout="shelf"]) .appearance-preview.collapsible) .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill[data-badge] > * {
-  display: none;
-}
-
-:is(:root:not([data-layout="shelf"]) .library.collapsible, #appearance-dialog:not([data-layout="shelf"]) .appearance-preview.collapsible) .content:has(.card-toggle[aria-expanded="false"]) .new-chapters-pill[data-badge]::before {
-  content: attr(data-badge);
+  & > * { display: none; }
+  &::before { content: attr(data-badge); }
 }
 
 .collapsible .content:has(.card-toggle[aria-expanded="false"]) .chapter-pill {
@@ -2564,14 +2565,9 @@ a.top-action {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   background: linear-gradient(var(--copper-faint), var(--sheet) 180px);
+  & .cover { width: 112px; height: 156px; font-size: 1.8rem; margin: auto; }
+  & h2 { white-space: normal; overflow-wrap: anywhere; }
 }
-:is(:root[data-layout="shelf"] .library, #appearance-dialog[data-layout="shelf"]) .card:not(.editing) .cover {
-  width: 112px;
-  height: 156px;
-  margin: auto;
-  font-size: 1.8rem;
-}
-:is(:root[data-layout="shelf"] .library, #appearance-dialog[data-layout="shelf"]) .card:not(.editing) h2 { white-space: normal; overflow-wrap: anywhere; }
 @media (min-width: 561px) {
   :root[data-layout="list"] .library { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   :is(:root[data-layout="list"] .library, #appearance-dialog[data-layout="list"]) .card:not(.editing) {
@@ -2579,9 +2575,9 @@ a.top-action {
     padding: 10px 12px;
     gap: 12px;
     border-radius: var(--radius-sm);
+    & .cover { width: 40px; height: 56px; font-size: .84rem; }
+    & .content { gap: 4px; }
   }
-  :is(:root[data-layout="list"] .library, #appearance-dialog[data-layout="list"]) .card:not(.editing) .cover { width: 40px; height: 56px; font-size: .84rem; }
-  :is(:root[data-layout="list"] .library, #appearance-dialog[data-layout="list"]) .card:not(.editing) .content { gap: 4px; }
 }
 @media (max-width: 380px) {
   .custom-row { gap: 6px; }

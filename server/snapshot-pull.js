@@ -96,8 +96,8 @@ export function snapshotPage(state, { sequence, afterNovelId = "", pageSize }) {
   for (const novel of novels) {
     mutations.push(...novelMutations(novel));
     if (mutations.length >= pageSize && novel !== novels.at(-1)) {
-      return { mutations, cursor: snapshotCursor(sequence, novel.id), hasMore: true };
+      return { snapshot: true, libraryId: state?.deviceId, mutations, cursor: snapshotCursor(sequence, novel.id), hasMore: true };
     }
   }
-  return { mutations, cursor: String(sequence), hasMore: false };
+  return { snapshot: true, libraryId: state?.deviceId, mutations, cursor: String(sequence), hasMore: false };
 }

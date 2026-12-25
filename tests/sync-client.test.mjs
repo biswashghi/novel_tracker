@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyMutation, createSyncState, enqueueLocalMutation } from "../src/lib/sync-core.js";
-import { MAX_PUSH_BATCH, SyncClient } from "../src/lib/sync-client.js";
+import { applyMutation, applyMutationBatch, createLocalMutation, createSyncState, enqueueLocalMutation } from "../src/lib/sync-core.js";
+import { MAX_PUSH_BATCH } from "../src/lib/sync-client.js";
+import { syncClient } from "./fixtures/sync.js";
 import {
   API_CLIENT_PLATFORM_HEADER,
   API_CLIENT_VERSION_HEADER,
@@ -20,49 +21,38 @@ function canonicalStateFromServer(options) {
   return state;
 }
 
-test("push adopts canonical server state and removes acknowledged local duplicates", async () => {
-  let local = createSyncState({ deviceId: "local-device", now: 1 });
-  local = enqueueLocalMutation(local, {
-    novelId: "local-novel",
+function withNovel(novelId, title, state = createSyncState({ deviceId: "local-device", now: 1 })) {
+  return enqueueLocalMutation(state, {
+    novelId,
     generation: 1,
     type: "novel.create",
-    payload: { title: "Novel", sourceSite: "example.test" }
-  }, { now: 2 }).state;
-  const mutationId = local.pendingMutations[0].mutationId;
-  const serverState = canonicalStateFromServer({ deviceId: "server", now: 3 });
-  const fetchImpl = async () => ({
-    ok: true,
-    async json() {
-      return {
-        acknowledgedMutationIds: [mutationId],
-        novelIdMappings: [{ localNovelId: "local-novel", canonicalNovelId: "cloud-novel" }],
-        state: serverState,
-        cursor: "1"
-      };
-    }
-  });
-  const client = new SyncClient({ baseUrl: "https://api.test", getAccessToken: async () => "token", fetchImpl });
+    payload: { title, sourceSite: "example.test" },
+    now: 2 + state.pendingMutations.length
+  }).state;
+}
+
+test("push adopts canonical server state and removes acknowledged local duplicates", async () => {
+  const local = withNovel("local-novel", "Novel");
+  const client = syncClient(async () => Response.json({
+    acknowledgedMutationIds: [local.pendingMutations[0].mutationId],
+    novelIdMappings: [{ localNovelId: "local-novel", canonicalNovelId: "cloud-novel" }],
+    state: canonicalStateFromServer({ deviceId: "server", now: 3 }),
+    cursor: "1"
+  }));
   const result = await client.push(local);
+  assert.equal(result.state.novels["local-novel"], undefined);
   assert.equal(result.state.deviceId, "local-device");
+  assert.equal(result.state.libraryId, "server");
   assert.equal(result.state.pendingMutations.length, 0);
   assert.equal(result.state.cursor, "1");
 });
 
 test("requests identify the API contract, extension version, and platform", async () => {
   const calls = [];
-  const fetchImpl = async (url, options) => {
+  const client = syncClient(async (url, options) => {
     calls.push({ url, options });
-    return {
-      ok: true,
-      async json() { return { mutations: [], cursor: "", hasMore: false }; }
-    };
-  };
-  const client = new SyncClient({
-    baseUrl: "https://api.test/",
-    getAccessToken: async () => "token",
-    clientIdentity: { version: "1.2.3.45", platform: "firefox" },
-    fetchImpl
-  });
+    return Response.json({ mutations: [], cursor: "", hasMore: false });
+  }, { clientIdentity: { version: "1.2.3.45", platform: "firefox" } });
 
   await client.pull(createSyncState({ deviceId: "test", now: 1 }));
 
@@ -72,81 +62,42 @@ test("requests identify the API contract, extension version, and platform", asyn
   assert.equal(calls[0].options.headers[API_CLIENT_PLATFORM_HEADER], "firefox");
 });
 
-test("rejected mutations are dropped from pending instead of wedging sync", async () => {
-  let local = createSyncState({ deviceId: "local-device", now: 1 });
-  local = enqueueLocalMutation(local, {
-    novelId: "novel-a",
-    generation: 1,
-    type: "novel.create",
-    payload: { title: "Good" }
-  }, { now: 2 }).state;
-  local = enqueueLocalMutation(local, {
-    novelId: "novel-b",
-    generation: 1,
-    type: "novel.create",
-    payload: { title: "Poisoned by schema drift" }
-  }, { now: 3 }).state;
-
-  const [goodMutation, badMutation] = local.pendingMutations;
-  const fetchImpl = async () => ({
-    ok: true,
-    async json() {
-      return {
-        acknowledgedMutationIds: [goodMutation.mutationId],
-        rejectedMutations: [{ mutationId: badMutation.mutationId, reason: "invalid-mutation" }],
-        novelIdMappings: [],
-        state: canonicalStateFromServer({ deviceId: "server", now: 4 }),
-        cursor: "2"
-      };
-    }
+for (const missingId of [false, true]) {
+  const match = missingId ? "position when the ID is unusable" : "mutation ID";
+  test(`rejections matched by ${match} are reported once and never retried`, async (t) => {
+    const local = withNovel("novel-a", "Good", withNovel("novel-b", "Corrupt"));
+    const [rejected, accepted] = local.pendingMutations;
+    if (missingId) rejected.mutationId = "";
+    const rejection = missingId ? { index: 0, mutationId: "" } : { mutationId: rejected.mutationId };
+    const reason = "invalid-mutation";
+    const fetch = t.mock.fn(async () => Response.json({
+      acknowledgedMutationIds: [accepted.mutationId],
+      ...(missingId ? {} : { state: canonicalStateFromServer({ deviceId: "server", now: 4 }) }),
+      rejectedMutations: [{ ...rejection, reason }],
+      cursor: "2"
+    }));
+    const client = syncClient(fetch);
+    const first = await client.push(local);
+    assert.deepEqual(first.rejected, [{ mutationId: rejection.mutationId, reason }]);
+    assert.deepEqual(first.state.pendingMutations, []);
+    assert.deepEqual(first.state.rejectedChanges, [{ mutation: rejected, reason }]);
+    const second = await client.push(first.state);
+    assert.deepEqual(second.rejected, []);
+    assert.deepEqual(second.state.pendingMutations, []);
+    assert.equal(fetch.mock.callCount(), 1);
   });
-  const client = new SyncClient({ baseUrl: "https://api.test", getAccessToken: async () => "token", fetchImpl });
-
-  const first = await client.push(local);
-  assert.equal(first.state.pendingMutations.length, 0, "rejections must not stay pending");
-  assert.deepEqual(
-    first.rejected.map((item) => ({ mutationId: item.mutationId, reason: item.reason })),
-    [{ mutationId: badMutation.mutationId, reason: "invalid-mutation" }]
-  );
-
-  // The old failure mode: a second sync re-sends the poison pill forever.
-  let secondCalls = 0;
-  const countingFetch = async () => {
-    secondCalls += 1;
-    return { ok: true, async json() { return { acknowledgedMutationIds: [], novelIdMappings: [], cursor: "2" }; } };
-  };
-  const retryClient = new SyncClient({ baseUrl: "https://api.test", getAccessToken: async () => "token", fetchImpl: countingFetch });
-  const second = await retryClient.push(first.state);
-  assert.equal(second.state.pendingMutations.length, 0);
-  assert.equal(secondCalls, 0, "nothing is re-pushed after rejection");
-});
+}
 
 test("a canonical blob with no appliedMutations does not break local replay", async () => {
   // Regression: the server strips appliedMutations, adoptCanonicalState spread
   // it straight into local state, and the next applyMutation read undefined —
   // crashing the push and persisting a state that broke every later pull.
-  let local = createSyncState({ deviceId: "local-device", now: 1 });
-  local = enqueueLocalMutation(local, {
-    novelId: "novel-keep",
-    generation: 1,
-    type: "novel.create",
-    payload: { title: "Still pending" }
-  }, { now: 2 }).state;
-
-  const fetchImpl = async () => ({
-    ok: true,
-    async json() {
-      return {
-        acknowledgedMutationIds: [],
-        rejectedMutations: [],
-        novelIdMappings: [],
-        state: canonicalStateFromServer({ deviceId: "server", now: 3 }),
-        cursor: "4"
-      };
-    }
-  });
-  const client = new SyncClient({ baseUrl: "https://api.test", getAccessToken: async () => "token", fetchImpl });
-
+  const local = withNovel("novel-keep", "Still pending");
+  const client = syncClient(async () => Response.json({
+    acknowledgedMutationIds: [],
+    state: canonicalStateFromServer({ deviceId: "server", now: 3 }),
+    cursor: "4"
+  }));
   const result = await client.push(local);
   assert.equal(result.state.pendingMutations.length, 1, "an unacknowledged mutation stays pending");
   assert.deepEqual(Object.keys(result.state.appliedMutations), [local.pendingMutations[0].mutationId]);
@@ -162,70 +113,35 @@ test("a canonical blob with no appliedMutations does not break local replay", as
   }));
 });
 
-test("a mutation rejected for an unusable id is dropped by position", async () => {
-  // An id-only match cannot identify the one mutation whose id is the problem,
-  // so the server reports the index too. Without it this stays pending forever.
-  let local = createSyncState({ deviceId: "local-device", now: 1 });
-  local = enqueueLocalMutation(local, {
-    novelId: "novel-d",
-    generation: 1,
-    type: "novel.create",
-    payload: { title: "Corrupt" }
-  }, { now: 2 }).state;
-  local.pendingMutations[0].mutationId = "";
-
-  const fetchImpl = async () => ({
-    ok: true,
-    async json() {
-      return {
-        acknowledgedMutationIds: [],
-        rejectedMutations: [{ index: 0, mutationId: "", reason: "invalid-mutation" }],
-        novelIdMappings: [],
-        cursor: "5"
-      };
-    }
-  });
-  const client = new SyncClient({ baseUrl: "https://api.test", getAccessToken: async () => "token", fetchImpl });
-
-  const result = await client.push(local);
-  assert.equal(result.state.pendingMutations.length, 0, "an id-less rejection must still be dropped");
-  assert.deepEqual(result.rejected, [{ mutationId: "", reason: "invalid-mutation" }]);
-});
-
 test("a slim response with no canonical blob still acks and remaps, but leaves the cursor for a pull", async () => {
   // Duplicate-only batches omit `state`. Acknowledged mutations must still be
   // dropped and the id mappings still have to land or the next push re-creates
   // a novel the server already merged. Its cursor also counts other devices'
   // changes the response doesn't carry, so adopting it would skip them.
-  let local = createSyncState({ deviceId: "local-device", now: 1 });
-  local = enqueueLocalMutation(local, {
-    novelId: "local-only",
-    generation: 1,
-    type: "novel.create",
-    payload: { title: "Mapped" }
-  }, { now: 2 }).state;
-  local = enqueueLocalMutation(local, {
+  const local = enqueueLocalMutation(withNovel("local-only", "Mapped"), {
     novelId: "local-only",
     generation: 1,
     type: "novel.patch",
-    payload: { notes: "second, still pending" }
-  }, { now: 3 }).state;
-  const [firstId] = local.pendingMutations.map((item) => item.mutationId);
-
-  const fetchImpl = async () => ({
-    ok: true,
-    async json() {
-      return {
-        acknowledgedMutationIds: [firstId],
-        rejectedMutations: [],
-        novelIdMappings: [{ localNovelId: "local-only", canonicalNovelId: "cloud-id" }],
-        cursor: "7"
-      };
-    }
-  });
-  const client = new SyncClient({ baseUrl: "https://api.test", getAccessToken: async () => "token", fetchImpl });
-
+    payload: { notes: "second, still pending" },
+    now: 3
+  }).state;
+  const rejected = { ...local.pendingMutations[1], mutationId: "failed-note", payload: { rating: 4 } };
+  local.appliedMutations[rejected.mutationId] = true;
+  local.rejectedChanges = [{ mutation: rejected, reason: "invalid-mutation" }];
+  local.novels["cloud-id"] = withNovel("cloud-id", "Existing").novels["cloud-id"];
+  const before = structuredClone(local);
+  const firstId = local.pendingMutations[0].mutationId;
+  const client = syncClient(async () => Response.json({
+    acknowledgedMutationIds: [firstId],
+    novelIdMappings: [{ localNovelId: "local-only", canonicalNovelId: "cloud-id" }],
+    cursor: "7"
+  }));
   const result = await client.push(local);
+  assert.deepEqual(local, before);
+  assert.deepEqual(Object.keys(result.state.novels), ["cloud-id"]);
+  assert.equal(result.state.novels["cloud-id"].fields.rating.value, 4);
+  assert.equal(result.state.rejectedChanges[0].mutation.novelId, "cloud-id");
+  assert.equal(result.state.novels["cloud-id"].fields.notes.value, "second, still pending");
   assert.equal(result.state.pendingMutations.length, 1, "the acknowledged mutation is dropped");
   assert.notEqual(result.state.pendingMutations[0].mutationId, firstId);
   assert.equal(result.state.pendingMutations[0].novelId, "cloud-id", "survivor is remapped to the canonical id");
@@ -233,59 +149,121 @@ test("a slim response with no canonical blob still acks and remaps, but leaves t
 });
 
 test("an oversized pending queue is pushed in server-sized chunks with mappings carried forward", async () => {
-  let local = createSyncState({ deviceId: "local-device", now: 1 });
-  for (let index = 0; index < MAX_PUSH_BATCH * 2 + 200; index += 1) {
-    local = enqueueLocalMutation(local, {
+  const local = createSyncState({ deviceId: "local-device", now: 1 });
+  // This test exercises the transport. Build the pending queue without replaying every prefix.
+  local.pendingMutations = Array.from({ length: MAX_PUSH_BATCH * 2 + 200 }, (_, index) =>
+    createLocalMutation(local, {
+      mutationId: `read-${index}`,
+      now: 2 + index,
       novelId: "local-novel",
       generation: 1,
       type: "checkpoint.record",
       payload: { event: { id: `event-${index}`, url: `https://example.test/${index}` } }
-    }, { now: 2 + index }).state;
-  }
+    })
+  );
+  const ids = (mutations) => mutations.map(({ mutationId }) => mutationId);
+  const expected = ids(local.pendingMutations);
   const batches = [];
-  const fetchImpl = async (_url, options) => {
+  const client = syncClient(async (_url, options) => {
     const { mutations } = JSON.parse(options.body);
     batches.push(mutations);
-    return {
-      ok: true,
-      async json() {
-        return {
-          acknowledgedMutationIds: mutations.map((item) => item.mutationId),
-          novelIdMappings: [{ localNovelId: "local-novel", canonicalNovelId: "cloud-novel" }],
-          mutations: [],
-          cursor: String(batches.length)
-        };
-      }
-    };
-  };
-  const client = new SyncClient({ baseUrl: "https://api.test", getAccessToken: async () => "token", fetchImpl });
-  const { state } = await client.push(local);
+    return Response.json({
+      acknowledgedMutationIds: ids(mutations),
+      novelIdMappings: batches.length === 1 ? [{ localNovelId: "local-novel", canonicalNovelId: "cloud-novel" }] : [],
+      cursor: String(batches.length)
+    });
+  });
+  const populated = applyMutationBatch(local, local.pendingMutations);
+  const { state } = await client.push(populated);
   assert.deepEqual(batches.map((batch) => batch.length), [MAX_PUSH_BATCH, MAX_PUSH_BATCH, 200]);
-  assert.ok(batches[1].every((item) => item.novelId === "cloud-novel"), "later chunks use the canonical id from the first response");
+  assert.deepEqual(ids(batches.flat()), expected);
+  assert.ok(batches[0].every((item) => item.novelId === "local-novel"));
+  assert.ok(batches.slice(1).flat().every((item) => item.novelId === "cloud-novel"), "later chunks use the canonical id from the first response");
   assert.equal(state.pendingMutations.length, 0);
 });
 
-test("a refused token is refreshed once before the request fails", async () => {
+test("a refused token is refreshed once and the request succeeds", async () => {
   const tokens = [];
-  const client = new SyncClient({
-    baseUrl: "https://api.test",
-    getAccessToken: async (options) => (options?.forceRefresh ? "fresh" : "stale"),
-    fetchImpl: async (_url, { headers }) => {
-      tokens.push(headers.authorization);
-      return headers.authorization === "Bearer fresh"
-        ? { ok: true, status: 200, json: async () => ({ ok: true }) }
-        : { ok: false, status: 401 };
-    }
-  });
+  const client = syncClient(async (_url, { headers }) => {
+    tokens.push(headers.authorization);
+    return headers.authorization === "Bearer fresh"
+      ? Response.json({ ok: true })
+      : new Response(null, { status: 401 });
+  }, { getAccessToken: async (options) => (options?.forceRefresh ? "fresh" : "stale") });
   assert.deepEqual(await client.request("/v1/sync"), { ok: true });
   assert.deepEqual(tokens, ["Bearer stale", "Bearer fresh"]);
 });
 
 test("a pull that claims more pages without moving its cursor stops instead of looping", async () => {
-  const client = new SyncClient({
-    baseUrl: "https://api.test",
-    getAccessToken: async () => "token",
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ mutations: [], cursor: "5", hasMore: true }) })
-  });
+  const client = syncClient(async () => Response.json({ mutations: [], cursor: "5", hasMore: true }));
   await assert.rejects(client.pull({ ...createSyncState({ deviceId: "device" }), cursor: "5" }), /no progress/);
+});
+
+test("a full mixed reply preserves rejected data and other accounts' checkpoints", async () => {
+  const accepted = withNovel("accepted", "Accepted");
+  const local = withNovel("keep", "Recoverable", accepted);
+  local.syncAccounts = { prior: { cursor: "42" } };
+  const [good, bad] = local.pendingMutations;
+  const client = syncClient(async () => Response.json({
+    acknowledgedMutationIds: [good.mutationId],
+    rejectedMutations: [{ mutationId: bad.mutationId, reason: "invalid-mutation" }],
+    state: { ...canonicalStateFromServer({ deviceId: "server" }), novels: accepted.novels }
+  }));
+  const { state } = await client.push(local);
+  assert.equal(state.novels.keep.fields.title.value, "Recoverable");
+  assert.deepEqual(state.rejectedChanges, [{ mutation: bad, reason: "invalid-mutation" }]);
+  assert.deepEqual(state.syncAccounts, local.syncAccounts);
+});
+
+for (const replaced of [true, false]) {
+  test(`a paginated snapshot ${replaced ? "preserves local data on account reset" : "removes purged books and replays unsent creates"}`, async () => {
+    const local = withNovel("offline", "Offline", withNovel("old", "Old"));
+    local.pendingMutations.shift();
+    local.libraryId = "original";
+    local.cursor = "12";
+    const seen = [];
+    const client = syncClient(async (url) => {
+      const cursor = new URL(url).searchParams.get("cursor");
+      seen.push(cursor);
+      return Response.json({
+        snapshot: true, libraryId: replaced ? "new" : "original", cursor: cursor === "page" ? "17" : "page",
+        hasMore: cursor !== "page", mutations: cursor === "page" ? withNovel("cloud", "Cloud").pendingMutations : []
+      });
+    });
+    const { state, reset } = await client.pull(local);
+    assert.deepEqual(seen, replaced ? ["12", "", "page"] : ["12", "page"]);
+    assert.equal(reset, replaced);
+    assert.equal(Boolean(state.novels.old), replaced);
+    assert.equal(state.novels.offline.fields.title.value, "Offline");
+    assert.equal(state.novels.cloud.fields.title.value, "Cloud");
+  });
+}
+
+test("an interrupted snapshot never commits a partial replacement", async () => {
+  const local = withNovel("old", "Keep");
+  local.pendingMutations = [];
+  const pages = [
+    { snapshot: true, cursor: "snapshot:page", mutations: [], hasMore: true },
+    { cursor: "0", mutations: [], hasMore: false }
+  ];
+  await assert.rejects(syncClient(async () => Response.json(pages.shift())).pull(local), /changed during sync/);
+  assert.ok(local.novels.old);
+});
+
+test("a rejected stale create cannot resurrect a purged book or block a later generation", async () => {
+  const local = withNovel("old", "Old");
+  const stale = local.pendingMutations.pop();
+  local.rejectedChanges = [{ mutation: stale, reason: "stale-generation" }];
+  const client = syncClient(async (_url, { body }) => {
+    if (!body) return Response.json({ snapshot: true, cursor: "9", mutations: [] });
+    const { mutations } = JSON.parse(body);
+    assert.deepEqual(mutations.map((item) => item.generation), [2]);
+    return Response.json({ acknowledgedMutationIds: ["later"] });
+  });
+  const { state } = await client.pull(local);
+  assert.deepEqual(state.novels, {});
+  state.pendingMutations.push({ ...stale, generation: 2, mutationId: "later" });
+  const pushed = await client.push(state);
+  assert.deepEqual(pushed.rejected, []);
+  assert.deepEqual(pushed.state.rejectedChanges, local.rejectedChanges);
 });

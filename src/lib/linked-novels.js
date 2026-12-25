@@ -54,3 +54,12 @@ export function lastReadRecord(group) {
   const time = (novel) => Date.parse(novel.updatedAt) || 0;
   return candidates.reduce((latest, novel) => time(novel) > time(latest) ? novel : latest);
 }
+
+/** Shared work identity and resume point. Surfaces choose their own filters. */
+export function readingWorks(novels) {
+  return groupLinkedNovels(novels).map((root) => {
+    const group = [root, ...root.linked];
+    const continueFrom = lastReadRecord(group);
+    return { ...root, group, continueFrom, updatedAt: continueFrom.updatedAt };
+  });
+}

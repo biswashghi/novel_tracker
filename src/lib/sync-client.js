@@ -1,46 +1,9 @@
-import { applyMutationBatch, observeClock } from "./sync-core.js";
+import { applyMutationBatch } from "./sync-core.js";
 import { API_ROUTES, apiClientHeaders } from "./api-version.js";
 
-// Mirrors MAX_MUTATIONS_PER_BATCH in server/sync-push.js.
-export const MAX_PUSH_BATCH = 500;
-
-/**
- * Rebuild local state around the server's answer. `survivors` are the pending
- * mutations that were neither acknowledged nor rejected, already resolved
- * against the exact array that was sent.
- */
-function adoptCanonicalState(localState, result, survivors) {
-  const mappings = new Map((result.novelIdMappings || []).map((item) => [item.localNovelId, item.canonicalNovelId]));
-  const remapped = survivors.map((item) => ({ ...item, novelId: mappings.get(item.novelId) || item.novelId }));
-
-  // A response without the canonical blob (steady-state duplicate batches) is
-  // not a reason to skip the id mappings — dropping them would let the next
-  // push re-create novels the server has already merged.
-  if (!result.state) {
-    const next = applyMutationBatch({ ...localState, pendingMutations: remapped }, result.mutations || []);
-    next.pendingMutations = remapped;
-    return next;
-  }
-
-  const pendingMutations = remapped.map((item) => ({
-    ...item,
-    generation: result.state.novels?.[item.novelId]?.generation || item.generation
-  }));
-  let next = {
-    ...result.state,
-    // The server strips `appliedMutations` before persisting (receipts are its
-    // durable dedup), so the canonical blob arrives without it. Restoring the
-    // local replay map here is what keeps applyMutation from reading undefined.
-    appliedMutations: result.state.appliedMutations || {},
-    deviceId: localState.deviceId,
-    clock: observeClock(localState.clock, result.state.clock, localState.deviceId),
-    pendingMutations,
-    syncAccountSubject: localState.syncAccountSubject
-  };
-  next = applyMutationBatch(next, pendingMutations);
-  next.pendingMutations = pendingMutations;
-  return next;
-}
+import { MAX_MUTATIONS_PER_BATCH as MAX_PUSH_BATCH } from "./sync-policy.js";
+import { localEdits, preflight, reconcilePush } from "./sync-reconcile.js";
+export { MAX_PUSH_BATCH };
 
 /**
  * Match the server's rejections back to the mutations that were sent.
@@ -53,15 +16,17 @@ function adoptCanonicalState(localState, result, survivors) {
 function resolveRejections(sent, rejectedMutations) {
   const indices = new Set();
   const reported = [];
+  const failures = [];
   for (const entry of rejectedMutations || []) {
     const index = Number.isInteger(entry?.index) && entry.index >= 0 && entry.index < sent.length
       ? entry.index
       : sent.findIndex((item) => item.mutationId && item.mutationId === entry?.mutationId);
     if (index < 0 || indices.has(index)) continue;
     indices.add(index);
+    failures.push({ mutation: sent[index], reason: entry.reason || "rejected" });
     reported.push({ mutationId: sent[index].mutationId || "", reason: entry?.reason || "rejected" });
   }
-  return { indices, reported };
+  return { indices, reported, failures };
 }
 
 /**
@@ -98,8 +63,9 @@ export class SyncClient {
   }
 
   async push(state) {
-    let next = state;
-    const rejected = [];
+    const checked = preflight(state);
+    let next = checked.state;
+    const rejected = checked.rejected;
     const novelIdMappings = [];
     let current = false;
     // Linking a device to a different account re-enqueues the whole library,
@@ -121,7 +87,12 @@ export class SyncClient {
       const survivors = sent.filter((item, index) => !acknowledged.has(item.mutationId) && !rejections.indices.has(index));
       rejected.push(...rejections.reported);
       novelIdMappings.push(...(result.novelIdMappings || []));
-      next = adoptCanonicalState(next, result, [...survivors, ...rest]);
+      next = reconcilePush(next, result, [...survivors, ...rest], rejections.failures);
+      if (rejections.failures.length) {
+        const checkedRest = preflight(next);
+        rejected.push(...checkedRest.rejected);
+        next = checkedRest.state;
+      }
       // The cursor names the server's latest change, which only a response
       // carrying the canonical state includes; otherwise a pull must fetch them.
       current = Boolean(result.state);
@@ -136,14 +107,44 @@ export class SyncClient {
   async pull(state) {
     let next = state;
     let hasMore = false;
+    let rebuilding = false;
+    let reset = false;
     do {
       const previous = next.cursor || "";
       const result = await this.request(`${API_ROUTES.pullSync}?cursor=${encodeURIComponent(previous)}`);
-      next = applyMutationBatch(next, result.mutations || []);
+      if (rebuilding && !result.snapshot) throw new Error("Cloud library changed during sync. Please retry.");
+      const replaced = result.libraryId && next.libraryId && next.libraryId !== result.libraryId;
+      if (replaced) {
+        if (reset || rebuilding) throw new Error("Cloud library changed during sync. Please retry.");
+        // A different server library can already contain new reads. Start
+        // from its beginning, keeping this device's books for repopulation.
+        next = { ...state, cursor: "", libraryId: result.libraryId };
+        reset = true;
+        hasMore = true;
+        continue;
+      }
+      if (Number(previous) > 0 && result.cursor === "0" && !result.hasMore && !result.mutations?.length && !result.snapshot) {
+        reset = true;
+        next = { ...state, libraryId: "" };
+      }
+      if (result.libraryId) next = { ...next, libraryId: result.libraryId };
+      // Only a complete, explicit snapshot can supersede local records.
+      if (result.snapshot && !rebuilding) {
+        if (!reset) next = { ...next, novels: {}, appliedMutations: {} };
+        rebuilding = true;
+      }
+      next = applyMutationBatch(next, result.mutations || [], { preserveOrder: true });
       next.cursor = result.cursor || next.cursor || "";
       hasMore = Boolean(result.hasMore);
       if (hasMore && next.cursor === previous) throw new Error("Sync pull made no progress");
     } while (hasMore);
-    return { state: next, cursor: next.cursor };
+    if (rebuilding && !reset) {
+      const edits = localEdits(state);
+      const creates = new Set(edits.filter((item) => item.type === "novel.create").map((item) => item.novelId));
+      // A stale edit for a permanently removed row cannot recreate that row.
+      next = applyMutationBatch(next, edits.filter((item) => Object.hasOwn(next.novels, item.novelId) || creates.has(item.novelId)),
+        { preserveOrder: true });
+    }
+    return { state: next, cursor: next.cursor, reset };
   }
 }

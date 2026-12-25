@@ -99,6 +99,25 @@ enum SharedSession {
         return session
     }
 
+    // A native message can arrive after the app has rotated or replaced the login.
+    static func matches(_ current: [String: Any]?, expected: [String: Any]) -> Bool {
+        ["subject", "accessToken", "refreshToken"].allSatisfy { key in
+            guard let value = expected[key] as? String else { return false }
+            return current?[key] as? String == value
+        }
+    }
+
+    static func checkExpected(_ message: [String: Any], allowMissing: Bool = false) throws {
+        guard let expected = message["expected"] as? [String: Any] else { return }
+        let current = try read()
+        if current == nil && allowMissing { return }
+        guard matches(current, expected: expected) else { throw Changed() }
+    }
+
+    struct Changed: LocalizedError {
+        var errorDescription: String? { "The shared account changed" }
+    }
+
     static func write(_ session: [String: Any]) throws {
         guard
             session["accessToken"] is String,
@@ -130,7 +149,7 @@ enum LastTrackedStore {
 
     static func validated(_ value: Any?) -> [String: String]? {
         guard let status = value as? [String: Any],
-              Set(status.keys).isSubset(of: ["title", "chapterLabel", "chapterUrl", "source", "at"]),
+              Set(status.keys).isSubset(of: ["title", "chapterLabel", "chapterUrl", "source", "at", "novelId"]),
               let title = status["title"] as? String, title.count <= 300,
               let chapterLabel = status["chapterLabel"] as? String, chapterLabel.count <= 300,
               let chapterUrl = status["chapterUrl"] as? String, chapterUrl.count <= 2048,
@@ -138,16 +157,29 @@ enum LastTrackedStore {
               let source = status["source"] as? String, ["auto", "manual", "share"].contains(source),
               let at = status["at"] as? String, at.count <= 40
         else { return nil }
-        return ["title": title, "chapterLabel": chapterLabel, "chapterUrl": chapterUrl, "source": source, "at": at]
+        var result = ["title": title, "chapterLabel": chapterLabel, "chapterUrl": chapterUrl, "source": source, "at": at]
+        if let id = status["novelId"] as? String, !id.isEmpty, id.count <= 300 { result["novelId"] = id }
+        return result
     }
 
-    static func read() -> [String: String]? {
-        guard let data = try? SharedKeychain.read(service: service, account: account) else { return nil }
-        return validated(try? JSONSerialization.jsonObject(with: data))
+    static func read(for owner: String? = nil) -> [String: String]? {
+        guard let data = try? SharedKeychain.read(service: service, account: account),
+              let session = try? SharedSession.read() ?? [:] else { return nil }
+        let subject = session["subject"] as? String ?? ""
+        guard owner == nil || owner == subject else { return nil }
+        return decode(data, for: subject)
     }
 
-    static func write(_ status: [String: String]) throws {
-        try SharedKeychain.write(JSONSerialization.data(withJSONObject: status), service: service, account: account)
+    static func decode(_ data: Data, for subject: String) -> [String: String]? {
+        guard let stored = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              stored["subject"] as? String == subject else { return nil }
+        return validated(stored["status"])
+    }
+
+    static func write(_ status: [String: String], for subject: String) throws {
+        guard subject == (try SharedSession.read()?["subject"] as? String ?? "") else { throw SharedSession.Invalid() }
+        let data = try JSONSerialization.data(withJSONObject: ["subject": subject, "status": status] as [String: Any])
+        try SharedKeychain.write(data, service: service, account: account)
     }
 
     static func clear() {
@@ -172,7 +204,7 @@ enum ExtensionStateStore {
 
 extension ISO8601DateFormatter {
     /// The format of JavaScript's `Date.toISOString()`.
-    static func javaScriptDate(_ value: String) -> Date? {
+    nonisolated static func javaScriptDate(_ value: String) -> Date? {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter.date(from: value)

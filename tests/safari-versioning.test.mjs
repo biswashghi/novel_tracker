@@ -39,3 +39,13 @@ test('Safari CI packaging checks out full history for both releases and PRs', ()
     assert.match(safariJob ?? '', /uses: actions\/checkout@[^\n]+\n\s+with:\s*\n(?:\s+#[^\n]*\n)*\s+fetch-depth: 0/, workflow);
   }
 });
+
+test('the native app uses the extension’s production endpoints and sign-in providers', async () => {
+  const { API_BASE_URL, AUTH_ISSUER, AUTH_PROVIDERS } = await import('../src/lib/config.js');
+  const source = readFileSync(path.join(root, 'safari-native/AppAccount.swift'), 'utf8');
+  assert.equal(source.match(/let issuer = "([^"]+)"/)[1], AUTH_ISSUER);
+  assert.equal(source.match(/let apiBaseURL = "([^"]+)"/)[1], API_BASE_URL);
+  const providers = [...source.matchAll(/SignInProvider\(id: "([^"]+)", label: "([^"]+)", idpHint: "([^"]+)"\)/g)];
+  assert.deepEqual(providers.map(([, id, label, idpHint]) => ({ id, label, idpHint })),
+    AUTH_PROVIDERS.map(({ id, label, idpHint }) => ({ id, label, idpHint })));
+});

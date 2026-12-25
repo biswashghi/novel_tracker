@@ -94,7 +94,14 @@ package-test:
 	  chmod -R a+rX "$$unpacked"; \
 	  NOVEL_EXTENSION_DIR="$$unpacked" npm run test:e2e:package
 
-safari-test:
+.PHONY: native-library-test
+native-library-test:
+	@set -e; scratch="$$(mktemp -d)"; trap 'rm -rf -- "$$scratch"' EXIT; \
+	  xcrun swiftc -module-cache-path "$$scratch/modules" -o "$$scratch/check" tests/native-library.swift \
+	    safari-native/LibraryStore.swift safari-native/SharedStores.swift safari-native/ReadingSnapshot.swift; \
+	  "$$scratch/check"
+
+safari-test: native-library-test
 	npm run package:safari
 	set -e; project="build/safari-xcode/Novel Tracker/Novel Tracker.xcodeproj"; \
 	  xcodebuild -project "$$project" -scheme "Novel Tracker (macOS)" -configuration Debug CODE_SIGNING_ALLOWED=NO build; \

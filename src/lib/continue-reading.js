@@ -1,5 +1,5 @@
 import { getStorageLocal } from "./extension-api.js";
-import { groupLinkedNovels, lastReadRecord } from "./linked-novels.js";
+import { readingWorks } from "./linked-novels.js";
 import { groupNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, newChapters } from "./new-chapters.js";
 import { getNovels } from "./storage.js";
 import { getSyncStatus } from "./sync-service.js";
@@ -11,15 +11,15 @@ const MAX_URL = 2048;
 
 /** The works being read, latest first, each at the chapter its Continue button opens. */
 export function continueReading(novels, checked = {}) {
-  return groupLinkedNovels(novels)
+  return readingWorks(novels)
     .filter((novel) => novel.status === "active")
     .map((novel) => {
-      const group = [novel, ...novel.linked];
-      const current = lastReadRecord(group);
+      const { group, continueFrom: current } = novel;
       const { url, label } = resumePoint(current);
       const found = groupNewChapters(group, (record) => newChapters(record, checked[record.id]));
       return {
         id: novel.id,
+        workIds: group.map(({ id }) => id),
         title: novel.title.slice(0, MAX_TEXT),
         otherTitles: novel.linked.map((record) => record.title.slice(0, MAX_TEXT)),
         chapter: label.slice(0, MAX_TEXT),

@@ -39,7 +39,10 @@ test("a novel without a web chapter URL is not reported", () => {
 test("Safari hands the status to the app", async () => {
   const sent = [];
   const api = { runtime: { sendNativeMessage: async (_app, message) => { sent.push(message); return { stored: true }; } } };
-  assert.equal(await reportLastTracked(novel, "auto", api), true);
+  api.storage = { local: { get: async (key) => ({ [key]: { active: { subject: "reader" } } }) } };
+  assert.equal(await reportLastTracked({ ...novel, id: "work" }, "auto", api), true);
+  assert.equal(sent[0].subject, "reader");
+  assert.equal(sent[0].status.novelId, "work");
   assert.equal(sent.length, 1);
   assert.equal(sent[0].type, "novel-tracker.status.store");
   assert.equal(sent[0].status.title, "Mother of Learning");

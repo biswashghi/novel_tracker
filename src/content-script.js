@@ -55,9 +55,11 @@
     const { range, fraction } = readingArea();
     const read = range < SHORT_PAGE_PX ? held.visibleMs >= SHORT_PAGE_VISIBLE_MS : fraction >= MOSTLY_READ_FRACTION;
     if (!read) return;
-    const { payload } = held;
+    const { payload, url } = held;
+    const elapsed = unsentUrl === url ? unsentSeconds : 0;
+    if (elapsed) unsentSeconds = 0;
     held = null;
-    sendAutoProgress(payload);
+    sendAutoProgress(payload, elapsed);
   }
 
   // Reading time for the local stats: seconds in view while the reader has
@@ -73,12 +75,21 @@
     }, { passive: true });
   }
 
+  function reportTime(url, seconds) {
+    while (seconds > 0) {
+      const payload = { url, seconds: Math.min(seconds, 600) };
+      seconds -= payload.seconds;
+      Promise.resolve(extensionApi.runtime.sendMessage({ type: "novel-tracker:reading-time", payload })).catch(() => {});
+    }
+  }
+
   function flushReadingTime() {
+    if (held?.url === unsentUrl) return;
     if (!unsentSeconds || !canUseExtensionRuntime()) return;
-    const payload = { url: unsentUrl, seconds: unsentSeconds };
+    const seconds = unsentSeconds;
     unsentSeconds = 0;
     try {
-      Promise.resolve(extensionApi.runtime.sendMessage({ type: "novel-tracker:reading-time", payload })).catch(() => {});
+      reportTime(unsentUrl, seconds);
     } catch {
       // An invalidated context drops the time; nothing else depends on it.
     }
@@ -93,6 +104,7 @@
     if (document.visibilityState !== "visible" || Date.now() - lastActivityAt > ACTIVE_WINDOW_MS) return;
     if (unsentUrl !== window.location.href) {
       flushReadingTime();
+      unsentSeconds = 0;
       unsentUrl = window.location.href;
     }
     if (unsentUrl === excludedUrl || !readingArea().visible) return;
@@ -188,14 +200,18 @@
     sendAutoProgress(payload);
   }
 
-  function sendAutoProgress(payload) {
+  function sendAutoProgress(payload, elapsed = 0) {
     if (!canUseExtensionRuntime()) return;
     try {
       Promise.resolve(extensionApi.runtime.sendMessage({
         type: "novel-tracker:auto-progress",
         payload
-      })).catch((error) => {
+      })).then((result) => {
+        if (result?.error) throw new Error(result.error);
+        if (elapsed && result?.novel) reportTime(payload.lastReadChapterUrl, elapsed);
+      }).catch((error) => {
         if (String(error?.message || error).includes("Extension context invalidated")) invalidate();
+        else console.warn("Novel Tracker could not save reading progress", error);
       });
     } catch (error) {
       if (String(error?.message || error).includes("Extension context invalidated")) {

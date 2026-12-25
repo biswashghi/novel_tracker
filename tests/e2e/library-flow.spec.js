@@ -451,10 +451,17 @@ test('visible books can fill missing artwork from a public novel page without mo
   const home = 'https://readnovelfull.com/second-world.html';
   const chapter = 'https://readnovelfull.com/second-world/chapter-1.html';
   const requests = [];
+  const unrelated = [];
+  await page.route("https://readnovelfull.com/unrelated*", route => {
+    unrelated.push(route.request().url());
+    return route.abort();
+  });
   await page.route(home, async route => {
     requests.push(await route.request().allHeaders());
     await route.fulfill({ contentType: 'text/html', body: `
       <meta property="og:image" content="/favicon.png">
+      <img src="https://readnovelfull.com/unrelated.png">
+      <iframe src="https://readnovelfull.com/unrelated.html"></iframe>
       <div class="book"><img data-src="/second-world.webp"></div>
       <script>document.title = 'Untrusted'</script>` });
   });
@@ -472,6 +479,8 @@ test('visible books can fill missing artwork from a public novel page without mo
   await expect(card.locator('.cover img')).toBeVisible();
   expect(requests).toHaveLength(1);
   expect(requests[0].cookie).toBeUndefined();
+  expect(unrelated).toEqual([]);
+  expect(await page.title()).not.toBe("Untrusted");
   await expect(card.locator('[data-action="open"]')).toHaveAttribute('title', chapter);
   await page.locator('#settings-open').click();
   await page.locator('#find-covers').uncheck();
@@ -544,4 +553,33 @@ test('appearance is available signed out, previews locally, and persists across 
   await editor.locator('#reset-appearance').click();
   await editor.locator('#save-appearance').click();
   await expect(resume).toHaveCSS('background-color', 'rgb(173, 71, 46)');
+});
+
+test('Safari popup offers review only for an unconfirmed app sign-in', async ({ context, extensionId, serviceWorker }) => {
+  const site = await context.newPage();
+  await mockSitePage(context, CHAPTER_URL, CHAPTER_HTML);
+  await site.goto(CHAPTER_URL);
+  const page = await context.newPage();
+  await stubActiveTab(page, serviceWorker, CHAPTER_URL);
+  await page.addInitScript(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.getURL = () => 'safari-web-extension://fixture/';
+    chrome.runtime.sendMessage = async (message) => {
+      if (message.type === 'novel-tracker:account-status') {
+        return { account: { sharedPending: location.search === '?pending' } };
+      }
+      return send(message);
+    };
+    chrome.runtime.openOptionsPage = () => { document.body.dataset.opened = 'library'; };
+  });
+  const popup = extensionUrl(extensionId, 'popup.html');
+  const prompt = page.locator('#review-sync');
+  await page.goto(popup + '?pending');
+  await expect(prompt).toBeVisible();
+  await expect(page.locator('#title')).toHaveValue('Test Fiction');
+  await prompt.click();
+  await expect(page.locator('body')).toHaveAttribute('data-opened', 'library');
+  await page.goto(popup);
+  await expect(page.locator('#title')).toHaveValue('Test Fiction');
+  await expect(prompt).toBeHidden();
 });
