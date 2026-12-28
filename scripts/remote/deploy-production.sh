@@ -3,8 +3,9 @@ set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/novel-tracker}"
 ENV_FILE="${ENV_FILE:-/etc/novel-tracker/app.env}"
-RELEASE_FILE="${RELEASE_FILE:-/tmp/novel-release.env}"
-ROUTE_TEMPLATE="${ROUTE_TEMPLATE:-/tmp/novel-tracker.caddy.template}"
+STAGE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RELEASE_FILE="${RELEASE_FILE:-$STAGE_DIR/novel-release.env}"
+ROUTE_TEMPLATE="${ROUTE_TEMPLATE:-$STAGE_DIR/novel-tracker.caddy.template}"
 API_DOMAIN="${API_DOMAIN:-}"
 AUTH_DOMAIN="${AUTH_DOMAIN:-}"
 VERIFY_PUBLIC_DEPLOYMENT="${VERIFY_PUBLIC_DEPLOYMENT:-1}"
@@ -63,17 +64,17 @@ prepare_release() {
     done
   fi
   sudo install -d -m 0755 "$APP_DIR" "$APP_DIR/infra" "$APP_DIR/scripts"
-  sudo install -m 0644 /tmp/novel-compose.yml "$APP_DIR/compose.yml"
-  sudo install -m 0644 /tmp/novel-compose.production.yml "$APP_DIR/compose.production.yml"
-  sudo install -m 0644 /tmp/novel-keycloak-realm.json "$APP_DIR/infra/keycloak-realm.json"
-  sudo install -m 0755 /tmp/novel-configure-keycloak.sh "$APP_DIR/scripts/configure-keycloak.sh"
-  sudo install -m 0755 /tmp/novel-backup-vps.sh "$APP_DIR/scripts/backup-vps.sh"
-  sudo install -m 0755 /tmp/novel-verify-backup.sh "$APP_DIR/scripts/verify-backup.sh"
-  sudo install -m 0755 /tmp/novel-deploy-production.sh "$APP_DIR/scripts/deploy-production.sh"
-  sudo install -m 0644 /tmp/novel-tracker-backup.service /etc/systemd/system/novel-tracker-backup.service
-  sudo install -m 0644 /tmp/novel-tracker-backup.timer /etc/systemd/system/novel-tracker-backup.timer
-  sudo install -m 0644 /tmp/novel-tracker-backup-verify.service /etc/systemd/system/novel-tracker-backup-verify.service
-  sudo install -m 0644 /tmp/novel-tracker-backup-verify.timer /etc/systemd/system/novel-tracker-backup-verify.timer
+  sudo install -m 0644 "$STAGE_DIR/novel-compose.yml" "$APP_DIR/compose.yml"
+  sudo install -m 0644 "$STAGE_DIR/novel-compose.production.yml" "$APP_DIR/compose.production.yml"
+  sudo install -m 0644 "$STAGE_DIR/novel-keycloak-realm.json" "$APP_DIR/infra/keycloak-realm.json"
+  sudo install -m 0755 "$STAGE_DIR/novel-configure-keycloak.sh" "$APP_DIR/scripts/configure-keycloak.sh"
+  sudo install -m 0755 "$STAGE_DIR/novel-backup-vps.sh" "$APP_DIR/scripts/backup-vps.sh"
+  sudo install -m 0755 "$STAGE_DIR/novel-verify-backup.sh" "$APP_DIR/scripts/verify-backup.sh"
+  sudo install -m 0755 "$STAGE_DIR/novel-deploy-production.sh" "$APP_DIR/scripts/deploy-production.sh"
+  sudo install -m 0644 "$STAGE_DIR/novel-tracker-backup.service" /etc/systemd/system/novel-tracker-backup.service
+  sudo install -m 0644 "$STAGE_DIR/novel-tracker-backup.timer" /etc/systemd/system/novel-tracker-backup.timer
+  sudo install -m 0644 "$STAGE_DIR/novel-tracker-backup-verify.service" /etc/systemd/system/novel-tracker-backup-verify.service
+  sudo install -m 0644 "$STAGE_DIR/novel-tracker-backup-verify.timer" /etc/systemd/system/novel-tracker-backup-verify.timer
   sudo systemctl daemon-reload
   set_env NOVEL_API_IMAGE "$API_IMAGE"
   set_env NOVEL_KEYCLOAK_IMAGE "$KEYCLOAK_IMAGE"
@@ -170,18 +171,20 @@ wait_for_health() {
   done
 }
 
+configure_identity() { "$APP_DIR/scripts/configure-keycloak.sh"; }
+
 configure_services() {
-  "$APP_DIR/scripts/configure-keycloak.sh" || return 1
-  sudo install -m 0644 /tmp/novel-tracker-apple-secret.service /etc/systemd/system/novel-tracker-apple-secret.service
-  sudo install -m 0644 /tmp/novel-tracker-apple-secret.timer /etc/systemd/system/novel-tracker-apple-secret.timer
-  sudo systemctl daemon-reload
-  sudo systemctl enable --now novel-tracker-backup.timer
-  sudo systemctl enable --now novel-tracker-backup-verify.timer
+  configure_identity || return 1
+  sudo install -m 0644 "$STAGE_DIR/novel-tracker-apple-secret.service" /etc/systemd/system/novel-tracker-apple-secret.service || return 1
+  sudo install -m 0644 "$STAGE_DIR/novel-tracker-apple-secret.timer" /etc/systemd/system/novel-tracker-apple-secret.timer || return 1
+  sudo systemctl daemon-reload || return 1
+  sudo systemctl enable --now novel-tracker-backup.timer || return 1
+  sudo systemctl enable --now novel-tracker-backup-verify.timer || return 1
   # The timer's first calendar event may be weeks away. Start the oneshot now
   # so a missing provider is created on the first deployment and an existing
   # provider receives a fresh client secret on every later deployment.
   sudo systemctl start novel-tracker-apple-secret.service || return 1
-  sudo systemctl enable --now novel-tracker-apple-secret.timer
+  sudo systemctl enable --now novel-tracker-apple-secret.timer || return 1
 }
 
 install_route() {
@@ -217,6 +220,5 @@ main() {
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-  trap 'rm -f /tmp/novel-release.env /tmp/novel-compose.yml /tmp/novel-compose.production.yml /tmp/novel-keycloak-realm.json /tmp/novel-configure-keycloak.sh /tmp/novel-backup-vps.sh /tmp/novel-verify-backup.sh /tmp/novel-deploy-production.sh /tmp/novel-tracker.caddy.template /tmp/novel-tracker-backup.service /tmp/novel-tracker-backup.timer /tmp/novel-tracker-backup-verify.service /tmp/novel-tracker-backup-verify.timer /tmp/novel-tracker-apple-secret.service /tmp/novel-tracker-apple-secret.timer' EXIT
   main "$@"
 fi
