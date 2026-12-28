@@ -1,0 +1,9 @@
+What’s new in 1.7.1
+
+Undoing a delete now keeps your reading progress, notes and history on every device.
+
+Signing in no longer replaces newer notes with older ones.
+
+Sync errors clear once the problem is fixed, and saving during a sync no longer shows a false error.
+
+Importing a backup can also recover changes that never synced.
