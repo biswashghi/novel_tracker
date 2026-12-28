@@ -26,7 +26,8 @@ const token = await fetch(auth + "/realms/novel-tracker/protocol/openid-connect/
   })
 }).then(r => r.json());
 assert.ok(token.access_token);
-let requests = 0, bytes = 0, serial = 0;
+let requests = 0, bytes = 0, serial = 0, uploads = 0;
+const uploadGroups = [];
 async function request(path, mutations) {
   const response = await fetch(api + path, {
     method: mutations ? "POST" : "GET", redirect: "error", signal: AbortSignal.timeout(60000),
@@ -39,6 +40,7 @@ async function request(path, mutations) {
   assert.equal(response.status, 200, path);
   const raw = await response.text();
   requests++;
+  if (mutations) uploads++;
   bytes += Buffer.byteLength(raw);
   return JSON.parse(raw);
 }
@@ -68,13 +70,14 @@ function counters() {
 }
 let size = 0, cursor = "0";
 async function measure(name, work) {
-  const start = counters(), first = requests, initial = bytes, times = [];
+  const start = counters(), first = requests, initial = bytes, firstUpload = uploads, times = [];
   for (let i = 0; i < 3; i++) {
     const t = performance.now();
     await work();
     times.push(performance.now() - t);
   }
   const end = counters();
+  if (uploads > firstUpload) uploadGroups.push({ size, name, firstUpload, endUpload: uploads });
   times.sort((a,b) => a-b);
   const updates = end.updates - start.updates;
   console.log([size, name, requests-first, times[1].toFixed(1), times[2].toFixed(1),
@@ -155,4 +158,28 @@ if (!process.env.EXPECT_NOOP_UPDATES) {
   assert.equal(sql("SELECT state ? 'appliedMutations' OR (state->'novels') ? 'book-0' FROM sync_states"), "f");
   assert.equal(sql("SELECT count(*) FROM sync_mutations WHERE mutation->>'novelId' = 'book-0'"), "0");
   assert.equal((await push([position(0, "b")])).cursor, deleted.cursor);
+}
+
+// Read once, outside the measured work. This isolated project has one
+// writer. Concurrent uploads within a pair belong to the same group.
+const events = docker("logs", project + "-api-1").split("\n")
+  .filter(line => line.includes('"api-client-request"'))
+  .map(line => JSON.parse(line))
+  .filter(row => row.route === API_ROUTES.pushMutations && row.method === "POST");
+if (events.some(row => row.upload) || !process.env.BENCHMARK_IMAGE) {
+  assert.equal(events.length, uploads, "Expected a profile for every upload, including seeds");
+  const columns = ["requestBytes", "responseBytes", "poolMs", "advisoryLockMs", "stateReadMs", "stateDecodeMs",
+    "prepareMs", "lookupMs", "mergeMs", "logWriteMs", "stateEncodeMs", "stateWriteMs", "commitMs", "responseEncodeMs"];
+  console.log(["books", "upload medians", ...columns].join("\t"));
+  for (const { size, name, firstUpload, endUpload } of uploadGroups) {
+    const rows = events.slice(firstUpload, endUpload).map(row => {
+      assert.ok(Number.isFinite(row.upload.advisoryLockMs) && Number.isFinite(row.upload.responseEncodeMs));
+      return { ...row, ...row.upload };
+    });
+    const medians = columns.map(key => {
+      const values = rows.map(row => row[key]).filter(Number.isFinite).sort((a, b) => a - b);
+      return values[Math.floor((values.length - 1) / 2)] ?? "-";
+    });
+    console.log([size, name, ...medians].join("\t"));
+  }
 }

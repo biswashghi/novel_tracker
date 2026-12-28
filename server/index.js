@@ -2,11 +2,13 @@ import { deleteSyncData } from "./delete-sync-data.js";
 import { catalogConfig, registerCatalog } from "./chapter-catalog.js";
 import { startCatalog } from "./chapter-worker.js";
 import Fastify from "fastify";
+import { ApiLogController, requestMetrics } from "./request-metrics.js";
+import { registerUpload } from "./sync-upload.js";
 import { readFile } from "node:fs/promises";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import pg from "pg";
 import { TOMBSTONE_RETENTION_MS } from "../src/lib/sync-core.js";
-import { MAX_MUTATION_JSON_BYTES, MAX_MUTATIONS_PER_BATCH, purgeLockedTombstones, pushMutations } from "./sync-push.js";
+import { MAX_MUTATION_JSON_BYTES, MAX_MUTATIONS_PER_BATCH, purgeLockedTombstones } from "./sync-push.js";
 import { parseSnapshotCursor, snapshotPage } from "./snapshot-pull.js";
 import {
   API_CLIENT_PLATFORM_HEADER,
@@ -22,6 +24,7 @@ import {
   readIdentityAdminConfig,
   revokeAppleToken
 } from "./identity-admin.js";
+import { databaseProbe } from "./readiness.js";
 import { runMigrations } from "./migrations.js";
 
 const { Pool } = pg;
@@ -50,7 +53,7 @@ const identityAdminConfig = readIdentityAdminConfig();
 // killed by an opaque body-size error before per-item validation runs. The
 // slack covers the JSON envelope around the array.
 const BODY_LIMIT_BYTES = MAX_MUTATIONS_PER_BATCH * MAX_MUTATION_JSON_BYTES + 64 * 1024;
-const app = Fastify({ logger: true, bodyLimit: BODY_LIMIT_BYTES });
+const app = Fastify({ logger: true, logController: new ApiLogController(), bodyLimit: BODY_LIMIT_BYTES });
 // pg removes disconnected idle clients itself. Without a listener the pool's
 // error event terminates Node before readiness can report the outage.
 database.on("error", (error) => {
@@ -101,9 +104,7 @@ app.addHook("onResponse", async (request, reply) => {
     apiVersion: request.apiVersion,
     clientVersion: request.apiClientVersion,
     clientPlatform: request.apiClientPlatform,
-    method: request.method,
-    route: request.routeOptions?.url || request.url.split("?", 1)[0],
-    statusCode: reply.statusCode
+    ...requestMetrics(request, reply)
   }, "API client request");
   if (!request.userSubject) return;
   try {
@@ -155,23 +156,7 @@ app.addHook("preHandler", async (request, reply) => {
 const catalog = catalogConfig(process.env);
 registerCatalog(app, database, catalog.sites, catalog.capacity);
 
-app.post(API_CONTRACTS.v1.endpoints.pushMutations.path, async (request, reply) => {
-  const mutations = Array.isArray(request.body?.mutations) ? request.body.mutations : null;
-  if (!mutations) return reply.code(400).send({ error: "mutations must be an array" });
-  if (mutations.length > MAX_MUTATIONS_PER_BATCH) return reply.code(413).send({ error: "mutation batch is too large" });
-  const client = await database.connect();
-  try {
-    await client.query("BEGIN");
-    const response = await pushMutations(client, request.userSubject, mutations);
-    await client.query("COMMIT");
-    return response;
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
-});
+registerUpload(app, database);
 
 app.get(API_CONTRACTS.v1.endpoints.pullSync.path, async (request) => {
   const snapshot = parseSnapshotCursor(request.query?.cursor);
@@ -255,12 +240,13 @@ app.delete(API_CONTRACTS.v1.endpoints.deleteAccount.path, async (request, reply)
 
 app.get("/health", async () => ({ ok: true, ...releaseInfo }));
 
+const checkDatabase = databaseProbe(database);
 app.get("/ready", async (_request, reply) => {
   if (!issuer || !audience || !jwks) {
     return reply.code(503).send({ ok: false, reason: "identity-config" });
   }
   try {
-    await database.query({ text: "SELECT 1", query_timeout: 2_000 });
+    await checkDatabase();
     return { ok: true, ...releaseInfo, schema: migrationState.latestVersion };
   } catch (error) {
     app.log.error(error, "Readiness database check failed");

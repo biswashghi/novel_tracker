@@ -1,0 +1,19 @@
+[Unit]
+Description=Sample Novel Tracker resource use and API performance
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/novel-tracker/scripts/monitor.py
+StateDirectory=novel-tracker-monitor
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=45s
+MemoryMax=96M
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StandardOutput=journal
+SyslogIdentifier=novel-tracker-monitor

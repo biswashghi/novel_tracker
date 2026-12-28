@@ -16,8 +16,8 @@ not succeed, resolves that push's image digest, and never rebuilds.
 Deployment updates only the `novel-tracker`
 Compose project and `/opt/shared-caddy/apps/novel-tracker.caddy`; it never recreates
 the proxy. It waits for Keycloak, configures the API audience mapper, repairs the
-known Chrome, Firefox, and Safari extension callbacks, installs the nightly backup
-and restore-verification timers, and verifies local/public readiness plus the
+known Chrome, Firefox, and Safari extension callbacks, installs the backup,
+restore-verification and monitoring timers, and verifies local/public readiness plus the
 expected Git commit reported by the running image.
 
 The local `scripts/deploy-vps.sh` is limited to validation and upload. The
@@ -131,6 +131,56 @@ connectivity, required identity configuration, the migration version, and the
 running app version/commit and current API version. Configure an external uptime
 monitor for readiness and OIDC discovery. The deployment smoke test is not
 continuous monitoring.
+
+Docker checks PostgreSQL over TCP and the API with BusyBox `wget` every
+30 seconds after startup. Both start with five-second probes. This cuts the
+nominal daily total from 20,160 to 5,760 probes. PostgreSQL now needs three
+consecutive failures (roughly 90 seconds) to be marked unhealthy. The API
+still tests the database on each readiness check. Concurrent probes share one
+query and the two-second deadline includes pool checkout. Healthy probes skip
+request logging. A failed probe emits `probe-failed`.
+
+## Host and sync monitoring
+
+Deployment enables `novel-tracker-monitor.timer`. Every five minutes a
+short-lived Python process reads Linux counters, Docker status, recent API
+logs and local backup metadata. It opens no port and makes no HTTP or database
+requests. Check the timer and look for two consecutive samples after deployment.
+
+```bash
+sudo systemctl list-timers novel-tracker-monitor.timer
+sudo journalctl -t novel-tracker-monitor --since '1 hour ago' -o cat
+sudo journalctl -t novel-tracker-monitor --since yesterday -p warning -o cat
+sudo journalctl -u novel-tracker-monitor.service -n 20
+```
+
+- The first sample establishes counters. Later samples include host non-idle
+  CPU (including I/O wait), available RAM, swap used, 60-second memory pressure,
+  free root disk space, default IPv4 interface traffic, drops and errors.
+  Compare TCP retransmits with `OutSegs` and `TCPSynRetrans` in each namespace.
+  Shared Caddy includes other sites. Container `cpuUsec` is the interval delta
+  and `memoryMiB` includes cgroup cache. Restarts are per container.
+- `requests` groups versioned API calls into push, pull and other. Each group
+  reports request and error counts plus nearest-rank p50 and p95 for available
+  durations and declared byte lengths. See [upload profiling](sync-performance.md).
+  Treat small counts and interrupted windows cautiously. The log scan covers
+  at most ten minutes and 10,000 lines from the current API container.
+- Warnings include less than 256 MiB available, disk at least 85% used,
+  failed probes, 5xx responses, unavailable or unhealthy containers, OOM kills,
+  incomplete monitoring and a failed or missing backup or one older than 36 hours.
+  Backup age uses local dumps with checksum sidecars. Keep the restore drill
+  and offsite verification. Warnings stay in the journal. External paging
+  requires a separate alert destination.
+- Only the latest counters persist in the root-only directory
+  `/var/lib/novel-tracker-monitor`. Aggregate history follows journal retention.
+  No payloads, account IDs, headers or raw URLs are copied into this history.
+  The timer can be stopped independently with
+  `sudo systemctl disable --now novel-tracker-monitor.timer`. A future deployment
+  re-enables it.
+
+Leave swap configuration to the host operator. If sustained memory pressure or
+OOM kills appear, inspect container growth before considering a small swap
+reserve on the shared host.
 
 ## API client adoption
 

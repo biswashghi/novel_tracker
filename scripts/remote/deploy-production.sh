@@ -64,6 +64,9 @@ prepare_release() {
     done
   fi
   sudo install -d -m 0755 "$APP_DIR" "$APP_DIR/infra" "$APP_DIR/scripts"
+  sudo install -m 0644 "$STAGE_DIR/novel-monitor.py" "$APP_DIR/scripts/monitor.py"
+  sudo install -m 0644 "$STAGE_DIR/novel-tracker-monitor.service" /etc/systemd/system/novel-tracker-monitor.service
+  sudo install -m 0644 "$STAGE_DIR/novel-tracker-monitor.timer" /etc/systemd/system/novel-tracker-monitor.timer
   sudo install -m 0644 "$STAGE_DIR/novel-compose.yml" "$APP_DIR/compose.yml"
   sudo install -m 0644 "$STAGE_DIR/novel-compose.production.yml" "$APP_DIR/compose.production.yml"
   sudo install -m 0644 "$STAGE_DIR/novel-keycloak-realm.json" "$APP_DIR/infra/keycloak-realm.json"
@@ -178,6 +181,7 @@ configure_services() {
   sudo install -m 0644 "$STAGE_DIR/novel-tracker-apple-secret.service" /etc/systemd/system/novel-tracker-apple-secret.service || return 1
   sudo install -m 0644 "$STAGE_DIR/novel-tracker-apple-secret.timer" /etc/systemd/system/novel-tracker-apple-secret.timer || return 1
   sudo systemctl daemon-reload || return 1
+  sudo systemctl enable --now novel-tracker-monitor.timer || return 1
   sudo systemctl enable --now novel-tracker-backup.timer || return 1
   sudo systemctl enable --now novel-tracker-backup-verify.timer || return 1
   # The timer's first calendar event may be weeks away. Start the oneshot now
