@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { useLocalLibrary } from "./fixtures/library.js";
 import { MAX_IMPORT_BYTES, exportNovelsJson, importNovelsJson } from "../src/lib/backup.js";
 import {
-  deleteNovel, getDeletedNovels, getNovels, getSyncState, linkNovel, prepareSyncForAccount, saveSyncState, updateNovel, upsertNovel
+  deleteNovel, getLibraryView, getNovels, getSyncState, linkNovel, prepareSyncForAccount, saveSyncState, updateNovel, upsertNovel
 } from "../src/lib/storage.js";
 
 useLocalLibrary();
@@ -216,7 +216,7 @@ test("importing a backup keeps unsynced deletes and only applies the values it s
   assert.equal(novel.status, "completed", "a backup without a status leaves it alone");
   assert.deepEqual(state.novels[kept.id].fields.notes.clock, notesClock, "an unchanged value is not re-stamped over newer edits elsewhere");
   assert.ok(state.pendingMutations.some((item) => item.type === "novel.delete" && item.novelId === gone.id), "the unsynced delete is still queued");
-  assert.deepEqual((await getDeletedNovels()).map((item) => item.id), [gone.id]);
+  assert.deepEqual((await getLibraryView()).deleted.map((item) => item.id), [gone.id]);
   assert.equal((await getNovels()).length, 1);
 });
 

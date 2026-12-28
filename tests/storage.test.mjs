@@ -7,7 +7,7 @@ import { chaptersRead } from "../src/lib/library-sort.js";
 import { exportNovelsJson, importNovelsJson } from "../src/lib/backup.js";
 import { normalizeUrl } from "../src/lib/novel-matching.js";
 import {
-  autoUpdateNovelProgress, deleteNovel, getDeletedNovels, getNovels, getSyncState, linkNovel, markAccountSynced,
+  autoUpdateNovelProgress, deleteNovel, getLibraryView, getNovels, getSyncState, linkNovel, markAccountSynced,
   normalizeRating, normalizeTags, prepareSyncForAccount, restoreNovel, saveSyncState, updateNovel, upsertNovel
 } from "../src/lib/storage.js";
 
@@ -204,7 +204,7 @@ test("a save rewrites only the novels that changed", async (t) => {
   assert.deepEqual(written.sort(), ["novel-tracker:library", `novel-tracker:novel:${read.id}`]);
 });
 
-test("getDeletedNovels lists restorable novels until restoreNovel brings them back", async () => {
+test("getLibraryView lists restorable novels until restoreNovel brings them back", async () => {
   const saved = await upsertNovel({
     title: "Gone Tomorrow",
     sourceSite: "royalroad.com",
@@ -213,12 +213,12 @@ test("getDeletedNovels lists restorable novels until restoreNovel brings them ba
     lastReadChapterLabel: "Chapter 3",
     tags: ["keep"]
   });
-  assert.deepEqual(await getDeletedNovels(), []);
+  assert.deepEqual((await getLibraryView()).deleted, []);
 
   await deleteNovel(saved.id);
   assert.deepEqual(await getNovels(), []);
 
-  const [deleted] = await getDeletedNovels();
+  const [deleted] = (await getLibraryView()).deleted;
   assert.equal(deleted.id, saved.id);
   assert.equal(deleted.title, "Gone Tomorrow");
   assert.equal(deleted.lastReadChapterLabel, "Chapter 3");
@@ -227,13 +227,13 @@ test("getDeletedNovels lists restorable novels until restoreNovel brings them ba
   assert.equal(Date.parse(deleted.restoreUntil) - Date.parse(deleted.deletedAt), 29 * 24 * 60 * 60 * 1000);
 
   await restoreNovel(saved.id);
-  assert.deepEqual(await getDeletedNovels(), []);
+  assert.deepEqual((await getLibraryView()).deleted, []);
   const [restored] = await getNovels();
   assert.equal(restored.id, saved.id);
   assert.equal(restored.lastReadChapterUrl, "https://www.royalroad.com/fiction/9/gone-tomorrow/chapter/3/three");
 });
 
-test("getDeletedNovels times the restore window from the delete's own clock", async () => {
+test("getLibraryView times the restore window from the delete's own clock", async () => {
   const DAY = 24 * 60 * 60 * 1000;
 
   const recent = await upsertNovel({
@@ -260,7 +260,7 @@ test("getDeletedNovels times the restore window from the delete's own clock", as
   state.novels["ghost"] = { id: "ghost", generation: 1, lifecycle: "deleted", fields: {}, chapterHistory: {}, headCheckpointId: "", deletedAt: { wallMs: Date.now(), logical: 0, actorId: "x" }, deletedAtMs: Date.now() };
   await saveSyncState(state);
 
-  const listed = await getDeletedNovels();
+  const listed = (await getLibraryView()).deleted;
   assert.deepEqual(listed.map((novel) => novel.title), ["Deleted Recently"]);
 });
 

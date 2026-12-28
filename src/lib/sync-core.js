@@ -366,13 +366,6 @@ export function createLocalMutation(state, { novelId, generation, type, payload,
   };
 }
 
-export function enqueueLocalMutation(state, draft, options) {
-  const mutation = createLocalMutation(state, draft, options);
-  const next = applyMutation(state, mutation, options);
-  next.pendingMutations.push(mutation);
-  return { state: next, mutation };
-}
-
 export function applyMutationBatch(state, mutations, options) {
   const next = clone(state);
   // A sequenced log is a lifecycle history. Sorting by wall clock can
@@ -384,12 +377,6 @@ export function applyMutationBatch(state, mutations, options) {
   for (const mutation of ordered) applyMutationTo(next, mutation, options);
   pruneAppliedMutations(next);
   return next;
-}
-
-export function purgeExpiredTombstones(inputState, now = Date.now()) {
-  const state = clone(inputState);
-  purgeExpiredTombstonesInPlace(state, now);
-  return state;
 }
 
 export function purgeExpiredTombstonesInPlace(state, now = Date.now()) {

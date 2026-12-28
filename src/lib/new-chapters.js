@@ -26,10 +26,6 @@ function sourceFor(novel) {
 /** Names of the sites checked for new chapters, for the settings caption. */
 export const NEW_CHAPTER_SITE_NAMES = Object.freeze(SITES.filter((site) => site.newChapters).map((site) => site.shortName || site.name));
 
-export function canCheckForNewChapters(novel) {
-  return Boolean(sourceFor(novel));
-}
-
 // Fallback for limited feeds that no longer contain the bookmark.
 function compareOrdinals(bookmark, newest, latest, updatedAt) {
   if (bookmark && newest && (bookmark.volume ?? null) === (newest.volume ?? null)) {
