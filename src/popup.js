@@ -6,16 +6,10 @@ import { readTabMetadata } from "./lib/site-parser-files.js";
 import { fillTrackingTag, TRACKING, trackingMode } from "./lib/tracking.js";
 import { isWorkNavigation, resumePoint } from "./sites/identity.js";
 import { siteRequestUrl } from "./lib/requests.js";
-import { groupLinkedNovels, lastReadRecord } from "./lib/linked-novels.js";
+import { icon, relativeTime, sendMessage } from "./lib/ui.js";
+import { readingWorks } from "./lib/linked-novels.js";
 
 const extensionApi = getExtensionApi();
-
-async function sendMessage(type, payload) {
-  const result = await extensionApi.runtime.sendMessage({ type, payload });
-  if (result?.error) throw new Error(result.error);
-  return result;
-}
-
 
 const form = document.querySelector("#novel-form");
 const sitePill = document.querySelector("#site-pill");
@@ -70,30 +64,6 @@ assertRequiredDom();
 /* =========================================================
    SVG
 ========================================================= */
-
-function icon(name, className = "") {
-  const svg = document.createElementNS(
-    "http://www.w3.org/2000/svg",
-    "svg"
-  );
-
-  svg.setAttribute("aria-hidden", "true");
-
-  if (className) {
-    svg.setAttribute("class", className);
-  }
-
-  const use = document.createElementNS(
-    "http://www.w3.org/2000/svg",
-    "use"
-  );
-
-  use.setAttribute("href", `#i-${name}`);
-
-  svg.append(use);
-
-  return svg;
-}
 
 /* =========================================================
    TAB + METADATA
@@ -185,17 +155,6 @@ function showTracking(url) {
 
 const CONTINUE_LIMIT = 3;
 
-function relativeTime(value) {
-  const minutes = Math.floor((Date.now() - new Date(value).getTime()) / 60000);
-  if (!Number.isFinite(minutes)) return "";
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return days < 30 ? `${days}d ago` : new Date(value).toLocaleDateString();
-}
-
 function isWebUrl(value) {
   try {
     return ["http:", "https:"].includes(new URL(value).protocol);
@@ -275,14 +234,9 @@ async function showContinueReading({ pageReadable, currentNovelId = "", library 
 
   // One entry per work: a linked site shares its card's status and the
   // entry continues on whichever site was read last.
-  const recent = groupLinkedNovels(novels)
+  const recent = readingWorks(novels)
     .filter(({ status }) => status !== "completed" && status !== "dropped")
-    .map(({ linked, ...root }) => ({
-      ...lastReadRecord([root, ...linked]),
-      group: [root, ...linked],
-      title: root.title,
-      coverImageUrl: root.coverImageUrl
-    }))
+    .map(({ group, continueFrom, title, coverImageUrl }) => ({ ...continueFrom, group, title, coverImageUrl }))
     .filter(({ group, lastReadChapterUrl }) => !group.some((novel) => novel.id === currentNovelId) && isWebUrl(lastReadChapterUrl))
     .sort((left, right) => new Date(right.updatedAt) - new Date(left.updatedAt))
     .slice(0, CONTINUE_LIMIT);
@@ -532,10 +486,17 @@ function openLibrary() {
   extensionApi.runtime.openOptionsPage();
 }
 
-openLibraryButton.addEventListener(
-  "click",
-  openLibrary
-);
+openLibraryButton.addEventListener("click", openLibrary);
+
+if (isSafariExtension()) {
+  const reviewSync = document.querySelector("#review-sync");
+  reviewSync.addEventListener("click", openLibrary);
+  // An app sign-in can wait for permission to merge Safari's local books.
+  // Keep bookmarking available even when the shared keychain is offline.
+  sendMessage("novel-tracker:account-status").then(({ account }) => {
+    reviewSync.hidden = !account?.sharedPending;
+  }).catch(() => {});
+}
 
 /* =========================================================
    START

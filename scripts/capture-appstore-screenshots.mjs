@@ -369,9 +369,8 @@ function coverSvg(id, title) {
 </svg>`;
 }
 
-// options.js talks to the background service worker and would otherwise render
-// an error banner and the wrong signed-out button states. Storage is left
-// undefined so storage.js falls back to localStorage and reads the seed.
+// The library reads the seed page's localStorage and asks the stubbed
+// background worker for the signed-out account state.
 function captureHarness(optionsHtml) {
   const stub = `    <meta name="apple-mobile-web-app-capable" content="yes">
     <script>
@@ -442,10 +441,11 @@ function captureHarness(optionsHtml) {
         }
         const edit = params.get("edit");
         if (edit && card(edit)) {
-          // The class the Edit button sets, without focusing a field, so
-          // no software keyboard covers the form.
+          // The edit action builds the form lazily. Dismiss the keyboard
+          // before positioning the card for the screenshot.
           card(edit).querySelector('.card-toggle[aria-expanded="false"]')?.click();
-          card(edit).classList.add("editing");
+          card(edit).querySelector('[data-action="edit"]').click();
+          document.activeElement?.blur();
           reveal(card(edit));
         }
         if (params.has("appearance")) {
@@ -516,7 +516,10 @@ function popupHarness(popupHtml, novels, firstSave = false) {
     metadata.lastReadChapterUrl = metadata.novelHomeUrl + "/chapter/212";
     metadata.lastReadChapterLabel = "Chapter 212: Ash and Ledger";
   }
+  // The popup migrates the seed to an index and individual book records,
+  // then reads them back. Keep first-save and returning-reader shots isolated.
   const stub = `    <script>
+      const books = new Map([["novel-tracker:novels", ${JSON.stringify(novels)}]]);
       window.browser = {
         tabs: { query: async () => [{ id: 1, url: ${JSON.stringify(metadata.lastReadChapterUrl)} }] },
         scripting: {
@@ -526,8 +529,13 @@ function popupHarness(popupHtml, novels, firstSave = false) {
         },
         storage: {
           local: {
-            get: async () => ({ "novel-tracker:novels": ${JSON.stringify(novels)} }),
-            set: async () => undefined
+            async get(keys) {
+              return Object.fromEntries([].concat(keys).map(key => [key, structuredClone(books.get(key))]));
+            },
+            async set(items) {
+              for (const [key, value] of Object.entries(items)) books.set(key, structuredClone(value));
+            },
+            async remove(keys) { for (const key of [].concat(keys)) books.delete(key); }
           }
         },
         runtime: {
@@ -973,12 +981,16 @@ async function captureBrowser(device, shots, state) {
       await page.goto(`${ORIGIN}/seed.html`);
       await page.waitForURL(`${ORIGIN}/${shot.path}`);
       if (shot.path.startsWith("chapter.html") || shot.path === "save.html") {
-        await page
-          .frameLocator("iframe")
-          .locator("#save-button:not([disabled])")
-          .waitFor();
+        const popup = page.frameLocator("iframe");
+        await popup.locator("#save-button:not([disabled])").waitFor();
+        const existing = await popup.locator("body.existing-novel").isVisible();
+        const firstSave = shot.path === "save.html";
+        if (existing === firstSave) {
+          throw Error(`Unexpected saved-book state in ${shot.path}`);
+        }
       } else {
         await page.waitForSelector("html[data-capture-ready]");
+        if (shot.name === "edit") await page.locator('#library .editing input[name="title"]').waitFor();
       }
       // The follow script polls, so the network never idles; wait for covers
       // (lazy ones in a closed list never load, so they are skipped).
@@ -1135,6 +1147,7 @@ async function main() {
       );
       if (device.key === "iphone") shots.splice(0, opening.length, ...opening);
       if (device.key === "ipad") shots = [...wideGallery, { name: "app", app: true }];
+      if (device.key === "mac" && layoutsOnly) shots.unshift(opening[0]);
       if (device.key === "mac" && !layoutsOnly && !previewDesktop)
         shots = [...wideGallery, { name: "history", path: "capture.html?history=n1" }];
       if (previewDesktop) shots = browserGallery;

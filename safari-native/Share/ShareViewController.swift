@@ -52,7 +52,7 @@ final class ShareViewController: UIViewController {
             lastReadChapterLabel: page["lastReadChapterLabel"] as? String ?? "",
             novelHomeUrl: page["novelHomeUrl"] as? String,
             coverImageUrl: page["coverImageUrl"] as? String,
-            isChapterPage: page["isChapterPage"] as? Bool,
+            isChapterPage: page["ready"] as? Bool == true ? page["isChapterPage"] as? Bool : false,
             titleTyped: title.isEmpty
         )
     }
@@ -307,6 +307,7 @@ private struct ShareForm: View {
         dates.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         chapter.readAt = dates.string(from: Date())
         do {
+            guard !subject.isEmpty, try SharedSession.read()?["subject"] as? String == subject else { throw SharedSession.Invalid() }
             try SharedSave(subject: subject, chapter: chapter).store()
         } catch {
             problem = error.localizedDescription
@@ -318,7 +319,7 @@ private struct ShareForm: View {
             "chapterUrl": chapter.lastReadChapterUrl, "source": "share", "at": chapter.readAt
         ])
         if let status, chapter.isChapterPage != false {
-            try? LastTrackedStore.write(status)
+            try? LastTrackedStore.write(status, for: subject)
             WidgetCenter.shared.reloadAllTimelines()
         }
         saved = true

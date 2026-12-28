@@ -38,11 +38,11 @@ function safariNativePlatform(runtime) {
     async sharedSession() {
       return (await request({ type: "novel-tracker.auth.get" }))?.session || null;
     },
-    async storeSharedSession(session) {
-      await request({ type: "novel-tracker.auth.store", session });
+    async storeSharedSession(session, expected = null) {
+      await request({ type: "novel-tracker.auth.store", session, expected });
     },
-    async clearSharedSession() {
-      await request({ type: "novel-tracker.auth.clear" });
+    async clearSharedSession(expected) {
+      await request({ type: "novel-tracker.auth.clear", expected });
     }
   };
 }

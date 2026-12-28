@@ -35,18 +35,20 @@ export function readIdentityAdminConfig(env = process.env) {
   };
 }
 
-async function formPost(url, body, headers = {}) {
+async function formPost(url, body, signal) {
   return fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
+    signal,
+    headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(body).toString()
   });
 }
 
-export async function adminAccessToken(config) {
+export async function adminAccessToken(config, signal) {
   const response = await formPost(
     `${config.baseUrl}/realms/${config.realm}/protocol/openid-connect/token`,
-    { grant_type: "client_credentials", client_id: config.clientId, client_secret: config.clientSecret }
+    { grant_type: "client_credentials", client_id: config.clientId, client_secret: config.clientSecret },
+    signal
   );
   if (!response.ok) {
     throw new Error(`Keycloak admin authentication failed (${response.status})`);
@@ -106,10 +108,11 @@ export async function revokeAppleToken(appleConfig, token) {
 }
 
 export async function deleteIdentityUser(config, subject) {
-  const token = await adminAccessToken(config);
+  const signal = AbortSignal.timeout(10_000);
+  const token = await adminAccessToken(config, signal);
   const response = await fetch(
     `${config.baseUrl}/admin/realms/${config.realm}/users/${encodeURIComponent(subject)}`,
-    { method: "DELETE", headers: { authorization: `Bearer ${token}` } }
+    { method: "DELETE", signal, headers: { authorization: `Bearer ${token}` } }
   );
   // Already gone is the desired end state, not an error.
   if (response.status === 404) return { deleted: false, reason: "not-found" };

@@ -134,13 +134,39 @@ test('sorting preserves a draft and clearing search restores the full library', 
   await page.locator('#sort').selectOption('title');
   await expect(titles).toHaveText(['Alpha', 'Beta', 'Gamma']);
   await expect(input).toHaveValue('Draft title');
-  await card.locator('[data-action="cancel"]').click();
-  await expect(input).toHaveCount(0);
   const search = page.locator('#search');
   await search.fill('Beta');
   await expect(titles).toHaveText(['Beta']);
+  await page.evaluate(() => chrome.runtime.sendMessage({
+    type: 'novel-tracker:library-upsert',
+    payload: { title: 'Beta extra', sourceSite: 'another.test', lastReadChapterUrl: 'https://another.test/book' }
+  }));
+  await expect(titles).toHaveText(['Beta', 'Beta extra']);
   await search.fill('no such book');
   await expect(titles).toHaveCount(0);
   await search.clear();
-  await expect(titles).toHaveText(['Alpha', 'Beta', 'Gamma']);
+  await expect(titles).toHaveText(['Alpha', 'Beta', 'Beta extra', 'Gamma']);
+  await expect(input).toHaveValue('Draft title');
+  await card.locator('[data-action="cancel"]').click();
+  await expect(input).toHaveCount(0);
+});
+
+test('editing notes preserves the draft across search and a newer chapter on save', async ({ context, extensionId, serviceWorker }) => {
+  const { sitePage, optionsPage, card } = await trackAtChapter7({ context, extensionId, serviceWorker });
+  await card.locator('.card-toggle').click();
+  await card.locator('[data-action="edit"]').click();
+  const notes = card.getByLabel('Notes', { exact: true });
+  await notes.fill('Only notes changed');
+  await optionsPage.locator('#search').fill('No such work');
+  await expect(card).toHaveCount(0);
+  await optionsPage.locator('#search').clear();
+  await expect(notes).toHaveValue('Only notes changed');
+  await sitePage.goto(chapterUrl(8));
+  await expect.poll(() => serviceWorker.evaluate(async () =>
+    JSON.stringify(await chrome.storage.local.get(null)))).toContain('/test-fiction/8');
+  await card.locator('button[type=submit]').click();
+  await expect(card.locator('.chapter-pill')).toHaveText(/Chapter 8/);
+  await expect(card.locator('details.history summary')).toContainText('History (2)');
+  await card.locator('[data-action="edit"]').click();
+  await expect(notes).toHaveValue('Only notes changed');
 });

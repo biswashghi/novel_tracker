@@ -61,8 +61,11 @@ test('a linked site that publishes first shows on the card, counted once in the 
   await page.locator('#search').fill('wattpad');
   const resume = page.locator('.card [data-action="open"]');
   await expect(resume).toHaveAttribute('title', wattpad(52));
-  await context.route('https://**', (route) => route.fulfill({ contentType: 'text/html', body: '<p>Chapter</p>' }));
-  const opened = context.waitForEvent('page');
+  // Chromium may start a new tab's first navigation before routing attaches.
+  // The library-flow suite covers tab creation. Verify the linked destination here.
+  await page.evaluate(() => {
+    window.open = (...args) => { window.continueRequest = args; };
+  });
   await resume.click();
-  await expect(await opened).toHaveURL(wattpad(52));
+  expect(await page.evaluate(() => window.continueRequest)).toEqual([wattpad(52), '_blank', 'noopener,noreferrer']);
 });

@@ -85,7 +85,9 @@ local state). Switching back to an account whose checksum still matches queues
 nothing and resumes from that cursor. Otherwise the queued snapshot uses
 mutation ids derived from the account, novel, and content
 (`link:<subject>:<novelId>:<hash>`), so receipts acknowledge the unchanged
-parts instead of re-applying them.
+parts instead of re-applying them. Group fields by their original edit clock
+and send each group separately. The initial create includes the identity
+fields needed for matching. A recent read must not re-date a note or rating.
 
 ### Rejections
 
@@ -151,6 +153,33 @@ A new synced field therefore needs no protocol version. Ship the server first,
 then the client that writes the field, and add the name to `FIELD_NAMES` in the
 version that should display it.
 
+### Local recovery and ordering
+
+The client measures each complete mutation as UTF-8 JSON before batching.
+Oversize and rejected changes are retained locally for review and retry.
+A rejected create holds its dependent reads. Correcting and saving that
+book retries those changes, except for operations from a stale generation.
+Deleted books do not show an error. Undo brings back any pending correction.
+An edit made during upload waits for the next pass. Missing receipts for the
+submitted batch and a reset during confirmation still require a retry.
+
+JSON backups include optional `unsyncedChanges`. A local recovery copy survives
+an account switch or editing a restored book. Import keeps copies for later,
+and can explicitly recover notes, ratings, tags, status and reads on matching
+backup rows. It never executes a saved delete or restore.
+
+A new checkpoint without a book receives
+`missing-novel`. On an active book, v1 maps creates, field edits and reads to
+the canonical generation. This includes clients that restored a book offline.
+An outdated delete or duplicate restore gets a receipt and canonical state
+without advancing the log or changing the book.
+The `chapterLabelOverride` field carries an event ID and a replacement label
+so a correction does not create another read.
+
+Apply log pages in server sequence order. Field clocks still determine which
+value wins within a generation. A delayed edit can have an earlier clock
+than the restore that made it valid.
+
 ### History floor
 
 Chapter history is capped per novel by a replicated floor, the `historyFloor`
@@ -178,7 +207,8 @@ count can drop to the remaining history.
 ### `state` and `appliedMutations`
 
 `state` is the full canonical blob and is **omitted** when a batch applied no
-changes (a duplicate replay or an all-rejected batch), so steady-state polling
+changes (a duplicate replay or an all-rejected batch) except when
+returning the winning book after an obsolete lifecycle operation, so steady-state polling
 stays small. Clients must still adopt `novelIdMappings` from a response that
 carries no `state`, but not its `cursor`: that is the account's latest
 sequence, which can include other devices' changes the response doesn't carry,
@@ -216,6 +246,12 @@ rewritten as ordinary mutations in pages of whole novels:
   catches up;
 - a `novel.delete` at `deletedAt` for a tombstone.
 
+Snapshot pages include `snapshot: true`. Updated clients replace the local
+projection only after reading every page, then replay pending local work.
+Both log and snapshot responses can carry `libraryId`, the server state ID.
+After a change of ID, restart at the initial cursor and repopulate from the
+device. An ordinary empty page at the same cursor leaves local records alone.
+
 Their ids start with `snapshot:`, the intermediate cursors with `snapshot:`
 too, and the last page returns the sequence the state was read at, so the
 client continues with the log. Mutations that also appear in the log after
@@ -232,6 +268,14 @@ between runs.
 
 ## `DELETE /v1/account`
 
+Before deleting the identity, the server places a one-day deletion marker
+under the same lock that serializes pushes. The data changes and marker commit
+when the identity provider confirms deletion. The admin requests share a
+ten-second timeout. Failure rolls back the database changes and releases
+waiting pushes. After success a late push receives HTTP 409.
+The marker contains a subject digest and expiry, separate from API usage.
+The data-only reset does not place a marker.
+
 Deletes the account itself. Required by App Store guideline 5.1.1(v), which
 does not accept deactivating or disconnecting as a substitute.
 
@@ -242,8 +286,8 @@ Steps run in this order, chosen for their failure modes:
    `appleid.apple.com/auth/revoke`. Apple requires this on account deletion, and
    the stored token becomes unreadable once the user is gone — so it goes first.
    A token Apple already rejects (`invalid_grant`) counts as revoked.
-2. Erase the synced data, as above.
-3. Delete the Keycloak user through the admin API.
+2. Stage deletion of the synced data inside the subject transaction.
+3. Delete the Keycloak user through the admin API and commit the transaction.
 
 The identity is removed **last** on purpose: any earlier failure leaves the
 reader still signed in and able to retry the whole request, whereas deleting the
@@ -256,8 +300,8 @@ than performing a partial deletion that silently leaves the account alive.
 ## Lifecycle rules
 
 The API must retain accepted mutations for idempotency, retain delete
-tombstones for 30 days, and reject non-restore mutations targeting a deleted
-or prior generation. The server must use the same `sync-core` merge rules as
+tombstones for 30 days, and prevent non-restore mutations from reviving a
+deleted book or an old delete from removing a restored book. The server must use the same `sync-core` merge rules as
 the extension; it must not replace a complete novel document.
 
 ## API lifecycle rules

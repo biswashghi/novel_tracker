@@ -42,3 +42,14 @@ test("WEBTOON's episode list drops early-access episodes and refuses a partial o
   assert.deepEqual(parseEpisodes(list([episode(1)], 30), url, now), []);
   assert.deepEqual(parseEpisodes(list([episode(1, undefined, 96)]), url, now), []);
 });
+
+for (const [title, episode, expected] of [["95-share", "3-share", "3"], [0, 3, ""], [95, 0, ""], ["12345678901", 3, ""], [95, "12345678", ""]]) {
+  test(`WEBTOON parser and identity agree for title ${title}, episode ${episode}`, () => {
+    const url = viewer("www.webtoons.com", title, episode);
+    const page = extractPageMetadataFromRoot(createRoot({ selectors: {
+      'meta[property="og:title"]': "Test Book - Ep. 3", "h1.subj_episode": "Ep. 3", "#_imageList": {}
+    } }), url);
+    assert.equal(site.identity.chapter(url), expected);
+    assert.equal(page.novelHomeUrl?.includes("list?title_no=95") || false, Boolean(expected));
+  });
+}

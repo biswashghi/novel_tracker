@@ -102,8 +102,9 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
     }
 
     func deleteAccount() async throws {
+        guard let subject else { throw OAuthError.notSignedIn }
         let token = try await accessToken()
-        let subject = subject
+        guard self.subject == subject, session?["accessToken"] as? String == token else { throw OAuthError.notSignedIn }
         var request = URLRequest(url: URL(string: "\(apiBaseURL)/\(apiVersion)/account")!)
         request.httpMethod = "DELETE"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -115,11 +116,10 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
         request.setValue(Self.clientPlatform, forHTTPHeaderField: "X-Novel-Tracker-Client-Platform")
         let (_, response) = try await URLSession.shared.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else { throw OAuthError.deletion }
-        // The account is gone server-side; the local session must go too, or
-        // the app would keep showing a signed-in state for it.
-        try? SharedSession.clear()
-        sessionChanged()
-        if let subject { eraseLibrary(of: subject) }
+        eraseLibrary(of: subject)
+        if self.subject == subject, session?["accessToken"] as? String == token {
+            try signOut()
+        }
     }
 
     /// Everything this device keeps for a deleted account.
@@ -155,7 +155,10 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
         session["accessToken"] = refreshed
         session["refreshToken"] = tokens["refresh_token"] as? String ?? refresh
         session["expiresAt"] = expiry(tokens)
-        try? SharedSession.write(session)
+        guard self.subject == session["subject"] as? String,
+              self.session?["refreshToken"] as? String == refresh,
+              self.session?["accessToken"] as? String == access else { throw OAuthError.notSignedIn }
+        try SharedSession.write(session)
         return refreshed
     }
 

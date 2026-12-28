@@ -21,6 +21,10 @@ final class LibraryHost: NSObject {
     private let files: URL
     private let siteHosts: [String]
     private var accountDeleted = false
+    private var siteRequests: [String: Task<Void, Never>] = [:]
+#if os(macOS)
+    private var destinations: [ObjectIdentifier: URL] = [:]
+#endif
     private var downloads: [ObjectIdentifier: URL] = [:]
 
     private lazy var siteSession: URLSession = {
@@ -130,7 +134,7 @@ extension LibraryHost {
             case "snapshot":
                 // A late one must not bring a signed-out reader's titles back.
                 guard AppAccount.shared.subject == subject, let text = body["snapshot"] as? String else { return reply(false, nil) }
-                try JSONDecoder().decode(ReadingSnapshot.self, from: Data(text.utf8)).save()
+                try JSONDecoder().decode(ReadingSnapshot.self, from: Data(text.utf8)).save(for: subject)
                 WidgetCenter.shared.reloadAllTimelines()
                 reply(true, nil)
 #if os(iOS)
@@ -144,6 +148,9 @@ extension LibraryHost {
 #else
             case "shared.list": reply([Any](), nil)
 #endif
+            case "cancelFetch":
+                if let id = body["id"] as? String { siteRequests[id]?.cancel() }
+                reply(true, nil)
             case "fetch":
                 fetchFromSite(body, reply: reply)
             case "message":
@@ -160,18 +167,26 @@ extension LibraryHost {
     private func answerNative(_ message: [String: Any], reply: @escaping (Any?, String?) -> Void) throws {
         switch message["type"] as? String {
         case "novel-tracker.auth.get":
-            reply(["session": try SharedSession.read().map { $0 as Any } ?? NSNull()], nil)
+            guard let session = try SharedSession.read(), session["subject"] as? String == subject else {
+                return reply(["session": NSNull()], nil)
+            }
+            reply(["session": session], nil)
         case "novel-tracker.auth.store":
             // A refresh that finishes after signing out must not undo it.
             guard let session = message["session"] as? [String: Any], session["subject"] as? String == subject,
                   AppAccount.shared.subject == subject else { return reply(["error": "The app signed out"], nil) }
+            try SharedSession.checkExpected(message)
             try SharedSession.write(session)
             reply(["stored": true], nil)
         case "novel-tracker.auth.clear":
-            if AppAccount.shared.subject == subject { try AppAccount.shared.signOut() }
+            if AppAccount.shared.subject == subject {
+                try SharedSession.checkExpected(message)
+                try AppAccount.shared.signOut()
+            }
             if accountDeleted { AppAccount.shared.eraseLibrary(of: subject) }
             reply(["cleared": true], nil)
         case "novel-tracker.http.request":
+            guard AppAccount.shared.subject == subject else { return reply(["error": "The app signed out"], nil) }
             let deletesAccount = message["method"] as? String == "DELETE" && (message["url"] as? String)?.hasSuffix("/account") == true
             NativeHTTP.send(message) { [weak self] response in
                 DispatchQueue.main.async {
@@ -185,24 +200,41 @@ extension LibraryHost {
     }
 
     private func fetchFromSite(_ body: [String: Any], reply: @escaping (Any?, String?) -> Void) {
-        guard let url = (body["url"] as? String).flatMap(URL.init(string:)), mayRead(url) else {
+        guard let id = body["id"] as? String, siteRequests[id] == nil,
+              let url = (body["url"] as? String).flatMap(URL.init(string:)), mayRead(url) else {
             return reply(["error": "This site isn't supported"], nil)
         }
         var request = URLRequest(url: url)
         for (name, value) in body["headers"] as? [String: String] ?? [:] { request.setValue(value, forHTTPHeaderField: name) }
-        siteSession.dataTask(with: request) { data, response, error in
-            var result: [String: Any] = ["error": error?.localizedDescription ?? "The site didn't answer"]
-            if let response = response as? HTTPURLResponse {
-                let headers = Dictionary(uniqueKeysWithValues: response.allHeaderFields.map { ("\($0)".lowercased(), "\($1)") })
-                let redirected = (300..<400).contains(response.statusCode) && response.statusCode != 304
-                result = redirected ? ["error": "The site redirected the request"] : [
-                    "status": response.statusCode,
-                    "headers": headers.filter { ["content-type", "etag", "last-modified", "retry-after"].contains($0.key) },
-                    "body": String(decoding: data ?? Data(), as: UTF8.self)
-                ]
+        siteRequests[id] = Task {
+            defer { siteRequests[id] = nil }
+            do {
+                let (status, headers, text) = try await Self.readPage(request, in: siteSession)
+                reply(["status": status, "headers": headers, "body": text], nil)
+            } catch {
+                reply(["error": error.localizedDescription], nil)
             }
-            DispatchQueue.main.async { reply(result, nil) }
-        }.resume()
+        }
+    }
+
+    private nonisolated static func readPage(_ request: URLRequest, in session: URLSession) async throws -> (Int, [String: String], String) {
+        let limit = 2 * 1024 * 1024
+        let (bytes, response) = try await session.bytes(for: request)
+        defer { bytes.task.cancel() }
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if (300..<400).contains(http.statusCode), http.statusCode != 304 { throw URLError(.httpTooManyRedirects) }
+        guard response.expectedContentLength <= limit else { throw URLError(.dataLengthExceedsMaximum) }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(byte)
+        }
+        try Task.checkCancellation()
+        var headers: [String: String] = [:]
+        for field in ["content-type", "etag", "last-modified", "retry-after"] {
+            headers[field] = http.value(forHTTPHeaderField: field)
+        }
+        return (http.statusCode, headers, String(decoding: data, as: UTF8.self))
     }
 }
 
@@ -293,12 +325,24 @@ extension LibraryHost: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         share.popoverPresentationController?.sourceRect = CGRect(x: webView.bounds.maxX - 60, y: 60, width: 1, height: 1)
         presenter?.present(share, animated: true)
 #else
-        NSWorkspace.shared.activateFileViewerSelecting([file])
+        guard let destination = destinations.removeValue(forKey: ObjectIdentifier(download)) else {
+            try? FileManager.default.removeItem(at: file)
+            return
+        }
+        do {
+            try BackupFile.commit(file, to: destination)
+            NSWorkspace.shared.activateFileViewerSelecting([destination])
+        } catch {
+            show(message: "Could not export your library: \(error.localizedDescription)") {}
+        }
 #endif
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-        downloads.removeValue(forKey: ObjectIdentifier(download))
+        if let file = downloads.removeValue(forKey: ObjectIdentifier(download)) { try? FileManager.default.removeItem(at: file) }
+#if os(macOS)
+        destinations.removeValue(forKey: ObjectIdentifier(download))
+#endif
         show(message: "Could not export your library: \(error.localizedDescription)") {}
     }
 
@@ -334,10 +378,11 @@ extension LibraryHost: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         panel.nameFieldStringValue = suggestedFilename
         panel.begin { result in
             guard result == .OK, let file = panel.url else { return completionHandler(nil) }
-            // The panel already asked about replacing; a download won't overwrite.
-            try? FileManager.default.removeItem(at: file)
-            self.downloads[ObjectIdentifier(download)] = file
-            completionHandler(file)
+            // Keep any existing backup intact until the entire download succeeds.
+            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            self.destinations[ObjectIdentifier(download)] = file
+            self.downloads[ObjectIdentifier(download)] = temporary
+            completionHandler(temporary)
         }
     }
 

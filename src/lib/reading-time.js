@@ -20,7 +20,7 @@ function timedChapters(novel) {
 export function addReadingTime(record = {}, { novelId, url, seconds, now = new Date() }) {
   const added = Math.min(MAX_SECONDS_PER_REPORT, Math.max(0, Math.floor(Number(seconds) || 0)));
   if (!added || !novelId) return record;
-  const cutoff = dayKey(new Date(now.getTime() - KEEP_DAYS * 24 * 60 * 60 * 1000));
+  const cutoff = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - KEEP_DAYS));
   const days = Object.fromEntries(Object.entries(record.days || {}).filter(([day]) => day >= cutoff));
   const today = dayKey(now);
   days[today] = (days[today] || 0) + added;
@@ -53,4 +53,36 @@ export function formatMinutes(minutes) {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   return rest ? `${hours} h ${rest} min` : `${hours} h`;
+}
+
+// Keep daily totals but forget chapter URLs once their book is no longer restorable.
+export function pruneReadingTime(record, library) {
+  if (!record?.novels) return record;
+  const keep = new Set(library.map(({ id }) => id));
+  const entries = Object.entries(record.novels);
+  const retained = entries.filter(([id]) => keep.has(id));
+  return entries.length === retained.length ? record : { ...record, novels: Object.fromEntries(retained) };
+}
+
+// Move device-only pace samples with the server's ID mapping. Daily totals
+// already include both rows and must not be counted a second time.
+export function remapReadingTime(record, mappings) {
+  if (!record?.novels) return record;
+  let novels;
+  for (const { localNovelId: from, canonicalNovelId: to } of mappings) {
+    if (from === to || !Object.hasOwn(novels || record.novels, from)) continue;
+    novels ||= { ...record.novels };
+    const local = novels[from];
+    const previous = novels[to];
+    const times = new Map();
+    for (const { url, seconds } of [...timedChapters(previous), ...timedChapters(local)]) {
+      times.set(url, (times.get(url) || 0) + seconds);
+    }
+    novels[to] = {
+      seconds: (previous?.seconds || 0) + (local.seconds || 0),
+      chapters: [...times].slice(-PACE_CHAPTERS).map(([url, seconds]) => ({ url, seconds }))
+    };
+    delete novels[from];
+  }
+  return novels ? { ...record, novels } : record;
 }

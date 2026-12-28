@@ -27,58 +27,33 @@ test("computeReadingStats counts novels by status", () => {
   assert.equal(stats.completedCount, 2);
 });
 
-test("computeReadingStats counts chapters read within the last week and month", () => {
-  const now = new Date("2026-06-15T12:00:00.000Z");
-  const stats = computeReadingStats([
-    novel({
-      chapterHistory: [
-        { readAt: daysAgo(now, 1) },
-        { readAt: daysAgo(now, 3) },
-        { readAt: daysAgo(now, 10) },
-        { readAt: daysAgo(now, 45) }
-      ]
-    })
-  ], { now });
+function statsForReads(offsets) {
+  const now = new Date(2026, 5, 15, 12);
+  const chapterHistory = offsets.map((offset) => ({ readAt: daysAgo(now, offset) }));
+  return computeReadingStats([novel({ chapterHistory })], { now });
+}
 
-  assert.equal(stats.chaptersThisWeek, 2);
-  assert.equal(stats.chaptersThisMonth, 3);
-  assert.equal(stats.totalChaptersLogged, 4);
-});
+for (const { name, offsets, week, month } of [
+  { name: "counts recent chapters", offsets: [1, 3, 10, 45], week: 2, month: 3 },
+  { name: "ignores future chapters in both windows", offsets: [-2], week: 0, month: 0 }
+]) {
+  test(`computeReadingStats ${name}`, () => {
+    const stats = statsForReads(offsets);
+    assert.equal(stats.chaptersThisWeek, week);
+    assert.equal(stats.chaptersThisMonth, month);
+    assert.equal(stats.totalChaptersLogged, offsets.length);
+  });
+}
 
-test("computeReadingStats ignores future-dated entries", () => {
-  const now = new Date("2026-06-15T12:00:00.000Z");
-  const stats = computeReadingStats([
-    novel({ chapterHistory: [{ readAt: daysAgo(now, -2) }] })
-  ], { now });
-
-  assert.equal(stats.chaptersThisWeek, 0);
-  assert.equal(stats.chaptersThisMonth, 0);
-});
-
-test("computeReadingStats finds a streak of consecutive reading days, counting today as current even with no entry yet", () => {
-  const now = new Date("2026-06-15T09:00:00.000Z");
-  const stats = computeReadingStats([
-    novel({
-      chapterHistory: [
-        { readAt: daysAgo(now, 1) },
-        { readAt: daysAgo(now, 2) },
-        { readAt: daysAgo(now, 3) },
-        { readAt: daysAgo(now, 5) }
-      ]
-    })
-  ], { now });
-
-  assert.equal(stats.streakDays, 3);
-});
-
-test("computeReadingStats resets the streak to zero once a day is skipped", () => {
-  const now = new Date("2026-06-15T09:00:00.000Z");
-  const stats = computeReadingStats([
-    novel({ chapterHistory: [{ readAt: daysAgo(now, 2) }] })
-  ], { now });
-
-  assert.equal(stats.streakDays, 0);
-});
+for (const { name, offsets, days } of [
+  { name: "continues from yesterday before today's first read", offsets: [1, 2, 3, 5], days: 3 },
+  { name: "resets after skipping yesterday", offsets: [2], days: 0 },
+  { name: "counts multiple reads on one day once", offsets: [0, 0, 1], days: 2 }
+]) {
+  test(`the reading streak ${name}`, () => {
+    assert.equal(statsForReads(offsets).streakDays, days);
+  });
+}
 
 test("computeReadingStats handles an empty library", () => {
   const stats = computeReadingStats([]);
@@ -140,5 +115,21 @@ test("computeReadingHeatmap keeps today where daylight saving starts at midnight
   } finally {
     if (previousTz === undefined) delete process.env.TZ;
     else process.env.TZ = previousTz;
+  }
+});
+
+test("streak and week boundaries follow local calendar days across DST", () => {
+  const zone = process.env.TZ;
+  try {
+    process.env.TZ = "America/New_York";
+    const now = new Date(2025, 2, 10, 15);
+    const chapterHistory = [10, 9, 3].map((day) => ({ readAt: new Date(2025, 2, day, 20).toISOString() }));
+    chapterHistory[0].readAt = new Date(2025, 2, 10, 12).toISOString();
+    const stats = computeReadingStats([novel({ chapterHistory })], { now });
+    assert.equal(stats.streakDays, 2);
+    assert.equal(stats.chaptersThisWeek, 2);
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
   }
 });

@@ -20,7 +20,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling, ASW
         case "novel-tracker.http.request": performHTTPRequest(message, context: context)
         case "novel-tracker.auth.get": readSession(context)
         case "novel-tracker.auth.store": storeSession(message, context: context)
-        case "novel-tracker.auth.clear": clearSession(context)
+        case "novel-tracker.auth.clear": clearSession(message, context: context)
         case "novel-tracker.status.store": storeLastTracked(message, context: context)
         default: complete(context, error: "Unsupported native message")
         }
@@ -36,7 +36,8 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling, ASW
             url.host == "auth.novel.bghimire.com",
             message["callbackScheme"] as? String == "noveltracker"
         else { return complete(context, error: "Invalid authorization request") }
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "noveltracker") { [weak self] callback, error in
                 guard let self else { return }
                 if let callback { self.complete(context, payload: ["callbackUrl": callback.absoluteString]) }
@@ -61,12 +62,24 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling, ASW
 
     private func storeSession(_ message: [String: Any], context: NSExtensionContext) {
         guard let session = message["session"] as? [String: Any] else { return complete(context, error: "Invalid authentication session") }
-        do { try SharedSession.write(session); complete(context, payload: ["stored": true]) }
+        do {
+#if os(macOS)
+            try SharedSession.checkExpected(message, allowMissing: true)
+#else
+            try SharedSession.checkExpected(message)
+#endif
+            try SharedSession.write(session)
+            complete(context, payload: ["stored": true])
+        }
         catch { complete(context, error: error.localizedDescription) }
     }
 
-    private func clearSession(_ context: NSExtensionContext) {
-        do { try SharedSession.clear(); complete(context, payload: ["cleared": true]) }
+    private func clearSession(_ message: [String: Any], context: NSExtensionContext) {
+        do {
+            try SharedSession.checkExpected(message, allowMissing: true)
+            try SharedSession.clear()
+            complete(context, payload: ["cleared": true])
+        }
         catch { complete(context, error: error.localizedDescription) }
     }
 
@@ -75,7 +88,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling, ASW
             return complete(context, error: "Invalid tracking status")
         }
         do {
-            try LastTrackedStore.write(status)
+            try LastTrackedStore.write(status, for: message["subject"] as? String ?? "")
             WidgetCenter.shared.reloadAllTimelines()
             complete(context, payload: ["stored": true])
         }

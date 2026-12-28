@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import Fastify from "fastify";
-import pg from "pg";
-import { runMigrations } from "../server/migrations.js";
+import { databaseTest } from "./fixtures/database.js";
 import { discover, refreshDelay, refreshOne } from "../server/chapter-worker.js";
 import { catalogConfig, lookupWorks, registerCatalog, validBatch } from "../server/chapter-catalog.js";
 import { API_ROUTES } from "../src/lib/api-version.js";
@@ -117,63 +116,53 @@ test("observed publication activity determines the next check", () => {
   }
 });
 
-const connectionString = process.env.CATALOG_TEST_DATABASE_URL;
-test("PostgreSQL deduplicates demand, coordinates workers, backs off and expires entries", { skip: !connectionString }, async () => {
-  const schema = "catalog_test_" + process.pid;
-  const pool = new pg.Pool({ connectionString, options: "-c search_path=" + schema });
-  await pool.query("CREATE SCHEMA " + schema);
-  try {
-    await runMigrations(pool);
-    await Promise.all([lookupWorks(pool, [work, work]), lookupWorks(pool, [work])]);
-    assert.equal((await pool.query("SELECT * FROM chapter_catalog")).rowCount, 1);
-    let calls = 0;
-    const refresh = () => refreshOne(pool, [work.site], async () => { calls++; return response(); });
-    await Promise.all([refresh(), refresh()]);
-    assert.equal(calls, 1);
-    const app = Fastify();
-    registerCatalog(app, pool, [work.site]);
-    const lookup = async (works) => {
-      const reply = await app.inject({ method: "POST", url: API_ROUTES.chapterCatalog, payload: { works } });
-      return reply.json();
-    };
-    const cache = await checkNewChapters({ novels: [novel], lookup, fetchImpl: () => calls++ });
-    assert.equal(cache.novels.private.latest.label, "Chapter 3");
-    assert.equal(calls, 1);
-    await pool.query("UPDATE chapter_catalog SET verified_at=now()-interval '2 days', due_at=now()+interval '5 days'");
-    assert.deepEqual(await lookupWorks(pool, [work]), [], "legacy clients keep six-hour freshness");
-    const adaptive = await app.inject({ method: "POST", url: API_ROUTES.chapterCatalog + "?adaptive=1", payload: { works: [work] } });
-    const scheduled = adaptive.json();
-    assert.equal(scheduled.results[0].lifetimeMs, 7 * 86400000);
-    await checkNewChapters({ novels: [novel], lookup: () => scheduled, fetchImpl: () => calls++ });
-    assert.equal(calls, 1);
-    await lookupWorks(pool, [{ ...work, id: "second" }], { capacity: 1 });
-    assert.equal((await pool.query("SELECT * FROM chapter_catalog")).rowCount, 1);
-    await pool.query("UPDATE chapter_catalog SET verified_at=now()");
-    await app.close();
-    const limits = await pool.query("SELECT extract(epoch FROM retry_at - now()) AS seconds FROM chapter_site_limits");
-    assert.ok(Number(limits.rows[0].seconds) > 50 && Number(limits.rows[0].seconds) <= 60);
-    await pool.query("UPDATE chapter_catalog SET due_at=now()");
-    await refresh();
-    assert.equal(calls, 1);
-    await pool.query("UPDATE chapter_site_limits SET retry_at=now()");
-    await refreshOne(pool, [work.site], () => new Response("challenge"));
-    assert.equal((await lookupWorks(pool, [work]))[0].recent[0].label, "Chapter 3");
-    assert.equal((await pool.query("SELECT failures FROM chapter_site_limits")).rows[0].failures, 0);
-    assert.equal((await pool.query("SELECT * FROM chapter_catalog WHERE due_at >= now()+interval '14 minutes'")).rowCount, 1);
-    await pool.query("UPDATE chapter_catalog SET due_at=now()");
-    await pool.query("UPDATE chapter_site_limits SET retry_at=now()");
-    await refreshOne(pool, [work.site], () => new Response("", { status: 429 }));
-    assert.equal((await pool.query("SELECT * FROM chapter_site_limits WHERE retry_at >= now()+interval '14 minutes'")).rowCount, 1);
-    await pool.query("UPDATE chapter_catalog SET verified_at=now()-interval '7 hours'");
-    assert.deepEqual(await lookupWorks(pool, [work]), []);
-    await pool.query("UPDATE chapter_catalog SET due_at=now(), expires_at=now()-interval '1 hour'");
-    await pool.query("UPDATE chapter_site_limits SET retry_at=now()");
-    await refresh();
-    assert.equal(calls, 1);
-  } finally {
-    await pool.query("DROP SCHEMA " + schema + " CASCADE");
-    await pool.end();
-  }
+databaseTest("PostgreSQL deduplicates demand, coordinates workers, backs off and expires entries", async (pool) => {
+  await Promise.all([lookupWorks(pool, [work, work]), lookupWorks(pool, [work])]);
+  assert.equal((await pool.query("SELECT * FROM chapter_catalog")).rowCount, 1);
+  let calls = 0;
+  const refresh = () => refreshOne(pool, [work.site], async () => { calls++; return response(); });
+  await Promise.all([refresh(), refresh()]);
+  assert.equal(calls, 1);
+  const app = Fastify();
+  registerCatalog(app, pool, [work.site]);
+  const lookup = async (works) => {
+    const reply = await app.inject({ method: "POST", url: API_ROUTES.chapterCatalog, payload: { works } });
+    return reply.json();
+  };
+  const cache = await checkNewChapters({ novels: [novel], lookup, fetchImpl: () => calls++ });
+  assert.equal(cache.novels.private.latest.label, "Chapter 3");
+  assert.equal(calls, 1);
+  await pool.query("UPDATE chapter_catalog SET verified_at=now()-interval '2 days', due_at=now()+interval '5 days'");
+  assert.deepEqual(await lookupWorks(pool, [work]), [], "legacy clients keep six-hour freshness");
+  const adaptive = await app.inject({ method: "POST", url: API_ROUTES.chapterCatalog + "?adaptive=1", payload: { works: [work] } });
+  const scheduled = adaptive.json();
+  assert.equal(scheduled.results[0].lifetimeMs, 7 * 86400000);
+  await checkNewChapters({ novels: [novel], lookup: () => scheduled, fetchImpl: () => calls++ });
+  assert.equal(calls, 1);
+  await lookupWorks(pool, [{ ...work, id: "second" }], { capacity: 1 });
+  assert.equal((await pool.query("SELECT * FROM chapter_catalog")).rowCount, 1);
+  await pool.query("UPDATE chapter_catalog SET verified_at=now()");
+  await app.close();
+  const limits = await pool.query("SELECT extract(epoch FROM retry_at - now()) AS seconds FROM chapter_site_limits");
+  assert.ok(Number(limits.rows[0].seconds) > 50 && Number(limits.rows[0].seconds) <= 60);
+  await pool.query("UPDATE chapter_catalog SET due_at=now()");
+  await refresh();
+  assert.equal(calls, 1);
+  await pool.query("UPDATE chapter_site_limits SET retry_at=now()");
+  await refreshOne(pool, [work.site], () => new Response("challenge"));
+  assert.equal((await lookupWorks(pool, [work]))[0].recent[0].label, "Chapter 3");
+  assert.equal((await pool.query("SELECT failures FROM chapter_site_limits")).rows[0].failures, 0);
+  assert.equal((await pool.query("SELECT * FROM chapter_catalog WHERE due_at >= now()+interval '14 minutes'")).rowCount, 1);
+  await pool.query("UPDATE chapter_catalog SET due_at=now()");
+  await pool.query("UPDATE chapter_site_limits SET retry_at=now()");
+  await refreshOne(pool, [work.site], () => new Response("", { status: 429 }));
+  assert.equal((await pool.query("SELECT * FROM chapter_site_limits WHERE retry_at >= now()+interval '14 minutes'")).rowCount, 1);
+  await pool.query("UPDATE chapter_catalog SET verified_at=now()-interval '7 hours'");
+  assert.deepEqual(await lookupWorks(pool, [work]), []);
+  await pool.query("UPDATE chapter_catalog SET due_at=now(), expires_at=now()-interval '1 hour'");
+  await pool.query("UPDATE chapter_site_limits SET retry_at=now()");
+  await refresh();
+  assert.equal(calls, 1);
 });
 
 test("a same-host chapter for another work cannot enter a shared result", async () => {

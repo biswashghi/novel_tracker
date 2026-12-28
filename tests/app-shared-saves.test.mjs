@@ -55,3 +55,22 @@ test("the Sync button also adds a chapter that waited while offline", async () =
   assert.equal(reply.sync.state, "synced");
   assert.equal(waiting.length, 0);
 });
+
+test("aborting a chapter lookup cancels the matching native task", async () => {
+  const { page } = await openApp({ error: "offline" });
+  Object.assign(page, { crypto, Headers, Response, navigator: { userAgent: "Test" } });
+  const messages = [];
+  const waiting = Promise.withResolvers();
+  page.webkit.messageHandlers.novelTracker.postMessage = async (message) => {
+    messages.push(message);
+    if (message.op === "fetch") return waiting.promise;
+  };
+  const controller = new AbortController();
+  const pending = page.fetch("https://example.org/chapter", { signal: controller.signal });
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.deepEqual(messages.map(({ op }) => op), ["fetch", "cancelFetch"]);
+  assert.ok(messages[0].id);
+  assert.equal(messages[1].id, messages[0].id);
+  waiting.resolve({ status: 200, body: "" });
+});

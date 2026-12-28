@@ -1,15 +1,8 @@
 import { sameSiteWork, classifyPage, isWorkNavigation, stripPageAnchor } from "../sites/identity.js";
-import { belongToDifferentNovels, comparableNovelHome, matchesNovelIdentity } from "./sync-core.js";
+import { belongToDifferentNovels, comparableNovelHome, matchesNovelIdentity, normalizeIdentityText } from "./work-identity.js";
 
 // Which saved novel a page belongs to. The library's save paths and the popup
 // preview both ask here, so they can never disagree.
-function normalizeText(value) {
-  return String(value || "")
-    .trim()
-    .replace(/\s+/g, " ")
-    .toLowerCase();
-}
-
 function getUrlParts(url) {
   try {
     const parsed = new URL(url);
@@ -93,7 +86,7 @@ function isNumericChildOfHome(url, novelHomeUrl) {
 }
 
 function hasChapterSignal(url, label, novelHomeUrl = "") {
-  const normalizedLabel = normalizeText(label);
+  const normalizedLabel = normalizeIdentityText(label);
   const { segments } = getUrlParts(url);
 
   return (
@@ -197,7 +190,7 @@ export function findExistingNovelForSave(novels, incoming) {
 
   return novels.find((novel) => {
     return (
-      normalizeText(novel.sourceSite) === normalizeText(incoming.sourceSite) &&
+      normalizeIdentityText(novel.sourceSite) === normalizeIdentityText(incoming.sourceSite) &&
       !belongToDifferentNovels(novel, incoming) &&
       matchesSavedChapterPattern(novel, incoming)
     );
@@ -231,13 +224,13 @@ export function normalizeUrl(url) {
 
   try {
     const parsed = new URL(url);
-    if (!new Set(["http:", "https:"]).has(parsed.protocol)) {
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
       return "";
     }
     stripPageAnchor(parsed);
     return parsed.toString();
   } catch {
-    return String(url).trim();
+    return "";
   }
 }
 

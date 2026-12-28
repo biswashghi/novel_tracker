@@ -19,5 +19,6 @@ test("the widget continues works being read, at the site a linked work was last 
     ["root", "https://example.test/elsewhere/1"],
     ["recent", "https://example.test/recent/1"]
   ]);
+  assert.deepEqual(items[0].workIds, ["root", "elsewhere"]);
   assert.deepEqual(items[0].otherTitles, ["Other Title"]);
 });

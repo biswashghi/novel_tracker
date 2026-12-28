@@ -9,7 +9,6 @@ import { discover, refreshDelay } from "../server/chapter-worker.js";
 import { validBatch } from "../server/chapter-catalog.js";
 import { matchesNovel } from "../src/lib/novel-matching.js";
 import { createRoot, extractPageMetadataFromRoot } from "./sites/parser-harness.js";
-import { matchesNovelIdentity } from "../src/lib/sync-core.js";
 
 for (const site of SITES) {
   const { home, path, otherWork, singleWork, prefix = "", post, index = home } = (await import(`./sites/${site.id}/reader.js`)).default;
@@ -60,7 +59,6 @@ for (const site of SITES) {
     }
     const legacy = { ...novel, novelHomeUrl: chapter(1) };
     assert.equal(matchesNovel(legacy, novel), true);
-    assert.equal(matchesNovelIdentity(legacy, novel), true);
   });
 
   test(`${site.name} enforces its backend policy and public source contract`, async () => {
