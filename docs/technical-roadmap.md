@@ -1,11 +1,10 @@
 # Technical roadmap (post-1.2.0)
 
-Written 2026-12-12 from a review of `main` at `d6f5075`. `plan.md` covers the
-remediation round and the quick wins, and nearly all of it has shipped: single
-writer, poison-pill rejections, bounded `appliedMutations`, trash/undo, dark
-mode, shortcut and context menu, CSV export, heatmap, Continue reading, sorts,
-live refresh, and the iOS app's status screen. This document is the next layer
-down: features that need real design work and change the data model, the
+Written 2026-12-12 from a review of `main` at `d6f5075`. An earlier remediation
+round and its quick wins have nearly all shipped: single writer, poison-pill
+rejections, bounded `appliedMutations`, trash/undo, dark mode, shortcut and
+context menu, CSV export, heatmap, Continue reading, sorts, live refresh, and
+the iOS app's status screen. This document is the next layer down: features that need real design work and change the data model, the
 protocol, or the platform boundary.
 
 ## Where the codebase stands
@@ -303,7 +302,7 @@ Handoff from Mac Safari to iPhone.
 
 #### C3. End-to-end encrypted sync (needs A1 and A3, fixes C6)
 
-`plan.md` deferred this as conflicting with server-side merging. That is only
+An earlier plan deferred this as conflicting with server-side merging. That is only
 half true: LWW compares clocks, mutation ids and sequences, never values, so
 values can be ciphertext. The real blockers are:
 
@@ -326,7 +325,7 @@ today's path.
 - Move the rate limiter from a per-process `Map` to Postgres or a gateway, but
   only before running a second container.
 - OpenTelemetry traces on push and pull, with replay time as a metric (the
-  20-second O(n²) regression in `plan.md` 1.9 would have shown up there first).
+  past 20-second O(n²) replay regression would have shown up there first).
 - Partition `sync_mutations` by subject hash, but only if A3's truncation turns
   out not to be enough.
 
