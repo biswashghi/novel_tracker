@@ -52,7 +52,6 @@
   --quiet-soft: #eeebe6;
   --danger: #a8403a;
   --danger-wash: rgba(168, 64, 58, 0.08);
-  --danger-soft: #f8e5e3;
 
   /* Chrome */
   --nav: #11343c;
@@ -126,7 +125,6 @@
     --quiet-soft: #24282d;
     --danger: #ec8a80;
     --danger-wash: rgba(236, 138, 128, 0.12);
-    --danger-soft: #3a2220;
 
     --nav: #0e1013;
     --nav-text: #f7f2ea;
@@ -178,7 +176,6 @@
   --quiet-soft: #24282d;
   --danger: #ec8a80;
   --danger-wash: rgba(236, 138, 128, 0.12);
-  --danger-soft: #3a2220;
 
   --nav: #0e1013;
   --nav-text: #f7f2ea;

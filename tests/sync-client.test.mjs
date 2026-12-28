@@ -1,12 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyMutation, createSyncState, enqueueLocalMutation } from "../src/lib/sync-core.js";
+import { applyMutation, createLocalMutation, createSyncState } from "../src/lib/sync-core.js";
 import { MAX_PUSH_BATCH, SyncClient } from "../src/lib/sync-client.js";
 import {
   API_CLIENT_PLATFORM_HEADER,
   API_CLIENT_VERSION_HEADER,
   API_VERSION_HEADER
 } from "../src/lib/api-version.js";
+
+function enqueueLocalMutation(state, draft, options) {
+  const mutation = createLocalMutation(state, draft);
+  const next = applyMutation(state, mutation, options);
+  next.pendingMutations.push(mutation);
+  return { state: next, mutation };
+}
 
 /**
  * The canonical blob as it actually arrives over the wire. server/index.js
