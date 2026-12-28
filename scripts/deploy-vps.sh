@@ -45,6 +45,9 @@ printf '%s\n' "NOVEL_RELEASE_SHA=${RELEASE_SHA}" >>"$PAYLOAD_FILE"
 
 upload() { scp -q "$1" "${REMOTE}:${STAGE_DIR}/$2"; }
 
+upload "$ROOT_DIR/scripts/monitor.py" novel-monitor.py
+upload "$ROOT_DIR/infra/novel-tracker-monitor.service" novel-tracker-monitor.service
+upload "$ROOT_DIR/infra/novel-tracker-monitor.timer" novel-tracker-monitor.timer
 upload "$ROOT_DIR/compose.yml" novel-compose.yml
 upload "$ROOT_DIR/compose.production.yml" novel-compose.production.yml
 upload "$ROOT_DIR/infra/keycloak-realm.json" novel-keycloak-realm.json

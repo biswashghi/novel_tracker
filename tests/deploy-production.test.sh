@@ -30,7 +30,7 @@ rollback_release() { trace rollback; }
     trace "$calls"
     [[ "$calls" != "$failure" ]]
   }
-  for failure in 1 2 3 4 5 6 7; do
+  for failure in {1..8}; do
     : >"$TRACE_FILE"
     calls=0
     if main; then echo "Service operation $failure did not abort deployment" >&2; exit 1; fi
@@ -125,4 +125,9 @@ grep -Fq 'systemctl enable --now novel-tracker-backup-verify.timer' "$ROOT_DIR/s
 grep -Fq 'compose --project-name novel-tracker' "$ROOT_DIR/infra/novel-tracker-apple-secret.service"
 grep -Fq 'https://meciopmpdehijfmbgbagndgknlmbmjoa.chromiumapp.org/oauth2' "$ROOT_DIR/scripts/configure-keycloak.sh"
 
+for file in novel-monitor.py novel-tracker-monitor.service novel-tracker-monitor.timer; do
+  grep -Fq "$file" "$ROOT_DIR/scripts/deploy-vps.sh"
+  grep -Fq "$file" "$ROOT_DIR/scripts/remote/deploy-production.sh"
+done
+grep -Fq 'systemctl enable --now novel-tracker-monitor.timer' "$ROOT_DIR/scripts/remote/deploy-production.sh"
 echo "Remote deployment orchestration test passed."
