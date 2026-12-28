@@ -26,6 +26,11 @@ Steps:
 3. Select the Apple Developer team and verify signing settings.
 4. Test on macOS and a physical iPhone/iPad before archiving and submitting.
 
+Before submitting either platform, verify the **Support URL** for each
+localization is `https://novel.bghimire.com/support/`. Check the App Review
+contact and TestFlight feedback email use `bghimire.studio+noveltracker@gmail.com`.
+Confirm the public App Support link opens the guide after release.
+
 ### Automated archive + upload (CI)
 
 **Xcode version.** From April 2027 the App Store accepts only uploads built with

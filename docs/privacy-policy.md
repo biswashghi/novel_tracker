@@ -1,5 +1,8 @@
 # Novel Tracker privacy policy
 
+> **Looking for app support?** [Visit Novel Tracker Support](https://novel.bghimire.com/support/)
+> or [email bghimire.studio+noveltracker@gmail.com](mailto:bghimire.studio+noveltracker@gmail.com).
+
 Novel Tracker works without an account. When used locally, reading data remains
 in the browser's extension storage and is not sent to Novel Tracker servers.
 
