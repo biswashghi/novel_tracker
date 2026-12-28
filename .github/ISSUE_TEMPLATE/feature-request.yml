@@ -3,6 +3,10 @@ description: Ideas for Novel Tracker beyond new sites.
 title: "Feature: "
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Requests are public. For private help, email [bghimire.studio+noveltracker@gmail.com](mailto:bghimire.studio+noveltracker@gmail.com).
   - type: textarea
     id: problem
     attributes:
