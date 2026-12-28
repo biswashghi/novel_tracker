@@ -208,9 +208,9 @@ jobs:
           node scripts/release-manifest.mjs verify release-candidate/release-manifest.json
       - env:
           CHROME_WEB_STORE_EXTENSION_ID: ${{ secrets.CHROME_WEB_STORE_EXTENSION_ID }}
-          CHROME_WEB_STORE_CLIENT_ID: ${{ secrets.CHROME_WEB_STORE_CLIENT_ID }}
-          CHROME_WEB_STORE_CLIENT_SECRET: ${{ secrets.CHROME_WEB_STORE_CLIENT_SECRET }}
-          CHROME_WEB_STORE_REFRESH_TOKEN: ${{ secrets.CHROME_WEB_STORE_REFRESH_TOKEN }}
+          CHROME_WEB_STORE_CLIENT_ID: ${{ secrets.STUDIO_CHROME_WEB_STORE_CLIENT_ID }}
+          CHROME_WEB_STORE_CLIENT_SECRET: ${{ secrets.STUDIO_CHROME_WEB_STORE_CLIENT_SECRET }}
+          CHROME_WEB_STORE_REFRESH_TOKEN: ${{ secrets.STUDIO_CHROME_WEB_STORE_REFRESH_TOKEN }}
         run: node scripts/publish-chrome.mjs release-candidate/chrome/*.zip
       # The Chrome listing is the one manual store step: the API can't edit
       # it. Put the text in the run summary and the screenshots in an artifact.
@@ -254,8 +254,8 @@ jobs:
           echo "$EXPECTED  release-candidate/release-manifest.json" | shasum -a 256 -c -
           node scripts/release-manifest.mjs verify release-candidate/release-manifest.json
       - env:
-          AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
-          AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+          AMO_API_KEY: ${{ secrets.STUDIO_AMO_API_KEY }}
+          AMO_API_SECRET: ${{ secrets.STUDIO_AMO_API_SECRET }}
         run: node scripts/publish-firefox.mjs release-candidate/firefox/*.zip
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
