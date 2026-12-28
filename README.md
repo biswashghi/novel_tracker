@@ -117,7 +117,8 @@ because it indexes releases rather than hosting chapters.
 
 ## Support
 
-Questions, bug reports, and help with setup: see [docs/support.md](docs/support.md).
+Visit [Novel Tracker Support](https://novel.bghimire.com/support/) for setup help and troubleshooting.
+For private help, email [bghimire.studio+noveltracker@gmail.com](mailto:bghimire.studio+noveltracker@gmail.com).
 
 ## Privacy Policy
 
