@@ -13,10 +13,23 @@ services:
       POSTGRES_USER: novel_tracker
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U novel_tracker -d novel_tracker"]
-      interval: 5s
+      # The temporary server during first initialization accepts only local sockets.
+      test:
+        [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "novel_tracker",
+          "-d",
+          "novel_tracker",
+        ]
+      start_period: 60s
+      start_interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 12
+      retries: 3
 
   keycloak:
     logging: *bounded-logs
@@ -72,9 +85,14 @@ services:
       test:
         [
           "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:3000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+          "busybox",
+          "wget",
+          "-q",
+          "-T",
+          "4",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:3000/ready",
         ]
       start_period: 30s
       start_interval: 5s

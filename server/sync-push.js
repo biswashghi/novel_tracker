@@ -15,19 +15,25 @@ export { MAX_MUTATIONS_PER_BATCH, MAX_MUTATION_JSON_BYTES } from "../src/lib/syn
 // Tombstones count: they hold their id until purged.
 export const MAX_NOVELS_PER_ACCOUNT = 20_000;
 
-export async function lockedState(client, subject) {
+export async function lockedState(client, subject, profile) {
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [subject]);
+  profile?.mark("advisoryLockMs");
   const deleting = await client.query(
     "SELECT 1 FROM account_deletions WHERE subject_digest = sha256(convert_to($1, 'UTF8')) AND expires_at > now()", [subject]);
   if (deleting.rowCount) throw Object.assign(new Error("Account deletion in progress"), { statusCode: 409 });
-  const row = await client.query("SELECT state, sequence FROM sync_states WHERE subject = $1 FOR UPDATE", [subject]);
+  // pg normally parses JSONB inside query(). Read text to time the same
+  // single JSON decode independently of the row lock and database round trip.
+  const row = await client.query("SELECT state::text AS state, sequence FROM sync_states WHERE subject = $1 FOR UPDATE", [subject]);
+  profile?.mark("stateReadMs");
   if (row.rowCount) {
-    const state = row.rows[0].state;
+    const state = JSON.parse(row.rows[0].state);
+    profile?.mark("stateDecodeMs");
     return { state, sequence: Number(row.rows[0].sequence) };
   }
   const state = createSyncState();
   delete state.appliedMutations;
   await client.query("INSERT INTO sync_states (subject, state) VALUES ($1, $2)", [subject, state]);
+  profile?.mark("stateInitMs");
   return { state, sequence: 0 };
 }
 
@@ -70,8 +76,8 @@ const mappingKey = (deviceId, novelId) => `${deviceId}\u0000${novelId}`;
  * body. Lookups and inserts are one query each for the whole batch, and the
  * library is materialized once and kept current as mutations apply.
  */
-export async function pushMutations(client, subject, mutations) {
-  let { state, sequence } = await lockedState(client, subject);
+export async function pushMutations(client, subject, mutations, profile) {
+  let { state, sequence } = await lockedState(client, subject, profile);
   const legacyReceipts = Object.hasOwn(state, "appliedMutations");
   const cleaned = await purgeLockedTombstones(client, subject, state);
   const acknowledgedMutationIds = [];
@@ -97,6 +103,7 @@ export async function pushMutations(client, subject, mutations) {
       localIds.push(String(original.payload.aliasOf));
     }
   }
+  profile?.mark("prepareMs");
   const [receipts, mapped] = await Promise.all([
     client.query("SELECT mutation_id FROM sync_mutation_receipts WHERE subject = $1 AND mutation_id = ANY($2::text[])", [subject, ids]),
     client.query(
@@ -113,6 +120,7 @@ export async function pushMutations(client, subject, mutations) {
     [subject, [...new Set([...mappings.values(), ...localIds])]]
   )).rows.map((row) => row.canonical_novel_id));
 
+  profile?.mark("lookupMs");
   const materialized = new Map();
   function* library() {
     for (const id of Object.keys(state.novels)) {
@@ -192,6 +200,7 @@ export async function pushMutations(client, subject, mutations) {
     applied.push(mutation);
   }
 
+  profile?.mark("mergeMs");
   if (newMappings.length) {
     await client.query(
       `INSERT INTO novel_id_mappings (subject, device_id, local_novel_id, canonical_novel_id)
@@ -212,14 +221,18 @@ export async function pushMutations(client, subject, mutations) {
       [subject, applied.map((item) => String(item.mutationId)), applied.map((item) => item.serverSequence), applied.map((item) => JSON.stringify(item))]
     );
   }
+  profile?.mark("logWriteMs");
   // sync_mutation_receipts is the durable dedup record, so the JSONB state
   // never keeps its own (see docs/sync-api.md).
   if (applied.length || cleaned || legacyReceipts) {
     delete state.appliedMutations;
+    const encoded = JSON.stringify(state);
+    profile?.mark("stateEncodeMs");
     await client.query(
       "UPDATE sync_states SET state = $2, sequence = $3, updated_at = now() WHERE subject = $1",
-      [subject, state, sequence]
+      [subject, encoded, sequence]
     );
+    profile?.mark("stateWriteMs");
   }
   return {
     acknowledgedMutationIds,
