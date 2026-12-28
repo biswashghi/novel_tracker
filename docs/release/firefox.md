@@ -37,20 +37,19 @@ Notes:
 
 ## One-time CI publishing setup
 
-`.github/workflows/release.yml`'s `publish-firefox` job runs
-`scripts/publish-firefox.mjs` (via `web-ext sign`) instead of the manual AMO
-submission above. It needs two secrets (Settings → Secrets and variables →
-Actions on the repo): `AMO_API_KEY` and `AMO_API_SECRET`. Unlike Chrome,
-there's no OAuth dance — these are static credentials:
+The `publish-firefox` job uses the studio account for both signing and listing
+updates. See the [secret table](../release.md#one-time-ci-setup).
 
-1. Sign in at [addons.mozilla.org](https://addons.mozilla.org/) with the
-   account that owns the `novel-tracker@bghimire.com` listing.
-2. **Manage API Keys**
-   (addons.mozilla.org/developers/addon/api/key/) → generate a new
-   credential pair.
-3. The **JWT issuer** is `AMO_API_KEY`; the **JWT secret** is
-   `AMO_API_SECRET`.
-
-These don't expire on a fixed schedule the way Chrome's Testing-mode
-refresh tokens do — only regenerate them if they've leaked or you're
-rotating credentials on a schedule.
+1. Sign in to [Manage API Keys](https://addons.mozilla.org/developers/addon/api/key/)
+   as the studio Owner of `novel-tracker@bghimire.com`. Confirm the account
+   before generating keys. Regeneration can invalidate a working pair.
+2. With a [short-lived JWT](https://mozilla.github.io/addons-server/topics/api/auth.html),
+   read `/api/v5/accounts/profile/` and the add-on's
+   [author detail](https://mozilla.github.io/addons-server/topics/api/authors.html)
+   for that profile. Verify the studio identity and Owner role before signing.
+3. Save the JWT issuer as `STUDIO_AMO_API_KEY` and its secret as
+   `STUDIO_AMO_API_SECRET` in GitHub Actions. Check the next approved release
+   for successful signing and listing updates.
+4. When data practices change, compare the [public Firefox privacy policy](https://addons.mozilla.org/en-US/firefox/addon/novel-tracker-extension/privacy/)
+   with [the repository policy](../privacy-policy.md). Update the policy under
+   **Manage Authors & License** and verify the public text and author visibility.

@@ -198,9 +198,16 @@ publisher script exits before contacting its store if any are missing.
 
 | Store | Secrets | One-time setup |
 | --- | --- | --- |
-| Chrome | `CHROME_WEB_STORE_EXTENSION_ID`, `CHROME_WEB_STORE_CLIENT_ID`, `CHROME_WEB_STORE_CLIENT_SECRET`, `CHROME_WEB_STORE_REFRESH_TOKEN` | [chrome.md](release/chrome.md#one-time-ci-publishing-setup) |
-| Firefox | `AMO_API_KEY`, `AMO_API_SECRET` | [firefox.md](release/firefox.md#one-time-ci-publishing-setup) |
+| Chrome | `CHROME_WEB_STORE_EXTENSION_ID`, `STUDIO_CHROME_WEB_STORE_CLIENT_ID`, `STUDIO_CHROME_WEB_STORE_CLIENT_SECRET`, `STUDIO_CHROME_WEB_STORE_REFRESH_TOKEN` | [chrome.md](release/chrome.md#one-time-ci-publishing-setup) |
+| Firefox | `STUDIO_AMO_API_KEY`, `STUDIO_AMO_API_SECRET` | [firefox.md](release/firefox.md#one-time-ci-publishing-setup) |
 | Safari | `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_P8`, `APPSTORE_CERTIFICATES_FILE_BASE64`, `APPSTORE_CERTIFICATES_PASSWORD`, `APPSTORE_INSTALLER_CERTIFICATES_FILE_BASE64`; optional `APPSTORE_INSTALLER_CERTIFICATES_PASSWORD` when the installer export uses a different password | [safari.md](release/safari.md) |
+
+The workflow maps each studio secret to the existing publisher environment
+variable. Keep the previous credentials through the first successful routine
+release. For rollback, remove the `STUDIO_` prefix from all secret references
+for the affected store in a reviewed workflow change. Leave the extension ID
+and Apple settings unchanged. Check the store's submission status before
+retrying a failed job so an accepted upload is not repeated.
 
 ## Platform-specific steps
 
