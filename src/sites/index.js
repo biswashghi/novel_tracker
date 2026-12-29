@@ -18,6 +18,7 @@ import archiveofourown from "./archiveofourown/site.js";
 import wattpad from "./wattpad/site.js";
 import webnovel from "./webnovel/site.js";
 import novelfire from "./novelfire/site.js";
+import novelfull from "./novelfull/site.js";
 import readnovelfull from "./readnovelfull/site.js";
 
 import honeyfeed from "./honeyfeed/site.js";
@@ -48,7 +49,7 @@ import botitranslation from "./botitranslation/site.js";
 import empirenovel from "./empirenovel/site.js";
 
 export const SITES = Object.freeze([
-  royalroad, patreon, wuxiaworld, novelbin, scribblehub, creativenovels, lightnovelstranslations, shintranslations, chikari, archiveofourown, wattpad, webnovel, novelfire, readnovelfull,
+  royalroad, patreon, wuxiaworld, novelbin, scribblehub, creativenovels, lightnovelstranslations, shintranslations, chikari, archiveofourown, wattpad, webnovel, novelfire, novelfull, readnovelfull,
   honeyfeed, relibrary, konkon, fanfiction, tapas, spacebattles, sufficientvelocity, wanderinginn, syosetu, kakuyomu, webtoons,
   freewebnovelnet, freewebnovel, novelphoenix, vanishintofiction, fringecapybara, vmnovels,
   borntobenovel, fenrirealm, peachesatdusk, jadefishing, wtrlab, chrysanthemum, botitranslation, empirenovel

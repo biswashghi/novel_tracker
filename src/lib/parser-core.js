@@ -252,6 +252,7 @@
     stripChapterSuffix,
     stripSiteSuffix,
     titleCaseFromSlug,
-    usefulText
+    usefulText,
+    withoutTitlePrefix
   };
 })();

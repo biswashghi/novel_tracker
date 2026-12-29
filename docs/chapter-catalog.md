@@ -107,11 +107,14 @@ and migration for previously installed clients.
 
 ## Additional public chapter lists
 
-FreeWebNovel.net uses its recent releases box. Peaches at Dusk uses the
-newest page of APV and RWP posts. Both arrive newest first. Jadefish
+FreeWebNovel.net and NovelFull use their recent releases boxes. NovelFull
+lists up to six chapters. Its public book page worked in Chromium but
+blocked headless requests, so verify access before enabling shared checks.
+Peaches at Dusk uses the newest page of APV and RWP posts.
+These lists arrive newest first. Jadefish
 Translation and Chrysanthemum Garden expose chapter links in reading order.
 Chrysanthemum Garden can include unavailable listings, so only links marked
-as having text qualify. All four use the six-hour policy and 90-second site
+as having text qualify. All five use the six-hour policy and 90-second site
 spacing. See the [site matrix](site-support.md) for reader and cover limits.
 
 ## Evidence and remaining sources

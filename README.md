@@ -76,6 +76,7 @@ Novel Tracker includes site-specific parsers for:
 - Wattpad
 - Webnovel
 - NovelFire
+- NovelFull
 - ReadNovelFull
 - Honeyfeed
 - Re:Library
@@ -104,7 +105,7 @@ Novel Tracker includes site-specific parsers for:
 - Empire Novel
 
 Other sites fall back to generic page metadata and can still be saved manually.
-[Chapter discovery](docs/chapter-catalog.md) supports nineteen public sources.
+[Chapter discovery](docs/chapter-catalog.md) supports twenty public sources.
 Direct checks are the default. Signed-in readers can opt into shared
 checks in **Settings**. Unread counts are computed on the device.
 
