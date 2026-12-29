@@ -112,3 +112,11 @@ export function chapterLinks(html, feedUrl, marker, route) {
   }
   return [...entries.values()];
 }
+
+// Only the latest box is newest first. The paginated archive starts with
+// chapter one and can contain links with exactly the same markup.
+export function latestChapterLinks(html, url) {
+  const latest = html.match(/id="latest-chapter"[^>]*>([\s\S]*?)<\/ul>/i);
+  if (!latest) return [];
+  return chapterLinks(latest[1], url, /class="con"/, /^\/([a-z0-9-]+)\/(chapter-[\w.-]+)\.html$/i).reverse();
+}

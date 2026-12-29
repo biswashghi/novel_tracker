@@ -38,6 +38,7 @@ still block image loading. Readers can set a cover URL manually.
 | Chrysanthemum Garden | Live | Public links | Yes | Yes | Only links marked as having text count. Empty listings are ignored. |
 | Boti Translation | Live | — | — | — | A chapter needs a same-site book link to identify its series. |
 | Empire Novel | Fixture | — | ? | ? | Access challenge. Only numeric chapter routes under a novel are recognized. |
+| NovelFull | Live | Recent | Yes | Yes | Checks the six latest chapters on novelfull.net. Automated requests can encounter a verification screen. |
 | Spiracle.dev | Manual | — | — | — | Redirected to an audiobook catalog. No verified chapter reader or audio position tracking. |
 
 The nightly **Reader scope and background policies** table covers all registered

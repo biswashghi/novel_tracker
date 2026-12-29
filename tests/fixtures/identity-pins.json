@@ -974,6 +974,81 @@
     },
     "match": false
   },
+  "novelfull: next chapter": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelfull.net",
+      "novelHomeUrl": "https://novelfull.net/test-book.html",
+      "lastReadChapterUrl": "https://novelfull.net/test-book/chapter-1.html"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "novelfull.net",
+      "novelHomeUrl": "https://novelfull.net/test-book.html",
+      "lastReadChapterUrl": "https://novelfull.net/test-book/chapter-2.html"
+    },
+    "match": true
+  },
+  "novelfull: another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelfull.net",
+      "novelHomeUrl": "https://novelfull.net/test-book.html",
+      "lastReadChapterUrl": "https://novelfull.net/test-book/chapter-1.html"
+    },
+    "right": {
+      "title": "Another Title",
+      "sourceSite": "novelfull.net",
+      "novelHomeUrl": "https://novelfull.net/another-title.html",
+      "lastReadChapterUrl": "https://novelfull.net/another-title/chapter-888.html"
+    },
+    "match": false
+  },
+  "novelfull: same title, another work": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelfull.net",
+      "novelHomeUrl": "https://novelfull.net/test-book.html",
+      "lastReadChapterUrl": "https://novelfull.net/test-book/chapter-1.html"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "novelfull.net",
+      "novelHomeUrl": "https://novelfull.net/another-title.html",
+      "lastReadChapterUrl": "https://novelfull.net/another-title/chapter-888.html"
+    },
+    "match": false
+  },
+  "novelfull: saved without a novel page": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelfull.net",
+      "novelHomeUrl": "https://novelfull.net/test-book/chapter-1.html",
+      "lastReadChapterUrl": "https://novelfull.net/test-book/chapter-1.html"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "novelfull.net",
+      "novelHomeUrl": "https://novelfull.net/test-book.html",
+      "lastReadChapterUrl": "https://novelfull.net/test-book/chapter-1.html"
+    },
+    "match": true
+  },
+  "novelfull: same title on another site": {
+    "left": {
+      "title": "Test Book",
+      "sourceSite": "novelfull.net",
+      "novelHomeUrl": "https://novelfull.net/test-book.html",
+      "lastReadChapterUrl": "https://novelfull.net/test-book/chapter-1.html"
+    },
+    "right": {
+      "title": "Test Book",
+      "sourceSite": "example.test",
+      "novelHomeUrl": "https://example.test/test-book",
+      "lastReadChapterUrl": "https://example.test/test-book/1"
+    },
+    "match": false
+  },
   "readnovelfull: next chapter": {
     "left": {
       "title": "Test Book",

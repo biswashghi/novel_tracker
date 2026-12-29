@@ -21,7 +21,7 @@ globalThis.NovelTrackerSerial = function registerSerial(options) {
       return {
         title: book,
         novelHomeUrl: path ? core.normalizePathUrl(url.href, path) : page.pageUrl,
-        lastReadChapterLabel: chapter,
+        lastReadChapterLabel: options.dropTitlePrefix ? core.withoutTitlePrefix(chapter, book) : chapter,
         coverImageUrl: cover?.(page) || "",
         // A pending reader must reach the content script's bounded retry path.
         // Explicitly excluded pages stop that loop immediately.
