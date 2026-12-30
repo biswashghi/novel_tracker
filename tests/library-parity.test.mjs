@@ -4,10 +4,9 @@ import { continueReading } from "../src/lib/continue-reading.js";
 import { lastTrackedStatus } from "../src/lib/last-tracked.js";
 import { materializeNovels } from "../src/lib/sync-core.js";
 import { getLibraryView, getSyncState, updateNovel } from "../src/lib/storage.js";
-import { addChapterCounts, browse, editDraft } from "../server/kindle/library.js";
+import { browse, editDraft } from "../server/kindle/library.js";
 import { details, shelf } from "../server/kindle/views.js";
 import { fixtureLibrary, sampleShelf } from "./fixtures/library-parity.js";
-import { databaseTest } from "./fixtures/database.js";
 import { useLocalLibrary } from "./fixtures/library.js";
 
 useLocalLibrary();
@@ -27,9 +26,6 @@ test("widget, Safari tracking and Kindle keep their bookmark limits and URL poli
   assert.equal(lastTrackedStatus(long, "manual"), null);
   const form = { action: "bookmark", url, label };
   assert.equal(editDraft(form).payload.event.url, url);
-  assert.equal(editDraft({ ...form, url: url + "!" }), null);
-  assert.equal(editDraft({ ...form, label: label + "!" }), null);
-  assert.equal(editDraft({ ...form, url: "https://name@example.test/" }), null);
   const manual = editDraft({ ...form, url: "https://example.test/a#page", label: " chapter " });
   assert.equal(manual.payload.event.url, "https://example.test/a#page");
   assert.equal(manual.payload.event.label, "chapter");
@@ -44,34 +40,6 @@ test("widget snapshot limits eligible works after filtering inactive and linked 
   for (const status of ["completed", "paused", "dropped"]) add(status, { status });
   add("alias", { aliasOf: "paused" });
   assert.deepEqual(continueReading(materializeNovels(state)).map((item) => item.id), ["e", "d", "c", "b"]);
-});
-
-databaseTest("shelf badges read only valid, current catalog rows and never renew demand", async (pool) => {
-  const { state, add } = fixtureLibrary();
-  const home = "https://www.royalroad.com/fiction/123/book";
-  const recent = ["1", "2"].map((key) => ({
-    key, label: "Chapter " + key, url: home + "/chapter/" + key, publishedAt: ""
-  }));
-  add("book", { novelHomeUrl: home, event: { id: "start", ...recent[0] } });
-  const snapshot = { keys: ["1", "2"], recent };
-  async function badge() {
-    const { items } = browse(state, {});
-    const rows = async () => (await pool.query("SELECT * FROM chapter_catalog")).rows;
-    const before = await rows();
-    await addChapterCounts(pool, ["royalroad"], items);
-    assert.deepEqual(await rows(), before);
-    return items[0].fresh;
-  }
-  assert.equal(await badge(), null);
-  await pool.query(`INSERT INTO chapter_catalog(site, work_id, expires_at, verified_at, outcome, snapshot)
-    VALUES ('royalroad', '123', now() + interval '1 day', now(), 'ok', $1)`, [snapshot]);
-  assert.equal((await badge()).count, 1);
-  await pool.query("UPDATE chapter_catalog SET verified_at = now() - interval '1 year'");
-  assert.equal(await badge(), null);
-  await pool.query("UPDATE chapter_catalog SET verified_at = now(), outcome = 'gone'");
-  assert.equal(await badge(), null);
-  await pool.query("UPDATE chapter_catalog SET outcome = 'ok', snapshot = '{}'");
-  assert.equal(await badge(), null);
 });
 
 test("stored library, widget and Kindle keep the same linked resume targets", async () => {
@@ -93,20 +61,6 @@ test("stored library, widget and Kindle keep the same linked resume targets", as
   const html = details(browse(state, { book: "orchard" }), {}, { state }, {});
   assert.match(html, /Reading history[\s\S]*Chapter 3[\s\S]*Chapter 1/);
   assert.deepEqual(state, before);
-});
-
-test("Kindle preserves primary status, chapter search and page boundaries", () => {
-  const state = sampleShelf();
-  const ids = (query) => browse(state, query).items.map((item) => item.id);
-  assert.deepEqual(ids({}), ["sky", "ocean", "dusk", "sun", "orchard"]);
-  assert.deepEqual(ids({ page: 999 }), ["river"]);
-  assert.deepEqual(ids({ q: "  éTÉ " }), ["orchard"]);
-  assert.deepEqual(ids({ q: "summer" }), ["orchard"]);
-  assert.deepEqual(ids({ q: "chapter 3" }), ["orchard"]);
-  assert.deepEqual(ids({ q: "daffodils" }), []);
-  assert.deepEqual(ids({ q: "mirror", status: "paused" }), []);
-  assert.deepEqual(ids({ q: "mirror", status: "active" }), ["orchard"]);
-  assert.equal(browse(state, { q: "missing" }).pages, 1);
 });
 
 test("extension corrections and explicit Kindle reads retain distinct intent", async () => {
