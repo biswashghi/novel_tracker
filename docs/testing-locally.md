@@ -47,6 +47,70 @@ If you only want the local-only specs (no sign-in/sync), `npm run build`
 (the normal production-pointed build) is enough — skip steps 1 and 2 and use
 `npm run build && npm run test:e2e:package`.
 
+## Adding and changing tests
+
+For a regression, start with a failing example. Put normalization and ordering
+in the module's unit tests, transaction and recovery checks in the PostgreSQL
+suite, and interactions with the popup, service worker, or rendered Kindle
+forms in Playwright. Use named rows when only the input and expectation vary.
+For example, a new sort mode needs a unique expected permutation in
+`tests/library-sort.test.mjs`. Make each row independently runnable.
+
+- Build a fresh library with `useLocalLibrary()` or `fixtureLibrary()`.
+  Use controlled times for expiry tests. Preserve the order of writes, reads,
+  and retries in race tests.
+- Use `readerFixture(site)` from `tests/sites/reader-fixture.js` for URLs and
+  records. Each site's parser test supplies its own DOM to `checkReader`,
+  including extra expected metadata as needed. Use `checkSerial` for delayed
+  content and `checkChapterSource` for complete two-chapter indexes and named
+  malformed variants. Leave special cases with that site's fixtures.
+- The adapter suite checks routing. The parity suite checks saved destinations,
+  Kindle actions, and widget behavior. For an intentional identity change, run
+  `UPDATE_IDENTITY_PINS=1 node --test tests/identity-pins.test.mjs`, review
+  `git diff -- tests/fixtures/identity-pins.json`, then rerun without the flag.
+  Adding a site should leave all prior inputs and decisions intact.
+- Use the Playwright fixtures in `tests/e2e/fixtures/` for sign-in, chapter
+  pages, popup saves, library navigation, badges, and Kindle pairing. Request
+  `deviceA` and `deviceB` for independent Chromium profiles. Keep account
+  deletion on its dedicated disposable identity. Exercise real controls and
+  wait for visible results or persisted state.
+
+## Sync compatibility on pull requests
+
+The existing PR source checks use a full Git checkout and a disposable
+PostgreSQL service. The test reads the three highest stable `vMAJOR.MINOR.PATCH`
+tags merged into the PR base commit. A version bump in the PR cannot select an
+unreleased build. When a new stable tag enters the base history, the window
+moves on the next PR check.
+
+| Client | Server |
+| --- | --- |
+| Working tree | Working tree |
+| Latest stable release | Working tree |
+| Previous stable release | Working tree |
+| Third most recent stable release | Working tree |
+| Working tree | Latest stable release |
+
+Each release is resolved once and extracted to a temporary directory. Each
+case gets its own migrated schema. Tests use the selected client modules,
+transactional push implementation, and snapshot pagination. Incremental pull
+responses come from the fixture transport and the real database log.
+The staging suite exercises HTTP and authentication separately. Release tags
+represent source versions and are independent of API retirement decisions.
+
+For a local run, use a disposable PostgreSQL database where the test user can
+create schemas. With `CATALOG_TEST_DATABASE_URL` set in the environment, run
+
+```bash
+node --test tests/compatibility-releases.test.mjs tests/sync-compatibility.test.mjs
+```
+
+Local discovery defaults to `HEAD`. Set `NOVEL_COMPATIBILITY_BASE` to the
+base commit to reproduce the PR selection. Fetch full history and tags first
+if necessary. Without a database, ordinary local unit runs skip the database
+cases. The PR job fails if the database or required Git history is missing.
+The compatibility run uses no production access or usage data.
+
 ## Test layout
 
 - `tests/e2e/library-flow.spec.js`, `tests/e2e/library-live-refresh.spec.js` — load

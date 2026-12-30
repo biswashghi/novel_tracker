@@ -102,3 +102,21 @@ Public API paths are major-versioned. Treat every route registered in
 
 See [docs/sync-api.md](docs/sync-api.md#api-lifecycle-rules) for the complete
 contract and rollout sequence.
+
+## Testing conventions
+
+- Reproduce regressions at the smallest layer that exercises the failure.
+  Give independent inputs their own named `node:test`, Playwright, or
+  Minitest case. Use a table when the steps are the same. Keep transaction
+  boundaries, races, and multi-device sequences explicit.
+- Share setup and contract assertions. Give each row fresh mutable state and
+  literal expected results. Keep site-specific DOM samples in
+  `tests/sites/<id>/` and reuse the helpers described in
+  [testing locally](docs/testing-locally.md#adding-and-changing-tests).
+- Treat historical identity inputs and decisions as reviewed fixtures. Only
+  regenerate them intentionally, review the diff, and run the normal tests
+  afterward. The PR gate resolves the three latest stable tags from the base
+  history automatically. Preserve the full checkout and disposable database.
+- Keep unit, database, browser, native, and packaged artifact checks when they
+  prove different behavior. Run the relevant focused tests and the existing
+  verification gates. Never reduce coverage thresholds to accommodate a refactor.
