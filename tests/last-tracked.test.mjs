@@ -48,17 +48,22 @@ test("Safari hands the status to the app", async () => {
   assert.equal(sent[0].status.title, "Mother of Learning");
 });
 
-test("browsers without a containing app are left alone", async () => {
-  let called = false;
-  const chrome = { identity: {}, runtime: { sendNativeMessage: async () => { called = true; } } };
-  assert.equal(await reportLastTracked(novel, "auto", chrome), false);
-  assert.equal(await reportLastTracked(novel, "auto", { runtime: {} }), false);
-  assert.equal(called, false);
-});
-
-test("a failed report never throws into the save", async () => {
-  const api = { runtime: { sendNativeMessage: async () => { throw new Error("app not reachable"); } } };
-  assert.equal(await reportLastTracked(novel, "manual", api), false);
-  const refused = { runtime: { sendNativeMessage: async () => ({ error: "invalid" }) } };
-  assert.equal(await reportLastTracked(novel, "manual", refused), false);
-});
+for (const [name, mode, reply, calls] of [
+  ["browser identity", "auto", "browser", 0],
+  ["missing native bridge", "auto", "missing", 0],
+  ["unreachable app", "manual", "offline", 1],
+  ["rejected report", "manual", "invalid", 1]
+]) {
+  test("last tracked report is optional — " + name, async () => {
+    let sent = 0;
+    const api = { runtime: {} };
+    if (reply === "browser") api.identity = {};
+    if (reply !== "missing") api.runtime.sendNativeMessage = async () => {
+      sent++;
+      if (reply === "offline") throw new Error("app not reachable");
+      return { error: "invalid" };
+    };
+    assert.equal(await reportLastTracked(novel, mode, api), false);
+    assert.equal(sent, calls);
+  });
+}

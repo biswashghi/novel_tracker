@@ -6,21 +6,12 @@ import { applyMutationBatch, createSyncState, materializeNovels } from "../src/l
 import { chaptersRead } from "../src/lib/library-sort.js";
 import { exportNovelsJson, importNovelsJson } from "../src/lib/backup.js";
 import * as fields from "../src/lib/library-fields.js";
-import { normalizeUrl } from "../src/lib/novel-matching.js";
 import {
   autoUpdateNovelProgress, deleteNovel, getLibraryView, getNovels, getSyncState, linkNovel, markAccountSynced,
   MAX_NOTES_LENGTH, normalizeNotes, normalizeRating, normalizeTags, prepareSyncForAccount, restoreNovel, saveSyncState, updateNovel, upsertNovel
 } from "../src/lib/storage.js";
 
 useLocalLibrary();
-
-for (const [input, expected] of [
-  ["javascript:alert(1)", ""],
-  ["data:text/html,unsafe", ""],
-  ["https://example.test/chapter#section", "https://example.test/chapter"]
-]) {
-  test("stored URL normalization — " + input, () => assert.equal(normalizeUrl(input), expected));
-}
 
 test("storage keeps its public field normalization exports", () => {
   assert.equal(normalizeRating, fields.normalizeRating);

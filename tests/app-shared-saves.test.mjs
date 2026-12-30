@@ -36,17 +36,16 @@ async function openApp(syncReply, laterReply = syncReply) {
   return { calls, waiting, page };
 }
 
-test("a shared chapter is added only after a sync, so it can't replace newer details", async () => {
-  const { calls, waiting } = await openApp({ sync: { state: "synced" } });
-  assert.deepEqual(calls, ["sync-now", "library-save-shared", "sync-now"]);
-  assert.equal(waiting.length, 0);
-});
-
-test("a shared chapter keeps waiting when the sync fails", async () => {
-  const { calls, waiting } = await openApp({ error: "offline" });
-  assert.deepEqual(calls, ["sync-now"]);
-  assert.equal(waiting.length, 1);
-});
+for (const [name, reply, expected, queued] of [
+  ["sync succeeds", { sync: { state: "synced" } }, ["sync-now", "library-save-shared", "sync-now"], 0],
+  ["sync fails", { error: "offline" }, ["sync-now"], 1]
+]) {
+  test("shared chapter waits for sync — " + name, async () => {
+    const { calls, waiting } = await openApp(reply);
+    assert.deepEqual(calls, expected);
+    assert.equal(waiting.length, queued);
+  });
+}
 
 test("the Sync button also adds a chapter that waited while offline", async () => {
   const { waiting, page } = await openApp({ error: "offline" }, { sync: { state: "synced" } });

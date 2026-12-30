@@ -102,36 +102,23 @@ test("revoking posts Apple's four required parameters", async () => {
   assert.ok(body.get("client_secret"), "a freshly signed client secret is sent");
 });
 
-test("a token Apple already rejects counts as revoked, not as a failure", async () => {
-  // The goal is that the grant no longer exists — and it doesn't. Throwing here
-  // would block the reader from ever completing account deletion.
-  const { result } = await withFetch(
-    () => response(400, '{"error":"invalid_grant"}'),
-    () => revokeAppleToken(readAppleConfig(appleEnv()), "stale-token")
-  );
-  assert.deepEqual(result, { revoked: false, reason: "already-invalid" });
-});
-
-test("a misconfigured Apple client fails loudly instead of silently skipping", async () => {
-  // invalid_client means our own credentials are wrong; swallowing it would
-  // leave Novel Tracker listed under the reader's Apple ID after deletion.
-  await withFetch(
-    () => response(400, '{"error":"invalid_client"}'),
-    () => assert.rejects(
-      () => revokeAppleToken(readAppleConfig(appleEnv()), "some-token"),
-      /Apple token revocation failed \(400\)/
-    )
-  );
-});
-
-test("no stored Apple token means there is nothing to revoke", async () => {
-  const { result, calls } = await withFetch(
-    () => response(200),
-    () => revokeAppleToken(readAppleConfig(appleEnv()), null)
-  );
-  assert.deepEqual(result, { revoked: false, reason: "no-token" });
-  assert.equal(calls.length, 0, "Apple is not called at all");
-});
+for (const [name, token, error, expected] of [
+  ["already revoked", "stale-token", "invalid_grant", { revoked: false, reason: "already-invalid" }],
+  ["invalid credentials", "some-token", "invalid_client", /Apple token revocation failed \(400\)/],
+  ["absent token", null, null, { revoked: false, reason: "no-token" }]
+]) {
+  test("Apple revocation — " + name, async () => {
+    const { result, calls } = await withFetch(
+      () => response(400, JSON.stringify({ error })),
+      () => {
+        const revoke = () => revokeAppleToken(readAppleConfig(appleEnv()), token);
+        return expected instanceof RegExp ? assert.rejects(revoke, expected) : revoke();
+      }
+    );
+    assert.equal(calls.length, token ? 1 : 0);
+    if (!(expected instanceof RegExp)) assert.deepEqual(result, expected);
+  });
+}
 
 test("admin config is derived from the issuer and overridable for internal routing", () => {
   const base = {

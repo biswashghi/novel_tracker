@@ -30,20 +30,16 @@ class InstallerCertificateTest < Minitest::Test
     assert_same expected, match([unrelated, expected])
   end
 
-  def test_rejects_a_certificate_for_another_private_key
-    assert_raises(ArgumentError) { match([certificate(key: OpenSSL::PKey::RSA.new(2048))]) }
-  end
-
-  def test_rejects_another_team_even_when_the_key_matches
-    assert_raises(ArgumentError) { match([certificate(team: "OTHERTEAM")]) }
-  end
-
-  def test_rejects_expired_certificates
-    assert_raises(ArgumentError) { match([certificate(expires: @now)]) }
-  end
-
-  def test_rejects_certificates_not_yet_valid
-    assert_raises(ArgumentError) { match([certificate(starts: @now + 60)]) }
+  {
+    another_private_key: -> { { key: OpenSSL::PKey::RSA.new(2048) } },
+    another_team: -> { { team: "OTHERTEAM" } },
+    expired: -> { { expires: @now } },
+    not_yet_valid: -> { { starts: @now + 60 } }
+  }.each do |reason, attributes|
+    define_method("test_rejects_#{reason}") do
+      candidate = certificate(**instance_exec(&attributes))
+      assert_raises(ArgumentError) { match([candidate]) }
+    end
   end
 
   def test_reports_a_missing_certificate

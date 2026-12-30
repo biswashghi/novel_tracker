@@ -169,31 +169,26 @@ for (const cached of [false, true]) {
   });
 }
 
-test("a keychain that can't be read right now doesn't sign the reader out", async () => {
-  keychain = session("apple-reader");
-  await auth.getAccountStatus();
-
-  keychainError = "errSecInteractionNotAllowed";
-  assert.equal((await auth.getAccountStatus()).signedIn, true);
-  assert.ok(await auth.getAccessToken());
-});
+for (const [platform, change] of [["ios", "locked"], ["mac", "locked"], ["mac", "empty"]]) {
+  test(platform + " retains a cached session when the keychain is " + change, async () => {
+    os = platform;
+    keychain = session("reader");
+    const account = await auth.getAccountStatus();
+    if (change === "locked") keychainError = "errSecInteractionNotAllowed";
+    else keychain = null;
+    const current = await auth.getAccountStatus();
+    assert.equal(current.signedIn, true);
+    assert.equal(current.sessionId, account.sessionId);
+    assert.ok(await auth.getAccessToken());
+    assert.deepEqual(logouts, []);
+  });
+}
 
 test("a macOS sign-in from the extension shares the session with the app", async () => {
   os = "mac";
   await auth.signIn({ provider: "apple" });
   assert.equal(keychain.subject, "signed-in-here");
   assert.equal((await auth.getAccountStatus()).signedIn, true);
-});
-
-test("on macOS, where the extension signs itself in, an empty keychain doesn't sign it out", async () => {
-  os = "mac";
-  keychain = session("mac-reader");
-  await auth.getAccountStatus();
-
-  keychain = null;
-  assert.equal((await auth.getAccountStatus()).signedIn, true);
-  assert.ok(await auth.getAccessToken());
-  assert.deepEqual(logouts, []);
 });
 
 test("on macOS a refresh writes the rotated tokens back even if the keychain had lost them", async () => {
