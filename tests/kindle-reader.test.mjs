@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
 import { chapterUrl, chapterWork, hasProse, nextChapter, paginate } from "../server/kindle/chapter.js";
-import { allowRequest, renderChapter } from "../server/kindle/lightpanda.js";
+import { allowRequest, buttonDestination, renderChapter } from "../server/kindle/lightpanda.js";
 import { registerReader } from "../server/kindle/reader.js";
 import { browse } from "../server/kindle/library.js";
 import { details, shelf } from "../server/kindle/views.js";
@@ -205,4 +205,17 @@ databaseTest("a bookmark moved by another device cancels Next before requesting 
   assert.equal((await post({ next: id })).statusCode, 409);
   assert.deepEqual(calls, [url]);
   assert.equal((await pool.query("SELECT * FROM sync_mutations")).rowCount, 0);
+});
+
+test("button navigation uses the observed same-book destination and rejects unexpected chapter changes", async () => {
+  const current = "https://wtr-lab.com/en/novel/123/book/chapter-2";
+  const destination = current.replace("chapter-2", "chapter-3");
+  const resolve = (href) => buttonDestination(siteForUrl(current), current,
+    async (expression) => expression === "location.href" ? href : "chapter-3");
+  assert.equal(await resolve(destination + "?key=ignored#p1"), destination);
+  for (const invalid of [
+    destination.replace("/123/", "/321/"), destination.replace("wtr-lab.com", "example.com"),
+    destination.replace("chapter-3", "chapter-4"), current.replace("chapter-2", "chapter-1"),
+    current + "#section", "https://wtr-lab.com/login"
+  ]) assert.equal(await resolve(invalid), undefined);
 });
