@@ -9,6 +9,7 @@ const identity = {
 export default defineSite({
   id: "chikari",
   kindleCompatible: false,
+  kindleReader: { paragraphs: "p", path: /^\/novels\//, post: "/s/g" },
   name: "Chikari",
   hosts: ["chikari.moe"],
   // chikari.moe only: its subdomains are other services.

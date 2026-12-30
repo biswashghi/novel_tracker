@@ -49,7 +49,7 @@ test("server-rendered Kindle login rotates sessions, checks grants and scopes ac
     return Response.json(++polls === 1 ? { error: "authorization_pending" } : { id_token: token });
   };
   const statements = [];
-  app.register(registerKindle, { issuer, jwks: publicKey, fetchImpl, sites: [], database: {
+  app.register(registerKindle, { issuer, jwks: publicKey, fetchImpl, sites: [], renderChapter: async () => null, database: {
     // An open Kindle form outlives a deletion on another device.
     async connect() {
       return {
@@ -73,6 +73,7 @@ test("server-rendered Kindle login rotates sessions, checks grants and scopes ac
   });
   assert.match((await get()).body, /Sign in with phone/);
   assert.equal((await post("save")).statusCode, 401);
+  assert.equal((await post("read")).statusCode, 401);
   const start = await post("start");
   assert.match(start.headers["set-cookie"], /HttpOnly; SameSite=Lax; Secure/);
   const pending = cookie(start);
@@ -82,6 +83,7 @@ test("server-rendered Kindle login rotates sessions, checks grants and scopes ac
   const form = { csrf: csrf(prompt.body) };
   assert.equal((await post("finish", pending)).statusCode, 403);
   assert.equal((await post("save", pending, form)).statusCode, 401);
+  assert.equal((await post("read", pending, form)).statusCode, 401);
   const now = Date.now();
   t.mock.method(Date, "now", () => now + 6000);
   assert.match((await post("finish", pending, form)).body, /Waiting for approval/);
@@ -97,6 +99,7 @@ test("server-rendered Kindle login rotates sessions, checks grants and scopes ac
   assert.match(library.headers["cache-control"], /no-store/);
   assert.equal(library.headers["referrer-policy"], "no-referrer");
   assert.equal((await post("save", signed, form)).statusCode, 403);
+  assert.equal((await post("read", signed, form)).statusCode, 403);
   const conflict = await post("save", signed, {
     csrf: csrf(library.body), id: "private book", library: state.deviceId, sequence: "1",
     action: "status", status: "paused"

@@ -4,6 +4,7 @@ import { MAX_BOOKMARK_TEXT, MAX_BOOKMARK_URL, STATUS_LABELS } from "../../src/li
 import { readingHistory } from "../../src/lib/library-view.js";
 import { resumePoint } from "../../src/sites/identity.js";
 import { siteForUrl } from "../../src/sites/index.js";
+import { chapterUrl } from "./chapter.js";
 import { SORTS, STATUSES, webUrl } from "./library.js";
 
 const css = readFileSync(new URL("kindle.css", import.meta.url), "utf8");
@@ -17,13 +18,13 @@ const select = (name, label, entries, current) =>
 const button = (path, text, session, style = "") => `<form method="post" action="/kindle/${path}">
   ${session ? field("csrf", session.csrf) : ""}<button class="${style}">${text}</button></form>`;
 
-export function page(body, session) {
+export function page(body, session, reader = false) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Novel Tracker · Library</title><style>${css}</style></head>
-<body><header><a class="brand" href="/kindle"><svg width="25" height="29" viewBox="0 0 25 29" aria-hidden="true">
+<title>Novel Tracker · ${reader ? "Reader" : "Library"}</title><style>${css}</style></head>
+<body>${reader ? "" : `<header><a class="brand" href="/kindle"><svg width="25" height="29" viewBox="0 0 25 29" aria-hidden="true">
 <path d="M2 1h21v27L12.5 21 2 28z"/><path stroke="white" stroke-width="2" d="M7 8h11M7 13h7"/></svg>Novel Tracker</a>
-${session?.subject ? button("logout", "Sign out", session, "plain") : ""}</header>
+${session?.subject ? button("logout", "Sign out", session, "plain") : ""}</header>`}
 <main>${body}</main></body></html>`;
 }
 
@@ -57,8 +58,12 @@ function external(url, text, style = "") {
   return safe ? `<a class="${style}" rel="noreferrer" href="${escape(safe)}">${escape(text)}</a>` : "Link unavailable";
 }
 
-function openButton(url, text, style) {
+function openButton(url, text, style, session, book, filters) {
   if (siteForUrl(webUrl(url))?.kindleCompatible === false) {
+    if (session?.readerEnabled && chapterUrl(url)) {
+      return `<form method="post" action="${href(filters, "/kindle/read")}">
+        ${field("csrf", session.csrf)}${field("book", book)}<button class="${style}">Read</button></form>`;
+    }
     return '<strong class="hint">Not compatible</strong>';
   }
   return external(url, text, style);
@@ -69,7 +74,7 @@ function fresh(work) {
   return `<b class="new">${work.fresh.count == null ? "New" : work.fresh.count + " new"}</b>`;
 }
 
-function row(work, filters, firstActive) {
+function row(work, filters, firstActive, session) {
   const { label, url } = resumePoint(work.continueFrom);
   const resume = work === firstActive && filters.page === 1 && filters.sort === "updated";
   const status = work.status !== "active" && Object.hasOwn(STATUSES, work.status) ? STATUSES[work.status] : "";
@@ -78,7 +83,7 @@ function row(work, filters, firstActive) {
     ${status ? " · " + status : ""} ${fresh(work)}</span>
     <strong dir="auto">${escape(work.title)}</strong>
     <span class="chapter" dir="auto">${escape(label || "Saved page")}</span></a>
-    ${openButton(url, "Open ↗", resume ? "btn solid" : "btn")}</li>`;
+    ${openButton(url, "Open ↗", resume ? "btn solid" : "btn", session, work.id, filters)}</li>`;
 }
 
 export function shelf(model, session) {
@@ -96,7 +101,7 @@ export function shelf(model, session) {
     ${select("sort", "Sort books", SORTS, sort)}
     <button class="solid">Search</button></form>
     ${filtered ? '<p><a href="/kindle">Clear filters</a></p>' : ""}
-    ${items.length ? `<ul>${items.map((work) => row(work, filters, firstActive)).join("")}</ul>` :
+    ${items.length ? `<ul>${items.map((work) => row(work, filters, firstActive, session)).join("")}</ul>` :
       `<p class="empty">${total ? "No matching books. Try another title or change the filters." :
         "No synced books yet. Save a chapter and sync with this account in Novel Tracker, then tap Refresh."}</p>`}
     ${pages > 1 ? `<nav>${nav(number - 1, "← Prev")}<span>${number} / ${pages}</span>${nav(number + 1, "Next →")}</nav>` : ""}
@@ -116,7 +121,7 @@ export function details(model, session, row, query) {
     ${query.saved === "1" ? '<p class="notice">Saved to your library.</p>' : ""}
     <h1 dir="auto">${escape(book.title)}</h1>
     <p>${escape(current.sourceSite)} · ${escape(label || "Saved page")} ${fresh(book)}</p>
-    ${openButton(url, "Open saved page ↗", "btn solid")}
+    ${openButton(url, "Open saved page ↗", "btn solid", session, book.id, filters)}
     ${book.linked.length ? `<p>Other sources · ${book.group.filter((item) => item !== current)
       .map((item) => external(resumePoint(item).url, item.sourceSite)).join(" · ")}</p>` : ""}
     ${book.notes ? `<p class="notes">${escape(book.notes)}</p>` : ""}
@@ -136,4 +141,24 @@ export function details(model, session, row, query) {
       ${external(event.url, event.label || "Open chapter")}</div></li>`).join("")}</ul>` : "<p>No chapters recorded yet.</p>"}
     <nav>${offset ? `<a href="${href({ ...base, offset: offset - 10 })}">Newer</a>` : ""}
     ${offset + 10 < history.length ? `<a href="${href({ ...base, offset: offset + 10 })}">Older</a>` : ""}</nav>`, session);
+}
+
+export function readerPage(chapter, session, number, large) {
+  const { id, title, label, source, book, filters, pages, next } = chapter;
+  const link = (p, size = large) => href({ id, p, size: size ? "large" : "normal" }, "/kindle/read");
+  const library = `<a href="${href(filters)}">← Library</a>`;
+  const forward = number < pages.length
+    ? `<a class="btn solid" href="${link(number + 1)}">Next →</a>`
+    : next ? `<form action="/kindle/read" method="post">${field("csrf", session.csrf)}${field("next", id)}
+      ${field("size", large ? "large" : "normal")}<button class="solid">Next chapter &amp; save</button></form>`
+    : `<a class="btn" href="${href({ ...filters, book })}">Book details</a>`;
+  return page(`<section class="reader">
+    <header>${library}<a class="resize" href="${link(number, !large)}">${large ? "A− Smaller" : "A+ Larger"}</a></header>
+    <a class="book" href="${href({ ...filters, book })}"><span class="kicker" dir="auto">${escape(source)} · ${escape(title)}</span>
+    <strong dir="auto">${escape(label)}</strong></a>
+    <article class="${large ? "large" : ""}">${pages[number - 1].map((text) => `<p dir="auto">${escape(text)}</p>`).join("")}</article>
+    ${number === pages.length && !next ? '<footer>End of chapter · No next link available</footer>' : ""}
+    <nav>${number > 1 ? `<a class="btn" href="${link(number - 1)}">← Prev</a>` : "<span></span>"}
+      <span>${number} / ${pages.length}</span>${forward}</nav>
+  </section>`, session, true);
 }

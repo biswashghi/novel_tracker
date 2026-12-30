@@ -87,3 +87,15 @@ label input { display: block; width: 100%; margin: .25em 0 .8em; font-weight: no
 @media (min-width: 1000px) {
   body { font-size: 22px }
 }
+
+.reader header { border-width: 1px; min-height: 46px }
+.reader .resize { font-weight: bold; padding: .4em 0 }
+.reader .book { margin: .9em 0 }
+.reader .book strong { white-space: normal }
+.reader article { font: 1.22em/1.5 Georgia, serif }
+.reader article.large { font-size: 1.55em }
+.reader article p { margin: .55em 0; white-space: pre-line }
+.reader nav { border-top: 1px solid; padding-top: .8em; flex-wrap: wrap }
+.reader nav span { font-size: .9em; margin: .5em 0 }
+.reader nav .btn { min-width: 5.6em; text-align: center }
+.reader nav button { white-space: normal }

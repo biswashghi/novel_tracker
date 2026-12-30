@@ -1,8 +1,9 @@
+import { registerReader } from "./reader.js";
 import { kindleSessions } from "./session.js";
 import { addChapterCounts, browse, editDraft, saveEdit } from "./library.js";
 import { details, page, pairing, shelf, welcome } from "./views.js";
 
-export async function registerKindle(app, { database, sites, ...auth }) {
+export async function registerKindle(app, { database, sites, renderChapter, ...auth }) {
   const sessions = kindleSessions(auth);
   const route = { config: { kindlePage: true }, logLevel: "silent", bodyLimit: 16384 };
   app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) =>
@@ -19,6 +20,7 @@ export async function registerKindle(app, { database, sites, ...auth }) {
     });
     req.kindle = sessions.current(req);
     if (req.kindle) {
+      req.kindle.readerEnabled = Boolean(renderChapter);
       const now = Date.now();
       if (!req.kindle.window || now - req.kindle.window >= 60000) {
         req.kindle.window = now;
@@ -65,7 +67,9 @@ export async function registerKindle(app, { database, sites, ...auth }) {
     return reply.redirect("/kindle", 303);
   });
 
+  const forget = renderChapter && registerReader(app, route, database, renderChapter);
   app.post("/kindle/logout", route, async (req, reply) => {
+    forget?.(req.kindle);
     sessions.end(reply, req.kindle);
     return reply.redirect("/kindle", 303);
   });

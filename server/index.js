@@ -1,4 +1,5 @@
 import { deleteSyncData } from "./delete-sync-data.js";
+import { createChapterRenderer } from "./kindle/chromium.js";
 import { registerKindle } from "./kindle/index.js";
 import { catalogConfig, registerCatalog } from "./chapter-catalog.js";
 import { startCatalog } from "./chapter-worker.js";
@@ -161,6 +162,7 @@ const catalog = catalogConfig(process.env);
 if (issuer && jwks) {
   const { baseUrl, realm } = identityAdminConfig;
   app.register(registerKindle, {
+    renderChapter: process.env.KINDLE_READER_ENABLED === "1" ? await createChapterRenderer() : null,
     database, sites: catalog.sites, issuer, jwks, identityBase: baseUrl && realm ? `${baseUrl}/realms/${realm}` : issuer
   });
 }
