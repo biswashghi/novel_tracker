@@ -26,7 +26,9 @@ flowchart TB
     Client -.->|Optional sync| Sync["/v1<br/>Bearer token"]
     App -->|Sync| Sync
     Kindle <-->|HTML and forms| Web["/kindle<br/>Session cookie"]
-    Kindle -->|Open chapter| Site["Original reading site"]
+    Kindle -->|Open| Site["Original reading site"]
+    Web -->|Read| Renderer["Isolated Lightpanda renderer"]
+    Renderer -->|Restricted proxy| Site
     Sync --> Service["Fastify"]
     Web --> Service
     Service <--> PG[("PostgreSQL<br/>Library and catalog")]
@@ -37,7 +39,7 @@ flowchart TB
     class Sync,Web,Service,Auth,PG remote
 ```
 
-The versioned API and Kindle routes run in one Fastify process. The browser extension can also read the current tab. Opening a chapter from Kindle navigates directly to the site, where progress tracking is unavailable. Safari can pass the last tracked chapter and session to the app through the shared Keychain.
+The versioned API and Kindle routes run in one Fastify process. The browser extension can also read the current tab. **Open** visits the original site. **Read** delivers the [full chapter](kindle.md#where-the-reader-gets-its-data) to the Kindle for local page turns. Safari can pass the last tracked chapter and session to the app through the shared Keychain.
 
 Sync carries library changes. Opting into shared chapter checks sends site and work IDs. Reading duration, appearance and the installed clients’ unread caches stay local.
 
@@ -410,7 +412,7 @@ A pull reads the sequence, log floor and page in one SQL snapshot. A cursor belo
 
 ## 12 PostgreSQL
 
-The API stores each account’s canonical library as JSONB. The app’s SQLite database is a separate local replica. Kindle reads the same `sync_states` row. Its session lives in Fastify memory and the grouped view lasts only for the request. The lines show logical joins on matching keys. The migrations declare primary keys without foreign-key cascades. Composite primary keys include every attribute marked PK.
+The API stores each account’s canonical library as JSONB. The app’s SQLite database is a separate local replica. Kindle reads the same `sync_states` row. Fastify holds ordinary sessions and chapter navigation in memory. PostgreSQL stores remembered sign-ins in `kindle_sessions`. The grouped view lasts only for the request. The lines show logical joins on matching keys. The migrations declare primary keys without foreign-key cascades. Composite primary keys include every attribute marked PK.
 
 ```mermaid
 erDiagram
@@ -479,7 +481,10 @@ flowchart TB
     Edge -->|Auth domain| KC["novel-auth:8080<br/>Keycloak"]
     API -->|Device grant and signing keys| KC
     API -->|Public sources| Sites["Chapter sites"]
-    API -->|Library and catalog| PG
+    API -->|Public chapter URL| Renderer["Lightpanda"]
+    Renderer --> Proxy["Restricted HTTPS proxy"]
+    Proxy --> Sites
+    API -->|Library, remembered sign-ins and catalog| PG
     KC -->|Identity data| PG[("PostgreSQL 17<br/>Persistent volume")]
     PG -->|Scheduled dump| Backup["Checksummed backup"]
     Backup -->|Restore test| Verify["Isolated PostgreSQL"]
@@ -489,7 +494,7 @@ flowchart TB
     class Edge,API,KC,PG,Backup,Verify host
 ```
 
-The API image includes the Kindle HTML routes and shared library modules. Keycloak supplies a separate device client, `novel-tracker-kindle`. Restarting the API clears in-memory Kindle sessions.
+The API, isolated Lightpanda renderer and outbound proxy run as separate services from the same API image. Keycloak supplies a separate device client, `novel-tracker-kindle`. Restarting the API clears pending pairings, ordinary sign-ins and chapter navigation. Remembered sign-ins survive.
 
 The API runs migrations before listening. `/health` reports liveness and release identity. `/ready` checks database availability. Systemd timers schedule database dumps, restore verification and Apple secret rotation. The deployment script checks the stack through Caddy and the public route, and attempts rollback on failure.
 
@@ -576,7 +581,8 @@ sequenceDiagram
     participant S as Fastify
     participant A as Keycloak
     participant P as Phone browser
-    K->>S: POST /kindle/start
+    participant DB as PostgreSQL
+    K->>S: POST /kindle/start with optional remember choice
     S->>A: Request device grant for novel-tracker-kindle
     A-->>S: Device code, user code and verification URL
     S-->>K: Pending cookie and redirect to /kindle
@@ -590,6 +596,9 @@ sequenceDiagram
     else Approved
         A-->>S: Tokens
         S->>S: Verify ID token, retain subject and discard tokens
+        opt Remember this Kindle
+            S->>DB: Save cookie hash, subject and timestamps
+        end
         S-->>K: Rotate session cookie and redirect to /kindle
         K->>S: GET /kindle with new cookie
         S-->>K: Signed-in library HTML
@@ -598,7 +607,7 @@ sequenceDiagram
     end
 ```
 
-Pairing expires within ten minutes. A signed-in session lasts up to eight hours and ends on sign-out or API restart. The opaque cookie is HttpOnly, SameSite=Lax and Secure in production. It does not authorize bearer-protected `/v1` calls.
+Pairing expires within ten minutes. Ordinary sessions last up to eight hours and end on sign-out or API restart. Remembered sign-ins expire after 30 days of inactivity or 90 days from sign-in. Opening the library, loading a chapter or saving an edit renews the inactivity window. Sign-out revokes the session. The opaque cookie is HttpOnly, SameSite=Lax and Secure in production. It does not authorize bearer-protected `/v1` calls.
 
 **Trace** · [Routes](../server/kindle/index.js) · [Sessions](../server/kindle/session.js) · [HTML](../server/kindle/views.js) · [Two-browser test](../tests/e2e/kindle.spec.js) · [Kindle guide](kindle.md)
 
