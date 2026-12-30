@@ -1,55 +1,16 @@
+import { openLibrary } from './fixtures/library.js';
 import { test, expect, extensionUrl, mockSitePage, stubActiveTab } from './fixtures/extension.js';
 import { readFile } from 'node:fs/promises';
 
-const CHAPTER_URL = 'https://www.royalroad.com/fiction/12345/test-fiction/7';
-const CHAPTER_HTML = `
-  <!doctype html>
-  <html>
-    <head>
-      <meta charset="utf-8" />
-      <title>Chapter 7: The New Gateway</title>
-      <meta property="og:title" content="Test Fiction" />
-      <meta property="og:image" content="https://example.com/cover.jpg" />
-      <link rel="canonical" href="https://www.royalroad.com/fiction/12345/test-fiction" />
-    </head>
-    <body>
-      <h1 class="fic-title">Test Fiction</h1>
-      <h1 class="chapter-title">Chapter 7: The New Gateway</h1>
-      <div class="chapter-content"><p>Story content.</p></div>
-    </body>
-  </html>
-`;
+import { CHAPTER_URL, chapterHtml } from './fixtures/chapter.js';
+import { saveChapterViaPopup } from './fixtures/popup.js';
 
-/**
- * Saves the current chapter through the *real* popup page: real
- * `chrome.scripting.executeScript` running the real site parser against the
- * routed chapter page, real `chrome.runtime` messaging to the real
- * background service worker, real `chrome.storage.local` write. Only the
- * "what tab is active" lookup is stubbed — see fixtures/extension.js.
- */
-async function saveChapterViaPopup({ context, extensionId, serviceWorker }) {
-  const sitePage = await context.newPage();
-  await mockSitePage(context, CHAPTER_URL, CHAPTER_HTML);
-  await sitePage.goto(CHAPTER_URL);
-
-  const popupPage = await context.newPage();
-  await stubActiveTab(popupPage, serviceWorker, CHAPTER_URL);
-  await popupPage.goto(extensionUrl(extensionId, 'popup.html'));
-
-  await expect(popupPage.locator('#title')).toHaveValue('Test Fiction', { timeout: 15_000 });
-  await expect(popupPage.locator('#chapter-label')).toHaveValue(/Chapter 7/i);
-  await popupPage.locator('#save-button').click();
-  await expect(popupPage.locator('#status-message')).toContainText(/Added to your library|Bookmark updated/i);
-
-  await popupPage.close();
-  await sitePage.close();
-}
+const CHAPTER_HTML = chapterHtml({ cover: true });
 
 test('library page lists, edits, and deletes a saved novel', async ({ context, extensionId, serviceWorker }) => {
-  await saveChapterViaPopup({ context, extensionId, serviceWorker });
+  await saveChapterViaPopup({ context, extensionId, serviceWorker }, { cover: true });
 
-  const optionsPage = await context.newPage();
-  await optionsPage.goto(extensionUrl(extensionId, 'options.html'));
+  const optionsPage = await openLibrary({ context, extensionId });
 
   const card = optionsPage.locator('.card', { hasText: 'Test Fiction' });
   await expect(card).toBeVisible({ timeout: 15_000 });
@@ -108,10 +69,9 @@ test('library page lists, edits, and deletes a saved novel', async ({ context, e
 });
 
 test('export downloads a JSON backup and import restores it', async ({ context, extensionId, serviceWorker }) => {
-  await saveChapterViaPopup({ context, extensionId, serviceWorker });
+  await saveChapterViaPopup({ context, extensionId, serviceWorker }, { cover: true });
 
-  const optionsPage = await context.newPage();
-  await optionsPage.goto(extensionUrl(extensionId, 'options.html'));
+  const optionsPage = await openLibrary({ context, extensionId });
   await expect(optionsPage.locator('.card', { hasText: 'Test Fiction' })).toBeVisible({ timeout: 15_000 });
 
   await optionsPage.locator('#settings-open').click();
@@ -170,16 +130,14 @@ test('the save shortcut and context menu save the tab without opening the popup'
   }, CHAPTER_URL);
   expect(saved).toEqual({ title: 'Test Fiction', badge: '✓' });
 
-  const optionsPage = await context.newPage();
-  await optionsPage.goto(extensionUrl(extensionId, 'options.html'));
+  const optionsPage = await openLibrary({ context, extensionId });
   await expect(optionsPage.locator('.card', { hasText: 'Test Fiction' })).toBeVisible({ timeout: 15_000 });
 });
 
 test('CSV export downloads one spreadsheet row per novel', async ({ context, extensionId, serviceWorker }) => {
-  await saveChapterViaPopup({ context, extensionId, serviceWorker });
+  await saveChapterViaPopup({ context, extensionId, serviceWorker }, { cover: true });
 
-  const optionsPage = await context.newPage();
-  await optionsPage.goto(extensionUrl(extensionId, 'options.html'));
+  const optionsPage = await openLibrary({ context, extensionId });
   await expect(optionsPage.locator('.card', { hasText: 'Test Fiction' })).toBeVisible({ timeout: 15_000 });
 
   await optionsPage.locator('#settings-open').click();
@@ -228,7 +186,7 @@ test('saving on a followed site says that it is tracked automatically', async ({
 });
 
 test('popup lists recently read novels and reopens their chapter', async ({ context, extensionId, serviceWorker }) => {
-  await saveChapterViaPopup({ context, extensionId, serviceWorker });
+  await saveChapterViaPopup({ context, extensionId, serviceWorker }, { cover: true });
 
   // Opened directly, the popup's "active tab" is itself — not a readable page —
   // which is exactly when the jump-back-in list matters most.
@@ -313,13 +271,12 @@ test('popup stays within Chrome\'s 600px popup height with a full Continue readi
     status: 'active',
     updatedAt: new Date(Date.now() - index * 3600_000).toISOString()
   }));
-  const seeder = await context.newPage();
-  await seeder.goto(extensionUrl(extensionId, 'options.html'));
+  const seeder = await openLibrary({ context, extensionId });
   await seeder.evaluate(
     (text) => chrome.runtime.sendMessage({ type: 'novel-tracker:library-import', payload: { text } }),
     JSON.stringify({ version: 1, novels: others })
   );
-  await saveChapterViaPopup({ context, extensionId, serviceWorker });
+  await saveChapterViaPopup({ context, extensionId, serviceWorker }, { cover: true });
 
   const contentHeight = (page) => page.evaluate(() => document.documentElement.scrollHeight);
 
@@ -346,12 +303,11 @@ test('popup stays within Chrome\'s 600px popup height with a full Continue readi
 });
 
 test('reading activity heatmap counts the chapters read today', async ({ context, extensionId, serviceWorker }) => {
-  const optionsPage = await context.newPage();
-  await optionsPage.goto(extensionUrl(extensionId, 'options.html'));
+  const optionsPage = await openLibrary({ context, extensionId });
   // Nothing read yet: the panel stays out of the way.
   await expect(optionsPage.locator('#reading-activity')).toBeHidden();
 
-  await saveChapterViaPopup({ context, extensionId, serviceWorker });
+  await saveChapterViaPopup({ context, extensionId, serviceWorker }, { cover: true });
   await optionsPage.reload();
 
   const activity = optionsPage.locator('#reading-activity');
@@ -369,7 +325,7 @@ test('on a phone the library leads with the novels and names its backup actions'
   extensionId,
   serviceWorker
 }) => {
-  await saveChapterViaPopup({ context, extensionId, serviceWorker });
+  await saveChapterViaPopup({ context, extensionId, serviceWorker }, { cover: true });
 
   const optionsPage = await context.newPage();
   await optionsPage.setViewportSize({ width: 402, height: 874 });
@@ -491,7 +447,7 @@ test('visible books can fill missing artwork from a public novel page without mo
 });
 
 test('appearance is available signed out, previews locally, and persists across the library and popup', async ({ context, extensionId, serviceWorker }) => {
-  await saveChapterViaPopup({ context, extensionId, serviceWorker });
+  await saveChapterViaPopup({ context, extensionId, serviceWorker }, { cover: true });
   const page = await context.newPage();
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ colorScheme: 'light' });

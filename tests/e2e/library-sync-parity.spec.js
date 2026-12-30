@@ -1,5 +1,7 @@
-import { test, expect, extensionUrl, assertLocalStackConfig } from "./fixtures/extension.js";
-import { api, credentials, pairKindle } from "./fixtures/kindle.js";
+import { signIn } from "./fixtures/auth.js";
+import { openLibrary } from "./fixtures/library.js";
+import { test, expect, assertLocalStackConfig } from "./fixtures/extension.js";
+import { api, pairKindle, searchKindle, saveKindleBookmark } from "./fixtures/kindle.js";
 
 test.beforeAll(assertLocalStackConfig);
 
@@ -9,16 +11,8 @@ test("extension and Kindle round-trip status, bookmarks, stale forms, deletion a
   await serviceWorker.evaluate(() => chrome.storage.local.set({
     "novel-tracker:new-chapter-settings": { enabled: false }
   }));
-  const library = await context.newPage();
-  await library.goto(extensionUrl(extensionId, "options.html"));
-  const [login] = await Promise.all([
-    context.waitForEvent("page"),
-    library.locator(".sign-in-button").first().click()
-  ]);
-  await login.locator("#username").fill(credentials.username);
-  await login.locator("#password").fill(credentials.password);
-  await login.locator("#kc-login").click();
-  await expect(library.locator("#sync-detail")).toContainText(/synced/i, { timeout: 20000 });
+  const library = await openLibrary({ context, extensionId });
+  await signIn(library);
   const message = async (action, payload) => {
     const result = await library.evaluate((input) => chrome.runtime.sendMessage(input),
       { type: "novel-tracker:" + action, payload });
@@ -37,11 +31,7 @@ test("extension and Kindle round-trip status, bookmarks, stale forms, deletion a
   try {
     await message("sync-now");
     await pairKindle(kindle, phone);
-    await kindle.getByLabel("Search library").fill(title);
-    await kindle.getByRole("button", { name: "Search" }).click();
-    await expect(kindle.locator(".book")).toHaveCount(1);
-    await expect(kindle.getByText("Open ↗")).toHaveAttribute("href", home + "/1");
-    await kindle.locator(".book").click();
+    await searchKindle(kindle, title, home + "/1");
     await kindle.getByLabel("Reading status").selectOption("paused");
     await kindle.getByText("Save status").click();
     await expect(kindle.getByText("Saved to your library.")).toBeVisible();
@@ -56,10 +46,7 @@ test("extension and Kindle round-trip status, bookmarks, stale forms, deletion a
     await expect(kindle.getByText(/Could not save this edit/)).toBeVisible();
     await kindle.goto(detail);
     await expect(kindle.getByText("Open saved page")).toHaveAttribute("href", home + "/2");
-    await kindle.locator("[name=label]").fill("Chapter 3");
-    await kindle.locator("[name=url]").fill(home + "/3");
-    await kindle.getByText("Save bookmark").click();
-    await expect(kindle.getByText("Saved to your library.")).toBeVisible();
+    await saveKindleBookmark(kindle, "Chapter 3", home + "/3");
     await message("sync-now");
     await expect(card.locator('[data-action="open"]')).toHaveAttribute("title", home + "/3");
     await message("library-delete", { id: book.id });

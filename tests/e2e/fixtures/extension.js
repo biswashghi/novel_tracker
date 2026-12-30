@@ -11,14 +11,6 @@ export const DIST_DIR = process.env.NOVEL_EXTENSION_DIR
   : path.join(projectRoot, 'dist');
 
 /**
- * Extends Playwright's `test` with a real, packaged-extension-loading
- * Chromium context — not a mocked `chrome` global. Requires `npm run build`
- * or `npm run build:e2e` to have produced `dist/` first.
- *
- * Chromium only: Playwright does not support loading unpacked WebExtensions
- * in Firefox or Safari. See docs/testing-locally.md.
- */
-/**
  * Forwards a page's/service worker's console output and uncaught errors to
  * the test runner's own stdout, prefixed so it's attributable when multiple
  * devices/pages are live at once (e.g. merge-conflict.spec.js's two
@@ -33,18 +25,14 @@ export function logConsole(target, label) {
   target.on('pageerror', (err) => console.log(`[${label}] pageerror:`, err.message));
 }
 
-export const test = base.extend({
-  context: async ({}, use) => {
-    const userDataDir = await mkdtemp(path.join(tmpdir(), 'novel-tracker-e2e-'));
-    // Chrome's new headless mode loads extensions; see playwright.config.js.
-    // --headed is still available via `npm run test:e2e:headed`.
-    const context = await chromium.launchPersistentContext(userDataDir, {
+// Each device owns a persistent profile, including independent storage and cookies.
+async function device({}, use) {
+  const userDataDir = await mkdtemp(path.join(tmpdir(), 'novel-tracker-e2e-'));
+  let context;
+  try {
+    context = await chromium.launchPersistentContext(userDataDir, {
       headless: true,
-      args: [
-        `--disable-extensions-except=${DIST_DIR}`,
-        `--load-extension=${DIST_DIR}`,
-        '--no-first-run'
-      ]
+      args: [`--disable-extensions-except=${DIST_DIR}`, `--load-extension=${DIST_DIR}`, '--no-first-run']
     });
     // Mock readers register more specific routes below. Unmatched cover
     // and chapter lookups must not reach public sites during local tests.
@@ -53,23 +41,24 @@ export const test = base.extend({
       return route.fallback();
     });
     context.on('page', (page) => logConsole(page, 'page'));
-    await use(context);
-    await context.close();
-    await rm(userDataDir, { recursive: true, force: true });
-  },
-
-  extensionId: async ({ context }, use) => {
-    let [serviceWorker] = context.serviceWorkers();
-    if (!serviceWorker) serviceWorker = await context.waitForEvent('serviceworker', { timeout: 30_000 });
-    await use(new URL(serviceWorker.url()).host);
-  },
-
-  serviceWorker: async ({ context }, use) => {
-    let [serviceWorker] = context.serviceWorkers();
-    if (!serviceWorker) serviceWorker = await context.waitForEvent('serviceworker', { timeout: 30_000 });
+    const serviceWorker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker', { timeout: 30_000 });
     logConsole(serviceWorker, 'background');
-    await use(serviceWorker);
+    await use({ context, serviceWorker, extensionId: new URL(serviceWorker.url()).host });
+  } finally {
+    try {
+      await context?.close();
+    } finally {
+      await rm(userDataDir, { recursive: true, force: true });
+    }
   }
+}
+
+export const test = base.extend({
+  deviceA: device,
+  deviceB: device,
+  context: async ({ deviceA }, use) => use(deviceA.context),
+  extensionId: async ({ deviceA }, use) => use(deviceA.extensionId),
+  serviceWorker: async ({ deviceA }, use) => use(deviceA.serviceWorker)
 });
 
 export { expect };

@@ -1,5 +1,6 @@
+import { credentials } from "./fixtures/auth.js";
 import { test, expect } from "@playwright/test";
-import { api, realm, credentials, pairKindle } from "./fixtures/kindle.js";
+import { api, realm, pairKindle, searchKindle, saveKindleBookmark } from "./fixtures/kindle.js";
 import { readFileSync } from "node:fs";
 import { apiClientHeaders, API_ROUTES } from "../../src/lib/api-version.js";
 
@@ -29,15 +30,8 @@ test("Kindle pairs without JavaScript and sends a manual bookmark back through s
   try {
     await pairKindle(kindle, phone);
     expect((await kindle.request.get(api + API_ROUTES.pullSync)).status()).toBe(401);
-    await kindle.getByLabel("Search library").fill(id);
-    await kindle.getByText("Search", { exact: true }).click();
-    await expect(kindle.locator("li")).toHaveCount(1);
-    await expect(kindle.getByText("Open ↗")).toHaveAttribute("href", url + "/1");
-    await kindle.locator(".book").click();
-    await kindle.locator("[name=label]").fill("Chapter 2");
-    await kindle.locator("[name=url]").fill(url + "/2");
-    await kindle.getByText("Save bookmark").click();
-    await expect(kindle.getByText("Saved to your library.")).toBeVisible();
+    await searchKindle(kindle, id, url + "/1");
+    await saveKindleBookmark(kindle, "Chapter 2", url + "/2");
     await expect(kindle.getByText("Open saved page")).toHaveAttribute("href", url + "/2");
     const pull = await request.get(api + API_ROUTES.pullSync, { headers, params: { cursor } });
     expect((await pull.json()).mutations).toContainEqual(expect.objectContaining({
@@ -46,9 +40,7 @@ test("Kindle pairs without JavaScript and sends a manual bookmark back through s
     // Changing the destination must update both buttons, even though the
     // stored source name did not change. Exercise the built API image.
     const chikari = "https://chikari.moe/novels/" + id + "/3";
-    await kindle.getByLabel("Chapter", { exact: true }).fill("Chapter 3");
-    await kindle.getByLabel("Chapter URL").fill(chikari);
-    await kindle.getByText("Save bookmark").click();
+    await saveKindleBookmark(kindle, "Chapter 3", chikari);
     await expect(kindle.getByText("Not compatible", { exact: true })).toBeVisible();
     await expect(kindle.getByText("Open saved page")).toHaveCount(0);
     await expect(kindle.getByLabel("Chapter URL")).toHaveValue(chikari);
