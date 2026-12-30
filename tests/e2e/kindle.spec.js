@@ -47,7 +47,7 @@ test("Kindle pairs without JavaScript and sends a manual bookmark back through s
     await kindle.getByRole("link", { name: "← Library", exact: true }).click();
     await expect(kindle.locator("li").filter({ hasText: id })).toContainText("Not compatible");
     await expect(kindle.getByText("Open ↗")).toHaveCount(0);
-    await kindle.getByText("Sign out").click();
+    await kindle.getByText("Sign out", { exact: true }).click();
     await expect(kindle.getByText("Sign in with phone")).toBeVisible();
   } finally {
     await kindle.close();

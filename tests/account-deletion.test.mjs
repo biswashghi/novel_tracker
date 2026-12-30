@@ -16,6 +16,8 @@ for (const fails of [false, true]) {
         novelId: "saved", generation: 1, type: "novel.create", payload: { title: "Keep" }
       });
       await pushMutations(writer, subject, [book]);
+      await writer.query("INSERT INTO kindle_sessions VALUES (sha256($1), $2, now(), now() + interval '1 day')",
+        [Buffer.from("test-cookie"), subject]);
       let push;
       const deletion = deleteSyncData(pool, subject, {
         async deleteIdentity() {
@@ -35,6 +37,7 @@ for (const fails of [false, true]) {
         await deletion;
         await assert.rejects(push, { statusCode: 409 });
       }
+      assert.equal((await writer.query("SELECT * FROM kindle_sessions")).rowCount, fails ? 1 : 0);
       await deleteSyncData(pool, subject, { deleteIdentity: async () => {} });
       assert.equal((await writer.query("SELECT * FROM account_deletions")).rowCount, 1);
       assert.equal((await writer.query("SELECT * FROM sync_states")).rowCount, 0);

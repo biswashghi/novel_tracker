@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 824" role="img" aria-labelledby="title description">
   <title id="title">Kindle reader architecture</title>
-  <desc id="description">The installed clients and the Kindle web library share the same PostgreSQL account. Fastify loads a public chapter with the existing site parser in sandboxed Chromium and sends one HTML document to the Kindle. The open document contains the full chapter. CSS turns pages and changes type size offline. The server retains navigation metadata only. Only an explicit successful advance writes a checkpoint.</desc>
+  <desc id="description">The installed clients and the Kindle web library share the same PostgreSQL account. Fastify loads a public chapter with the existing site parser in isolated Lightpanda and sends one HTML document to the Kindle. The open document contains the full chapter. CSS turns pages and changes type size offline. The server retains navigation metadata only. Only an explicit successful advance writes a checkpoint.</desc>
   <defs>
     <marker id="ntArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M1 1 8 5 1 9" fill="none" stroke="#557089" stroke-width="1.5" stroke-linejoin="round"/>
@@ -27,7 +27,7 @@
     <text class="heading" x="30" y="47">Kindle reader architecture</text>
     <g transform="translate(635 29)">
       <rect class="reuse" width="15" height="15" rx="3"/><text class="key" x="23" y="13">Reused</text>
-      <rect class="new" x="114" width="15" height="15" rx="3"/><text class="key" x="137" y="13">Reader prototype</text>
+      <rect class="new" x="114" width="15" height="15" rx="3"/><text class="key" x="137" y="13">Kindle reader</text>
       <rect class="store" x="300" width="15" height="15" rx="3"/><text class="key" x="323" y="13">Data location</text>
     </g>
     <text class="caption" x="30" y="83">Fastify sends the whole chapter once. The Kindle turns pages and changes text size locally.</text>
@@ -44,7 +44,7 @@
     <g class="flow" data-active="read save">
       <rect class="node store" x="774" y="117" width="276" height="119" rx="12"/>
       <text class="name" x="912" y="151">PostgreSQL</text>
-      <text class="code" x="912" y="182">sync_states.state</text><text x="912" y="208">Book fields and history</text>
+      <text class="code" x="912" y="182">sync_states.state</text><text class="code" x="912" y="208">kindle_sessions</text>
       <path class="route" d="M912 248V316"/>
       <text class="label" x="839" y="278">Saved URL</text><text class="label" x="980" y="298">Checkpoint</text>
       <rect class="node reuse" x="774" y="328" width="276" height="130" rx="12"/>
@@ -71,14 +71,14 @@
       <text x="168" y="628">Original chapter page</text><text x="168" y="658">Anonymous visit</text>
       <path class="route" d="M318 625H390"/><text class="label" x="354" y="609">HTTPS</text>
       <rect class="node new" x="402" y="559" width="276" height="130" rx="12"/>
-      <text class="name" x="540" y="595">Sandboxed Chromium</text>
+      <text class="name" x="540" y="595">Isolated Lightpanda</text>
       <text x="540" y="628">Reuses the site parser</text><text x="540" y="658">Closes after extraction</text>
     </g>
     <g class="flow" data-active="read save">
       <path class="route" d="M608 470V509H912V547"/>
       <text class="label" x="761" y="496">Next chapter only</text>
       <rect class="node store" x="774" y="559" width="276" height="130" rx="12"/>
-      <text class="name" x="912" y="595">Fastify session</text>
+      <text class="name" x="912" y="595">Fastify memory</text>
       <text x="912" y="628">Token, IDs and URLs</text><text x="912" y="658">No retained chapter text</text>
     </g>
     <path d="M30 726H1050" stroke="var(--line)"/>

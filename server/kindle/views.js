@@ -32,7 +32,11 @@ export function welcome(message = "") {
   return page(`<section class="intro"><h1>Your library on Kindle</h1>
     <p>Pick up at your last saved chapter. Sign in on your phone using the same account you use for Novel Tracker.</p>
     ${message ? `<p class="notice">${escape(message)}</p>` : ""}
-    ${button("start", "Sign in with phone", null, "solid")}
+    <form method="post" action="/kindle/start">
+      <label><input type="checkbox" name="remember" value="1"> Remember this Kindle</label>
+      <p class="hint">Stay signed in for 30 days after each visit, up to 90 days. Leave unchecked for 8 hours.</p>
+      <button class="solid">Sign in with phone</button>
+    </form>
     <p class="hint">Bookmark this page in your Kindle browser for next time.</p></section>`);
 }
 
@@ -105,7 +109,11 @@ export function shelf(model, session) {
       `<p class="empty">${total ? "No matching books. Try another title or change the filters." :
         "No synced books yet. Save a chapter and sync with this account in Novel Tracker, then tap Refresh."}</p>`}
     ${pages > 1 ? `<nav>${nav(number - 1, "← Prev")}<span>${number} / ${pages}</span>${nav(number + 1, "Next →")}</nav>` : ""}
-    ${items.length ? '<footer>Tap a title for history and edits. Open takes you to the original site.</footer>' : ""}`, session);
+    ${items.length ? '<footer>Tap a title for history and edits. Open takes you to the original site.</footer>' : ""}
+    <footer><form method="post" action="/kindle/logout">
+      ${field("csrf", session.csrf)}${field("all", "1")}
+      <button class="plain">Sign out here and on all remembered Kindles</button>
+    </form></footer>`, session);
 }
 
 export function details(model, session, row, query) {

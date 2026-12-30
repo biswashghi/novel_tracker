@@ -125,6 +125,9 @@ jobs:
         run: |
           docker pull "$NOVEL_API_IMAGE"
           docker pull "$NOVEL_KEYCLOAK_IMAGE"
+          docker run --rm --init --network none --read-only --memory 256m \
+            --tmpfs /tmp:size=16m,noexec,nosuid,nodev --cap-drop ALL --security-opt no-new-privileges \
+            "$NOVEL_API_IMAGE" node server/kindle/renderer.js --check
           make api-test
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: failure()

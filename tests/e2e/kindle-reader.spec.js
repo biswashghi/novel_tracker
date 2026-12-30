@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { paginate } from "../../server/kindle/chapter.js";
-import { readProse } from "../../server/kindle/chromium.js";
+import { readProse } from "../../server/kindle/lightpanda.js";
 import { readerPage } from "../../server/kindle/views.js";
 
 const paragraphs = [

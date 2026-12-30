@@ -105,6 +105,13 @@ diff -u <(printf '%s\n' validate lock prepare recovery deploy health configure r
     'NOVEL_API_IMAGE old-api' 'NOVEL_KEYCLOAK_IMAGE old-keycloak') "$TRACE_FILE"
 )
 
+# The immutable API image must pass an offline chapter extraction before
+# deployment, then render from the internal network on the VPS.
+grep -Fq 'COPY --from=lightpanda /bin/lightpanda /usr/local/bin/lightpanda' "$ROOT_DIR/server/Dockerfile"
+grep -Fq 'node server/kindle/renderer.js --check' "$ROOT_DIR/.github/workflows/deploy.yml"
+grep -Fq 'KINDLE_READER_ENABLED: "1"' "$ROOT_DIR/compose.production.yml"
+grep -Fq 'compose exec -T renderer busybox wget' "$ROOT_DIR/scripts/remote/deploy-production.sh"
+
 # Apple provider bootstrap is part of the immutable API image and the remote
 # deployment installs, runs, and schedules it. These assertions keep a future
 # deployment refactor from silently dropping one side of that contract.

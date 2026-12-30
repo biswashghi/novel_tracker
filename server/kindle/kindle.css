@@ -71,6 +71,7 @@ label { display: block; font-weight: bold }
 label input { display: block; width: 100%; margin: .25em 0 .8em; font-weight: normal }
 .notice { border-left: 5px solid; padding: .4em .7em; font-weight: bold }
 .intro, .empty { max-width: 26em; margin: 8% auto; text-align: center }
+.intro label input { display: inline-block; width: 1.3em; height: 1.3em; min-height: 0; vertical-align: middle; margin: .6em .25em }
 .intro button { margin-top: .5em; width: 100%; max-width: 18em }
 .qr { width: 235px; max-width: 90% }
 .code { display: block; font: bold 1.6em monospace; letter-spacing: .1em }

@@ -1,5 +1,5 @@
 import { deleteSyncData } from "./delete-sync-data.js";
-import { createChapterRenderer } from "./kindle/chromium.js";
+import { renderChapter } from "./kindle/client.js";
 import { registerKindle } from "./kindle/index.js";
 import { catalogConfig, registerCatalog } from "./chapter-catalog.js";
 import { startCatalog } from "./chapter-worker.js";
@@ -162,7 +162,7 @@ const catalog = catalogConfig(process.env);
 if (issuer && jwks) {
   const { baseUrl, realm } = identityAdminConfig;
   app.register(registerKindle, {
-    renderChapter: process.env.KINDLE_READER_ENABLED === "1" ? await createChapterRenderer() : null,
+    renderChapter: process.env.KINDLE_READER_ENABLED === "1" ? renderChapter : null,
     database, sites: catalog.sites, issuer, jwks, identityBase: baseUrl && realm ? `${baseUrl}/realms/${realm}` : issuer
   });
 }
@@ -288,6 +288,7 @@ async function truncateSyncLog(client, subject) {
 }
 
 async function purgeExpiredServerTombstones() {
+  await database.query("DELETE FROM kindle_sessions WHERE expires_at <= now()").catch((error) => app.log.error(error));
   await database.query("DELETE FROM account_deletions WHERE expires_at < now()").catch((error) => app.log.error(error));
   // Keyset-paginated by subject: an updated_at cursor would livelock on
   // subjects with nothing to purge (they never move forward). Each chunk

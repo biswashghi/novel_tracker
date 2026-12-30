@@ -95,7 +95,9 @@ test("server-rendered Kindle login rotates sessions, checks grants and scopes ac
   await post("finish", pending, form);
   assert.equal(polls, 1);
   Date.now.mock.mockImplementation(() => now + 12000);
-  const signed = cookie(await post("finish", pending, form));
+  const approved = await post("finish", pending, form);
+  assert.match(approved.headers["set-cookie"], /Max-Age=28800;/);
+  const signed = cookie(approved);
   assert.notEqual(signed, pending);
   assert.doesNotMatch((await get(pending)).body, /private book/);
   const library = await get(signed);
@@ -274,4 +276,100 @@ databaseTest("two Kindle tabs cannot overwrite each other or write to a differen
   assert.equal(book.lastReadChapterLabel, "Chapter 2");
   const log = await pool.query("SELECT mutation FROM sync_mutations ORDER BY sequence");
   assert.deepEqual(log.rows.map((row) => row.mutation.type), ["novel.patch", "checkpoint.record"]);
+});
+
+databaseTest("remembered Kindles renew online, survive restarts and expire or revoke independently", async (database, t) => {
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const day = 86400000;
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  let subject = "alice";
+  const state = createSyncState();
+  add(state, "private book", {
+    novelHomeUrl: "https://chikari.moe/novels/demo",
+    event: { id: "start", url: "https://chikari.moe/novels/demo/1", label: "Chapter 1" }
+  });
+  await database.query("INSERT INTO sync_states (subject, state) VALUES ('alice', $1)", [state]);
+
+  const boot = () => {
+    const app = Fastify();
+    t.after(() => app.close());
+    app.register(registerKindle, {
+      issuer, jwks: publicKey, sites: [], database,
+      fetchImpl: async (url) => url.endsWith("auth/device") ? Response.json({
+        user_code: "ABCD-EFGH", device_code: "device-secret", verification_uri: issuer + "/device", expires_in: 900
+      }) : Response.json({
+        id_token: await new SignJWT({}).setProtectedHeader({ alg: "RS256" }).setSubject(subject)
+          .setIssuer(issuer).setAudience(clientId).setExpirationTime("5m").sign(privateKey)
+      }),
+      renderChapter: async () => ({ label: "Chapter 1", paragraphs: ["First", "Chapter prose. ".repeat(45), "End"] })
+    });
+    return app;
+  };
+  let app = boot();
+  const get = (cookie = "") => app.inject({ url: "/kindle", headers: { cookie } });
+  const post = (path, cookie, form) => app.inject({
+    method: "POST", url: "/kindle/" + path, headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
+    payload: new URLSearchParams(form).toString()
+  });
+  const signIn = async (remember = true, wait = 6000) => {
+    const code = await post("start", "", remember ? { remember: "1" } : {});
+    assert.match(code.headers["set-cookie"], /Max-Age=600;/);
+    const pending = cookie(code);
+    const form = { csrf: csrf((await get(pending)).body) };
+    now += wait;
+    return post("finish", pending, form);
+  };
+  const expired = async (id) => assert.match((await get(id)).body, /Sign in with phone/);
+  assert.match((await get()).body, /type="checkbox" name="remember" value="1"> Remember this Kindle/);
+  assert.equal((await signIn(true, 600000)).statusCode, 401);
+  const ordinary = cookie(await signIn(false));
+  now += day / 3;
+  await expired(ordinary);
+  const signed = await signIn();
+  const created = now;
+  const id = cookie(signed);
+  assert.match(signed.headers["set-cookie"], /^__Host-nt-kindle=r_[\w-]{43}; Path=\/; Max-Age=2592000; HttpOnly; SameSite=Lax; Secure$/);
+  const stored = async () => (await database.query("SELECT * FROM kindle_sessions")).rows[0];
+  assert.equal((await stored()).token_hash.length, 32);
+  assert.equal((await stored()).expires_at.getTime(), created + 30 * day);
+  const form = { csrf: csrf((await get(id)).body), book: "private book" };
+  app = boot();
+  now += 28 * day;
+  const invalid = await post("read", id, {});
+  assert.equal(invalid.statusCode, 403);
+  assert.equal(invalid.headers["set-cookie"], undefined);
+  assert.equal((await stored()).expires_at.getTime(), created + 30 * day);
+  const chapter = await post("read", id, form);
+  assert.equal(chapter.statusCode, 200);
+  assert.match(chapter.headers["set-cookie"], /Max-Age=2592000;/);
+  assert.equal((await stored()).expires_at.getTime(), created + 58 * day);
+  now += 28 * day;
+  assert.match((await get(id)).body, /private book/);
+  assert.equal((await stored()).expires_at.getTime(), created + 86 * day);
+  now += 28 * day;
+  assert.match((await get(id)).headers["set-cookie"], /Max-Age=518400;/);
+  assert.equal((await stored()).expires_at.getTime(), created + 90 * day);
+  now += 6 * day;
+  await expired(id);
+  const idle = cookie(await signIn());
+  now += 30 * day;
+  await expired(idle);
+
+  const first = cookie(await signIn());
+  const second = cookie(await signIn());
+  const logout = async (key, all = "0") => post("logout", key, { csrf: csrf((await get(key)).body), all });
+  assert.match((await logout(first)).headers["set-cookie"], /Max-Age=0;/);
+  await expired(first);
+  const other = cookie(await signIn());
+  subject = "bob";
+  const bob = cookie(await signIn());
+  const previous = app;
+  app = boot();
+  assert.equal((await logout(other, "1")).statusCode, 303);
+  app = previous;
+  await expired(second);
+  await expired(other);
+  assert.match((await get(bob)).body, /Sign out/);
+  assert.deepEqual((await database.query("SELECT subject FROM kindle_sessions WHERE expires_at > $1", [new Date(now)])).rows, [{ subject: "bob" }]);
 });

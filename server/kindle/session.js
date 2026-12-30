@@ -1,13 +1,20 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { jwtVerify } from "jose";
 
 const CLIENT = "novel-tracker-kindle";
 const sessionKey = () => randomBytes(32).toString("base64url");
 const SESSION_SECONDS = 8 * 60 * 60;
 
-// This is a web login. Only Keycloak sees credentials. After checking the ID
-// token, keep the subject in the API process and discard all OAuth tokens.
-export function kindleSessions({ issuer, jwks, identityBase, fetchImpl = fetch }) {
+const REMEMBER_SECONDS = 30 * 24 * 60 * 60;
+const digest = (id) => createHash("sha256").update(id).digest();
+
+// Only a hash of the random cookie and session metadata persist. Derive
+// an independent CSRF value so open forms survive a process restart.
+function remembered(id, subject, expires) {
+  return { id, subject, expires, remembered: true, csrf: digest("csrf:" + id).toString("base64url") };
+}
+
+export function kindleSessions({ database, issuer, jwks, identityBase, fetchImpl = fetch }) {
   const sessions = new Map();
   const secure = issuer.startsWith("https:");
   const cookie = secure ? "__Host-nt-kindle" : "nt-kindle";
@@ -24,12 +31,45 @@ export function kindleSessions({ issuer, jwks, identityBase, fetchImpl = fetch }
     return response.json();
   }
 
-  function current(req) {
+  async function current(req) {
     const id = req.headers.cookie?.split(/;\s*/).find((pair) => pair.startsWith(cookie + "="))?.slice(cookie.length + 1);
+    const now = Date.now();
+    if (/^r_[A-Za-z0-9_-]{43}$/.test(id)) {
+      // The in-process object holds only transient request and navigation
+      // state. Check Postgres even on cache hits to honor remote sign-out.
+      const { rows: [row] } = await database.query(
+        "SELECT subject, expires_at FROM kindle_sessions WHERE token_hash = $1 AND expires_at > $2",
+        [digest(id), new Date(now)]);
+      if (!row) {
+        sessions.delete(id);
+        return null;
+      }
+      const active = sessions.get(id) || remembered(id, row.subject, row.expires_at.getTime());
+      active.expires = row.expires_at.getTime();
+      sessions.set(id, active);
+      return active;
+    }
     const session = sessions.get(id);
-    if (session?.expires > Date.now()) return session;
+    if (session?.expires > now) return session;
     sessions.delete(id);
     return null;
+  }
+
+  function setCookie(reply, id, seconds) {
+    reply.header("Set-Cookie", `${cookie}=${id}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`);
+  }
+
+  async function renew(reply, session) {
+    const now = Date.now();
+    const { rows: [row] } = await database.query(
+      `UPDATE kindle_sessions
+       SET expires_at = LEAST(created_at + interval '2160 hours', GREATEST(expires_at, $3))
+       WHERE token_hash = $1 AND expires_at > $2 RETURNING expires_at`,
+      [digest(session.id), new Date(now), new Date(now + REMEMBER_SECONDS * 1000)]);
+    if (!row) return false;
+    session.expires = row.expires_at.getTime();
+    setCookie(reply, session.id, Math.floor((session.expires - now) / 1000));
+    return true;
   }
 
   function replace(reply, previous, data, seconds) {
@@ -37,11 +77,11 @@ export function kindleSessions({ issuer, jwks, identityBase, fetchImpl = fetch }
     const id = data ? sessionKey() : "";
     const session = { ...data, id, csrf: sessionKey(), expires: Date.now() + seconds * 1000 };
     if (data) sessions.set(id, session);
-    reply.header("Set-Cookie", `${cookie}=${id}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`);
+    setCookie(reply, id, seconds);
     return session;
   }
 
-  async function start(reply) {
+  async function start(reply, remember) {
     const now = Date.now();
     if (now - windowStart >= 60000) {
       starts = 0;
@@ -55,7 +95,7 @@ export function kindleSessions({ issuer, jwks, identityBase, fetchImpl = fetch }
       throw new Error("Device sign-in unavailable");
     }
     const interval = Math.max(5, Number(grant.interval) || 5) * 1000;
-    return replace(reply, null, { grant, interval, next: now + interval }, Math.min(600, grant.expires_in));
+    return replace(reply, null, { grant, remember, interval, next: now + interval }, Math.min(600, grant.expires_in));
   }
 
   async function finish(reply, session) {
@@ -77,12 +117,39 @@ export function kindleSessions({ issuer, jwks, identityBase, fetchImpl = fetch }
         issuer, audience: CLIENT, requiredClaims: ["sub", "exp"], algorithms: ["RS256"]
       });
       if (!sessions.has(session.id) || session.expires <= Date.now() || !payload.sub) return "denied";
-      replace(reply, session, { subject: payload.sub }, SESSION_SECONDS);
+      if (session.remember) {
+        const now = Date.now();
+        const expires = now + REMEMBER_SECONDS * 1000;
+        const id = "r_" + sessionKey();
+        await database.query(
+          "INSERT INTO kindle_sessions (token_hash, subject, created_at, expires_at) VALUES ($1, $2, $3, $4)",
+          [digest(id), payload.sub, new Date(now), new Date(expires)]);
+        sessions.delete(session.id);
+        sessions.set(id, remembered(id, payload.sub, expires));
+        setCookie(reply, id, REMEMBER_SECONDS);
+      } else {
+        replace(reply, session, { subject: payload.sub }, SESSION_SECONDS);
+      }
       return "signed-in";
     } finally {
       session.checking = false;
     }
   }
 
-  return { current, start, finish, end: (reply, session) => replace(reply, session, null, 0) };
+  async function end(reply, session, all = false) {
+    if (all && session.subject) {
+      await database.query("DELETE FROM kindle_sessions WHERE subject = $1", [session.subject]);
+      for (const [id, active] of sessions) {
+        if (active.remembered && active.subject === session.subject) {
+          active.cancelled = true;
+          sessions.delete(id);
+        }
+      }
+    } else if (session.remembered) {
+      await database.query("DELETE FROM kindle_sessions WHERE token_hash = $1", [digest(session.id)]);
+    }
+    replace(reply, session, null, 0);
+  }
+
+  return { current, start, finish, renew, end };
 }

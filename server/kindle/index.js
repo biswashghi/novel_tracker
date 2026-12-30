@@ -4,7 +4,7 @@ import { addChapterCounts, browse, editDraft, saveEdit } from "./library.js";
 import { details, page, pairing, shelf, welcome } from "./views.js";
 
 export async function registerKindle(app, { database, sites, renderChapter, ...auth }) {
-  const sessions = kindleSessions(auth);
+  const sessions = kindleSessions({ database, ...auth });
   const route = { config: { kindlePage: true }, logLevel: "silent", bodyLimit: 16384 };
   app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) =>
     done(null, Object.fromEntries(new URLSearchParams(body))));
@@ -18,7 +18,8 @@ export async function registerKindle(app, { database, sites, renderChapter, ...a
       "x-frame-options": "DENY",
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
     });
-    req.kindle = sessions.current(req);
+    if (renderChapter) reply.header("X-Kindle-Reader", "whole-chapter").header("X-Kindle-Engine", "lightpanda");
+    req.kindle = await sessions.current(req);
     if (req.kindle) {
       req.kindle.readerEnabled = Boolean(renderChapter);
       const now = Date.now();
@@ -48,8 +49,16 @@ export async function registerKindle(app, { database, sites, renderChapter, ...a
     if (req.body?.csrf !== req.kindle.csrf) return reply.code(403).send(page('<a href="/kindle">Reload library</a>'));
   });
 
+  app.addHook("preHandler", async (req, reply) => {
+    if (!req.kindle?.remembered || req.headers["sec-fetch-site"] === "cross-site") return;
+    if (!["/kindle", "/kindle/read", "/kindle/save"].includes(req.routeOptions.url)) return;
+    if (!await sessions.renew(reply, req.kindle)) {
+      return reply.code(401).send(welcome("Your session expired. Sign in again."));
+    }
+  });
+
   app.post("/kindle/start", route, async (req, reply) => {
-    if (!req.kindle && !await sessions.start(reply)) {
+    if (!req.kindle && !await sessions.start(reply, req.body?.remember === "1")) {
       return reply.code(429).send(welcome("Sign-in is busy. Please try again in a minute."));
     }
     return reply.redirect("/kindle", 303);
@@ -60,7 +69,7 @@ export async function registerKindle(app, { database, sites, renderChapter, ...a
       const result = await sessions.finish(reply, req.kindle);
       if (result === "pending") return pairing(req.kindle, true);
       if (result === "denied") {
-        sessions.end(reply, req.kindle);
+        await sessions.end(reply, req.kindle);
         return welcome("Sign-in was declined or the code expired. Start again for a new code.");
       }
     }
@@ -69,8 +78,8 @@ export async function registerKindle(app, { database, sites, renderChapter, ...a
 
   const forget = renderChapter && registerReader(app, route, database, renderChapter);
   app.post("/kindle/logout", route, async (req, reply) => {
+    await sessions.end(reply, req.kindle, req.body.all === "1");
     forget?.(req.kindle);
-    sessions.end(reply, req.kindle);
     return reply.redirect("/kindle", 303);
   });
 

@@ -1,3 +1,16 @@
+x-isolation: &isolation
+  image: ${NOVEL_API_IMAGE:-novel-tracker-api:local}
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 96
+  tmpfs: ["/tmp:size=16m,noexec,nosuid,nodev"]
+  logging:
+    driver: local
+    options: { max-size: 2m, max-file: "2" }
+
 services:
   postgres:
     restart: unless-stopped
@@ -13,7 +26,45 @@ services:
         aliases: [novel-auth]
     volumes:
       - ./infra/keycloak-realm.json:/opt/keycloak/data/import/novel-tracker-realm.json:ro
+  renderer:
+    <<: *isolation
+    command: ["node", "server/kindle/renderer.js"]
+    mem_limit: 256m
+    cpus: 1.0
+    ulimits:
+      core: 0
+    networks: [reader]
+    depends_on: [egress]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "busybox",
+          "wget",
+          "-q",
+          "-T",
+          "4",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:3090/ready",
+        ]
+      start_period: 30s
+      start_interval: 2s
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  egress:
+    <<: *isolation
+    command: ["node", "server/kindle/egress.js"]
+    mem_limit: 72m
+    cpus: 0.4
+    networks: [reader, internet]
   api:
+    environment:
+      KINDLE_READER_ENABLED: "1"
+    depends_on:
+      renderer:
+        condition: service_healthy
     restart: unless-stopped
     init: true
     read_only: true
@@ -27,6 +78,7 @@ services:
     expose: ["3000"]
     networks:
       private:
+      reader:
       edge:
         aliases: [novel-api]
 
@@ -35,6 +87,9 @@ volumes:
     name: infra_postgres-data
 
 networks:
+  reader:
+    internal: true
+  internet: {}
   private:
   edge:
     external: true

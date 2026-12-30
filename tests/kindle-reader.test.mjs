@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
 import { chapterUrl, chapterWork, hasProse, nextChapter, paginate } from "../server/kindle/chapter.js";
-import { allowRequest, renderChapter } from "../server/kindle/chromium.js";
+import { allowRequest, renderChapter } from "../server/kindle/lightpanda.js";
 import { registerReader } from "../server/kindle/reader.js";
 import { browse } from "../server/kindle/library.js";
 import { details, shelf } from "../server/kindle/views.js";
@@ -46,9 +46,7 @@ for (const [target, type, method, allowed] of [
   ["https://chikari.moe/app.js", "script", "GET", true]
 ]) {
   test(`anonymous renderer request policy for ${method} ${type} ${target}`, () => {
-    assert.equal(allowRequest(siteForUrl(url), url, {
-      url: () => target, resourceType: () => type, method: () => method
-    }), allowed);
+    assert.equal(allowRequest(siteForUrl(url), url, { url: target, method }, type), allowed);
   });
 }
 
