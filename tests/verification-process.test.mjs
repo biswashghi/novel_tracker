@@ -110,3 +110,16 @@ for (const [lookup, existing, expected, success] of [
     assert.deepEqual(result.stdout.trim().split("\n").filter(Boolean), expected);
   });
 }
+
+test("the push job compares the pre-push registry and restricts each scan to one new site", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/live-site-check.yml", import.meta.url), "utf8");
+  assert.match(workflow, /push:\s+branches: \[main\]/);
+  assert.match(workflow, /ref: \$\{\{ github.event.before \}\}/);
+  assert.match(workflow, /new-sites:\s+if: github\.event_name == 'push'/);
+  assert.doesNotMatch(workflow, /github\.run_attempt == 1/);
+  assert.match(workflow, /GITHUB_RUN_ATTEMPT > 1/);
+  assert.match(workflow, /export COMPLETED_REPORTS=/);
+  assert.match(workflow, /node scripts\/new-kindle-sites.mjs/);
+  assert.match(workflow, /npm run scan:kindle -- "\$SITE_ID"/);
+  assert.match(workflow, /fail-fast: false/);
+});

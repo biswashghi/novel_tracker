@@ -12,7 +12,10 @@ const selected = process.argv.slice(2);
 const sites = SITES.filter(site => !selected.length || selected.includes(site.id));
 if (selected.some(id => !sites.some(site => site.id === id))) throw new Error("Use site IDs from src/sites/index.js");
 const start = new Date().toISOString();
-const browser = await chromium.launch({ chromiumSandbox: true });
+// On hosted Linux runners Ubuntu permits Chrome Stable's sandbox through
+// its packaged AppArmor profile. Do not disable the sandbox for live pages.
+const channel = process.env.GITHUB_ACTIONS === "true" ? "chrome" : undefined;
+const browser = await chromium.launch({ channel, chromiumSandbox: true });
 const options = { viewport: { width: 636, height: 740 }, serviceWorkers: "block", acceptDownloads: false };
 const maxBytes = 36 * 1024 * 1024;
 const key = req => req.method() + " " + req.url().split("#")[0] + " " + (req.postData() || "");

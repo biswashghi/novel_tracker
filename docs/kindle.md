@@ -17,7 +17,7 @@ This is an online library. It does not download books, install an extension or t
 
 For a confirmed incompatible destination, the shelf and saved-page buttons show **Not compatible**. The saved URL, history, status and bookmark editor stay available. This follows the destination host, including an edited link or a linked book's current source.
 
-On a push to main that changes site adapters, the live site workflow compares the previous and current `SITES` registries. Each new ID gets one `npm run scan:kindle -- <site-id>` run and its own HTML and JSON artifact. Editing or reordering existing sites, scheduled checks, manual workflow dispatches and workflow reruns do not rescan the registry. If the previous registry is unavailable, the comparison fails without scanning all sites.
+On a push to main that changes site adapters, the live site workflow compares the previous and current `SITES` registries. Each new ID gets one `npm run scan:kindle -- <site-id>` run and its own HTML and JSON artifact. Editing or reordering existing sites, scheduled checks and manual workflow dispatches do not start scans. If a job fails, rerun it from the same push. Completed report artifacts for that run prevent duplicate scans. The runner uses sandboxed Chrome Stable. If the previous registry is unavailable, the comparison fails without scanning all sites.
 
 Review the report before changing an adapter. The browser replay estimates support. Blocked, timed-out, mixed and readable samples keep **Open**. Even a likely failure needs confirmation on the device before setting `kindleCompatible: false` in that site's `site.js`. No scan results are written into production. A manual single-site check writes to `build/kindle-compatibility/subset.html`.
 

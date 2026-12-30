@@ -17,7 +17,10 @@ concurrency:
 
 jobs:
   new-sites:
-    if: github.event_name == 'push' && github.run_attempt == 1
+    if: github.event_name == 'push'
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-latest
     outputs:
       ids: ${{ steps.registry.outputs.ids }}
@@ -35,13 +38,19 @@ jobs:
         with:
           node-version-file: .nvmrc
       - id: registry
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          if (( GITHUB_RUN_ATTEMPT > 1 )); then
+            reports="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[] | select(.expired == false) | .name')"
+            export COMPLETED_REPORTS="$reports"
+          fi
           ids="$(node scripts/new-kindle-sites.mjs)"
           echo "ids=$ids" >> "$GITHUB_OUTPUT"
 
   kindle:
     needs: new-sites
-    if: github.run_attempt == 1 && needs.new-sites.outputs.ids != '[]'
+    if: needs.new-sites.outputs.ids != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -59,15 +68,14 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
       - name: Check reader compatibility on first registration
         run: |
           npm run scan:kindle -- "$SITE_ID"
           result="$(jq -er '.results[0].result' build/kindle-compatibility/subset.json)"
           echo "Paperwhite estimate for $SITE_ID — $result. Only a confirmed site flag disables Open." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: always()
         with:
+          if-no-files-found: error
           name: kindle-${{ matrix.site }}
           path: build/kindle-compatibility/
           retention-days: 30
