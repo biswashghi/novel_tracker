@@ -1,0 +1,7 @@
+Track your reading progress on NovelFull and turn on new chapter checks for the books you follow.
+
+You can now open your synced library in the Kindle browser. Sign in with your phone, find a book and pick up at your saved chapter on compatible sites. You can still edit your bookmark and view your history when a site won’t open on Kindle.
+
+Fixed a Safari issue that could prevent changes to a book title from being saved.
+
+Signing in for the first time on iPhone or iPad is more reliable.
