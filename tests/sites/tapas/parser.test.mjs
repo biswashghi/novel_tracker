@@ -1,3 +1,5 @@
+import { checkChapterSource } from "../check-chapter-source.js";
+import { checkReader } from "../check-reader.js";
 import { chapters } from "../../../src/sites/tapas/chapters.js";
 import source from "./source.js";
 import test from "node:test";
@@ -14,18 +16,13 @@ test("Tapas identifies the selected chapter and excludes its index", () => {
       "#episode-101 article.main__body--book": {}
     }
   });
-  const page = extractPageMetadataFromRoot(root, url);
-  assert.equal(page.title, "Test Book");
-  assert.equal(page.novelHomeUrl, home);
-  assert.equal(page.lastReadChapterLabel, "Chapter 1");
-  assert.equal(extractPageMetadataFromRoot(root, home).isChapterPage, false);
+  checkReader(root, url, home);
 });
 
-test("tapas rejects an RSS channel for a different series", () => {
-  const url = chapters.buildUrl("266411");
-  assert.equal(chapters.parse(source, url).length, 2);
-  assert.deepEqual(chapters.parse(source.replace("266411", "266412"), url), []);
-});
+checkChapterSource("Tapas", chapters, source, "266411", [
+  ["another series", xml => xml.replace("266411", "266412")],
+  ["a truncated feed", xml => xml.replace("</rss>", "")]
+]);
 
 test("Tapas waits while metadata still belongs to the previous episode", () => {
   const root = createRoot({
@@ -36,5 +33,4 @@ test("Tapas waits while metadata still belongs to the previous episode", () => {
     }
   });
   assert.equal(extractPageMetadataFromRoot(root, "https://tapas.io/episode/102").autoProgressReady, false);
-  assert.deepEqual(chapters.parse(source.replace("</rss>", ""), chapters.buildUrl("266411")), []);
 });

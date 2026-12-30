@@ -11,74 +11,43 @@ import { resumePoint } from "../src/sites/identity.js";
 
 useLocalLibrary();
 
-test("upsertNovel updates an existing Patreon entry when saving the next chapter manually", async () => {
-  await upsertNovel({
-    title: "6.9 - Rage Against the Machine [T3]",
-    sourceSite: "patreon.com",
-    novelHomeUrl: "https://www.patreon.com/posts/6-9-rage-against-154102223",
-    lastReadChapterUrl: "https://www.patreon.com/posts/6-9-rage-against-154102223",
-    lastReadChapterLabel: "6.9 - Rage Against the Machine [T3]",
-    coverImageUrl: "",
-    status: "active"
+const posts = [
+  "https://www.patreon.com/posts/6-9-rage-against-154102223",
+  "https://www.patreon.com/posts/6-10-how-green-154340515"
+];
+
+for (const [mode, first, next, author] of [
+  ["manual", "6.9 - Rage Against the Machine [T3]", "6.10 - How Green Was My Valley [T3]", ""],
+  ["automatic", "6-9 rage against the", "6-10 how green", "https://www.patreon.com/c/example-author"]
+]) {
+  test("Patreon " + mode + " progress keeps one history", async () => {
+    const post = (title, url) => ({
+      title, sourceSite: "patreon.com", novelHomeUrl: author || url,
+      lastReadChapterUrl: url, lastReadChapterLabel: title, coverImageUrl: ""
+    });
+    const cover = author ? "https://example.com/custom.jpg" : "";
+    const saved = await upsertNovel({ ...post(first, posts[0]), status: "active", coverImageUrl: cover });
+    if (mode === "manual") {
+      assert.equal((await upsertNovel(post(next, posts[1]))).id, saved.id);
+    } else {
+      const home = await autoUpdateNovelProgress({
+        ...post("Example Author", "https://www.patreon.com/example-author"), lastReadChapterLabel: "Example Author home"
+      });
+      assert.equal(home.updated, false);
+      assert.equal(home.reason, "not-chapter-like");
+      const result = await autoUpdateNovelProgress(post(next, posts[1]));
+      assert.equal(result.updated, true);
+      assert.equal(result.reason, "progress-updated");
+    }
+    const novels = await getNovels();
+    assert.equal(novels.length, 1);
+    assert.equal(novels[0].id, saved.id);
+    assert.equal(novels[0].lastReadChapterUrl, posts[1]);
+    assert.deepEqual(novels[0].chapterHistory.map(entry => entry.url), posts);
+    if (mode === "manual") assert.equal(novels[0].title, next);
+    else assert.equal(novels[0].coverImageUrl, cover);
   });
-
-  await upsertNovel({
-    title: "6.10 - How Green Was My Valley [T3]",
-    sourceSite: "patreon.com",
-    novelHomeUrl: "https://www.patreon.com/posts/6-10-how-green-154340515",
-    lastReadChapterUrl: "https://www.patreon.com/posts/6-10-how-green-154340515",
-    lastReadChapterLabel: "6.10 - How Green Was My Valley [T3]",
-    coverImageUrl: "",
-    status: "active"
-  });
-
-  const novels = await getNovels();
-  assert.equal(novels.length, 1);
-  assert.equal(novels[0].lastReadChapterUrl, "https://www.patreon.com/posts/6-10-how-green-154340515");
-  assert.equal(novels[0].title, "6.10 - How Green Was My Valley [T3]");
-  assert.equal(novels[0].chapterHistory.length, 2);
-});
-
-test("autoUpdateNovelProgress skips a Patreon home page but accepts the next Patreon chapter", async () => {
-  await upsertNovel({
-    title: "6-9 rage against the",
-    sourceSite: "patreon.com",
-    novelHomeUrl: "https://www.patreon.com/c/example-author",
-    lastReadChapterUrl: "https://www.patreon.com/posts/6-9-rage-against-154102223",
-    lastReadChapterLabel: "6-9 rage against the",
-    coverImageUrl: "https://example.com/custom.jpg",
-    status: "active"
-  });
-
-  const homeResult = await autoUpdateNovelProgress({
-    title: "Example Author",
-    sourceSite: "patreon.com",
-    novelHomeUrl: "https://www.patreon.com/c/example-author",
-    lastReadChapterUrl: "https://www.patreon.com/example-author",
-    lastReadChapterLabel: "Example Author home",
-    coverImageUrl: ""
-  });
-
-  assert.equal(homeResult.updated, false);
-  assert.equal(homeResult.reason, "not-chapter-like");
-
-  const chapterResult = await autoUpdateNovelProgress({
-    title: "6-10 how green",
-    sourceSite: "patreon.com",
-    novelHomeUrl: "https://www.patreon.com/c/example-author",
-    lastReadChapterUrl: "https://www.patreon.com/posts/6-10-how-green-154340515",
-    lastReadChapterLabel: "6-10 how green",
-    coverImageUrl: ""
-  });
-
-  assert.equal(chapterResult.updated, true);
-  assert.equal(chapterResult.reason, "progress-updated");
-
-  const [novel] = await getNovels();
-  assert.equal(novel.lastReadChapterUrl, "https://www.patreon.com/posts/6-10-how-green-154340515");
-  assert.equal(novel.coverImageUrl, "https://example.com/custom.jpg");
-  assert.equal(novel.chapterHistory.length, 2);
-});
+}
 
 test("a Royal Road bookmark on the novel's main page follows chapters, and Continue never returns there", async () => {
   const home = "https://www.royalroad.com/fiction/21220/mother-of-learning";

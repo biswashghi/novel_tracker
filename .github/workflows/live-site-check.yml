@@ -1,6 +1,9 @@
 name: Live site compatibility
 
 on:
+  push:
+    branches: [main]
+    paths: ["src/sites/**"]
   schedule:
     - cron: "23 10 * * *"
   workflow_dispatch:
@@ -9,11 +12,76 @@ permissions:
   contents: read
 
 concurrency:
-  group: live-site-compatibility
+  group: live-site-compatibility-${{ github.event_name == 'push' && github.run_id || 'routine' }}
   cancel-in-progress: false
 
 jobs:
+  new-sites:
+    if: github.event_name == 'push'
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    outputs:
+      ids: ${{ steps.registry.outputs.ids }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.before }}
+          path: build/previous
+          sparse-checkout: src
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: .nvmrc
+      - id: registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if (( GITHUB_RUN_ATTEMPT > 1 )); then
+            reports="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[] | select(.expired == false) | .name')"
+            export COMPLETED_REPORTS="$reports"
+          fi
+          ids="$(node scripts/new-kindle-sites.mjs)"
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
+
+  kindle:
+    needs: new-sites
+    if: needs.new-sites.outputs.ids != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        site: ${{ fromJSON(needs.new-sites.outputs.ids) }}
+    env:
+      SITE_ID: ${{ matrix.site }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Check reader compatibility on first registration
+        run: |
+          npm run scan:kindle -- "$SITE_ID"
+          result="$(jq -er '.results[0].result' build/kindle-compatibility/subset.json)"
+          echo "Paperwhite estimate for $SITE_ID — $result. Only a confirmed site flag disables Open." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          if-no-files-found: error
+          name: kindle-${{ matrix.site }}
+          path: build/kindle-compatibility/
+          retention-days: 30
+
   production-readiness:
+    if: github.event_name != 'push'
     name: Production API and identity readiness
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -33,6 +101,7 @@ jobs:
             | jq -e '.issuer | length > 0'
 
   chikari:
+    if: github.event_name != 'push'
     name: Chikari chapter save and update
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -71,6 +140,7 @@ jobs:
           retention-days: 14
 
   site-layouts:
+    if: github.event_name != 'push'
     permissions:
       actions: read
       contents: read

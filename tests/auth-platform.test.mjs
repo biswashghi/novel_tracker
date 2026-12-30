@@ -61,16 +61,20 @@ test("Safari native adapter uses the correct native app ID and callback contract
   ]);
 });
 
-test("Safari native adapter propagates native errors and rejects missing callback values", async () => {
-  const platform = getAuthPlatform({
-    runtime: {
-      sendNativeMessage(_applicationId, message, callback) {
-        if (typeof callback === "function") callback({ error: "bad auth" });
-        return Promise.resolve({ error: "bad auth" });
-      }
-    }
-  });
-
-  await assert.rejects(() => platform.authorize("https://auth.test"), /bad auth/);
-  await assert.rejects(() => platform.sharedSession(), /bad auth/);
-});
+for (const [name, operation, response, error] of [
+  ["native authorization error", "authorize", { error: "bad auth" }, /bad auth/],
+  ["native session error", "sharedSession", { error: "bad auth" }, /bad auth/],
+  ["missing callback", "authorize", {}, /did not return an authorization callback/],
+  ["empty callback", "authorize", { callbackUrl: "" }, /did not return an authorization callback/],
+  ["missing response", "authorize", undefined, /did not return an authorization callback/]
+]) {
+  for (const delivery of ["callback", "promise"]) {
+    test("Safari rejects " + name + " via " + delivery, async () => {
+      const sendNativeMessage = delivery === "callback"
+        ? (_app, _message, callback) => callback(response)
+        : async () => response;
+      const platform = getAuthPlatform({ runtime: { sendNativeMessage } });
+      await assert.rejects(platform[operation]("https://auth.test"), error);
+    });
+  }
+}

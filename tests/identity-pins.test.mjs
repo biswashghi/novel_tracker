@@ -1,3 +1,4 @@
+import { readerFixture } from "./sites/reader-fixture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
@@ -13,17 +14,13 @@ const PINS = new URL("./fixtures/identity-pins.json", import.meta.url);
 async function pairs() {
   const result = [];
   for (const site of SITES) {
-    const { home, path, otherWork, prefix = "", post } = (await import(`./sites/${site.id}/reader.js`)).default;
-    const origin = "https://" + prefix + site.hosts[0];
-    const chapter = (n) => origin + path.replaceAll("{n}", n);
-    const record = (n, novelHomeUrl) => ({ title: "Test Book", sourceSite: site.hosts[0], novelHomeUrl, lastReadChapterUrl: chapter(n) });
-    const book = record(1, post ? chapter(1) : origin + home);
-    const other = otherWork || ((value) => value.replace("test-book", "another-title").replace(/\d+/g, "888"));
+    const { chapter, createNovel: record, otherWork: other, post, singleWork } = await readerFixture(site);
+    const book = record(1);
     result.push(
-      [`${site.id}: next chapter`, book, record(2, post ? chapter(2) : origin + home)],
+      [`${site.id}: next chapter`, book, record(2)],
       [`${site.id}: another work`, book, { ...book, title: "Another Title", novelHomeUrl: other(book.novelHomeUrl), lastReadChapterUrl: other(chapter(1)) }],
-      [`${site.id}: same title, another work`, book, { ...book, novelHomeUrl: other(book.novelHomeUrl), lastReadChapterUrl: other(chapter(1)) }],
-      [`${site.id}: saved without a novel page`, record(1, chapter(1)), book],
+      [`${site.id}: same title, another work`, book, { ...book, novelHomeUrl: other(book.novelHomeUrl), lastReadChapterUrl: other(chapter(1)) }, post || singleWork ? undefined : false],
+      [`${site.id}: saved without a novel page`, record(1, chapter(1)), book, true],
       [`${site.id}: same title on another site`, book, { ...book, sourceSite: "example.test", novelHomeUrl: "https://example.test/test-book", lastReadChapterUrl: "https://example.test/test-book/1" }]
     );
   }
@@ -36,16 +33,25 @@ async function pairs() {
   return result;
 }
 
-test("novel identity decisions match the pinned ones the server already merged with", async () => {
-  const decisions = Object.fromEntries((await pairs()).map(([name, left, right]) =>
+const scenarios = await pairs();
+if (process.env.UPDATE_IDENTITY_PINS === "1") {
+  const decisions = Object.fromEntries(scenarios.map(([name, left, right]) =>
     [name, { left, right, match: matchesNovelIdentity(left, right) }]));
-  if (process.env.UPDATE_IDENTITY_PINS === "1") {
-    await writeFile(PINS, JSON.stringify(decisions, null, 2) + "\n");
-    return;
-  }
+  await writeFile(PINS, JSON.stringify(decisions, null, 2) + "\n");
+} else {
   const pinned = JSON.parse(await readFile(PINS, "utf8"));
-  assert.deepEqual(Object.keys(decisions).sort(), Object.keys(pinned).sort(), "a site was added or removed: regenerate the pins");
-  for (const [name, { left, right, match }] of Object.entries(pinned)) {
-    assert.equal(matchesNovelIdentity(left, right), match, `${name} changed; see the note at the top of this file`);
+  test("identity pins cover every registered scenario", () => {
+    assert.deepEqual(Object.keys(pinned).sort(), scenarios.map(([name]) => name).sort());
+  });
+  for (const [name, currentLeft, currentRight, required] of scenarios) {
+    test("identity — " + name, () => {
+      const { left, right, match } = pinned[name];
+      // Independent adapter rules cannot be changed by regenerating pins.
+      if (required !== undefined) {
+        assert.equal(match, required);
+        assert.deepEqual([currentLeft, currentRight], [left, right]);
+      }
+      assert.equal(matchesNovelIdentity(left, right), match, name + " changed; review the saved identity decision");
+    });
   }
-});
+}

@@ -1,3 +1,4 @@
+import { createSerialQueue } from "./serial-queue.js";
 import { assertCurrentAccount, getAccessToken, getAccountStatus, signOut } from "./auth.js";
 import { READING_TIME_KEY, remapReadingTime } from "./reading-time.js";
 import { platformFetch } from "./platform-http.js";
@@ -37,23 +38,7 @@ export function createQueuedTask(task) {
   };
 }
 
-/**
- * Serializes distinct write tasks in submission order.
- *
- * Not the same shape as createQueuedTask above: that one collapses repeat runs
- * of a single idempotent job, which is right for "sync again" but wrong for
- * library mutations — collapsing them would silently drop writes.
- */
-export function createSerialQueue() {
-  let tail = Promise.resolve();
-  return function enqueue(task) {
-    const result = tail.then(task, task);
-    // Keep the chain alive regardless of how the caller's task settled; the
-    // caller still receives the original (possibly rejecting) promise.
-    tail = result.then(() => {}, () => {});
-    return result;
-  };
-}
+export { createSerialQueue };
 
 // The one queue every read-modify-write of the library goes through: the
 // background's message handlers and sync's own saves.

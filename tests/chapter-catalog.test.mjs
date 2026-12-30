@@ -55,25 +55,30 @@ test("shared results skip direct requests and only public IDs leave the device",
   assert.equal(cache.novels.private.latest.url, "https://readnovelfull.com/test-book/chapter-3.html");
 });
 
-test("misses, old servers, outdated results and unsafe links fall back to the public page", async () => {
-  const { data } = await discover(row, response);
-  for (const result of [null, { ...work, ...data, ageMs: MAX_AGE_MS },
-    { ...work, ageMs: 0, ...data, recent: [{ ...data.recent[0], url: "https://other.test/test-book/chapter-3.html" }] }]) {
+for (const [reason, lookup] of [
+  ["a cache miss", () => ({ results: [] })],
+  ["an older server", () => { throw new Error("404"); }],
+  ["an expired result", data => ({ results: [{ ...work, ...data, ageMs: MAX_AGE_MS }] })],
+  ["an unsafe link", data => ({ results: [{
+    ...work, ...data, ageMs: 0, recent: [{ ...data.recent[0], url: "https://other.test/test-book/chapter-3.html" }]
+  }] })]
+]) {
+  test("public fallback after " + reason + " retains the last good result on retry", async () => {
+    const { data } = await discover(row, response);
+    const now = Date.UTC(2026, 0, 1);
     let calls = 0;
     const cache = await checkNewChapters({
-      novels: [novel], lookup: async () => {
-        if (!result) throw new Error("404");
-        return { results: [result] };
-      },
+      novels: [novel], now, lookup: async () => lookup(data),
       fetchImpl: () => { calls++; return response(); }
     });
     assert.equal(calls, 1);
     assert.equal(cache.novels.private.latest.label, "Chapter 3");
-    const next = await checkNewChapters({ novels: [novel], cache, now: Date.now() + MAX_AGE_MS, fetchImpl: () => new Response("challenge") });
+    const retry = now + MAX_AGE_MS;
+    const next = await checkNewChapters({ novels: [novel], cache, now: retry, fetchImpl: () => new Response("challenge") });
     assert.deepEqual(next.novels.private.latest, cache.novels.private.latest);
-    assert.ok(next.novels.private.retryAt > Date.now() + MAX_AGE_MS);
-  }
-});
+    assert.ok(next.novels.private.retryAt > retry);
+  });
+}
 
 test("latest release retains parts and volume changes without guessing counts", async () => {
   const book = { ...novel, novelHomeUrl: "https://lightnovelstranslations.com/novel/test-book/" };
@@ -86,7 +91,7 @@ test("latest release retains parts and volume changes without guessing counts", 
   assert.equal(newChapters({ ...book, lastReadChapterUrl: link }, cache.novels.private), null);
 });
 
-test("worker bounds external requests and rejects bad responses", async () => {
+test("worker uses the expected public request policy and revalidates via ETag", async () => {
   const first = await discover(row, (url, options) => {
     assert.equal(url, novel.novelHomeUrl);
     assert.equal(options.redirect, "error");
@@ -99,22 +104,30 @@ test("worker bounds external requests and rejects bad responses", async () => {
     return new Response(null, { status: 304 });
   });
   assert.equal(cached.outcome, "unchanged");
-  assert.equal((await discover(row, () => new Response("x".repeat(2100000)))).outcome, "layout");
-  assert.equal((await discover(row, () => new Response(html.replace("/test-book/chapter-3", "/other/chapter-3")))).outcome, "layout");
-  assert.equal((await discover(row, () => { throw new Error(); })).outcome, "network");
-  assert.equal((await discover(row, () => new Response("", { status: 404 }))).outcome, "gone");
-  const blocked = await discover(row, () => new Response("", { status: 429, headers: { "retry-after": "1800" } }));
-  assert.equal(blocked.retryMs, 1800000);
-  assert.equal(blocked.outcome, "blocked");
 });
 
-test("observed publication activity determines the next check", () => {
-  const hour = 3600000;
-  const now = Date.now();
-  for (const [ages, hours] of [[[6, 1], 1], [[24, 1], 3], [[100], 6], [[800], 24], [[2200], 168]]) {
-    assert.equal(refreshDelay({ recent: ages.map((age) => ({ publishedAt: new Date(now - age * hour).toISOString() })) }, now), hours * hour);
-  }
-});
+for (const [reason, fetchImpl, outcome, retryMs] of [
+  ["oversized response", () => new Response("x".repeat(2100000)), "layout"],
+  ["wrong work", () => new Response(html.replace("/test-book/chapter-3", "/other/chapter-3")), "layout"],
+  ["connection failure", () => { throw new Error("offline"); }, "network"],
+  ["missing page", () => new Response("", { status: 404 }), "gone"],
+  ["rate limit", () => new Response("", { status: 429, headers: { "retry-after": "1800" } }), "blocked", 1800000]
+]) {
+  test("chapter worker handles " + reason, async () => {
+    const result = await discover(row, fetchImpl);
+    assert.equal(result.outcome, outcome);
+    if (retryMs !== undefined) assert.equal(result.retryMs, retryMs);
+  });
+}
+
+for (const [ages, hours] of [[[6, 1], 1], [[24, 1], 3], [[100], 6], [[800], 24], [[2200], 168]]) {
+  test("publication ages " + ages.join(", ") + " hours schedule a check in " + hours + " hours", () => {
+    const hour = 3600000;
+    const now = Date.UTC(2026, 0, 1);
+    const recent = ages.map(age => ({ publishedAt: new Date(now - age * hour).toISOString() }));
+    assert.equal(refreshDelay({ recent }, now), hours * hour);
+  });
+}
 
 databaseTest("PostgreSQL deduplicates demand, coordinates workers, backs off and expires entries", async (pool) => {
   await Promise.all([lookupWorks(pool, [work, work]), lookupWorks(pool, [work])]);

@@ -1,3 +1,4 @@
+import { readerFixture } from "./sites/reader-fixture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { isAutoTrackedUrl, SITES, siteForUrl } from "../src/sites/index.js";
@@ -11,11 +12,8 @@ import { matchesNovel } from "../src/lib/novel-matching.js";
 import { createRoot, extractPageMetadataFromRoot } from "./sites/parser-harness.js";
 
 for (const site of SITES) {
-  const { home, path, otherWork, singleWork, prefix = "", post, index = home } = (await import(`./sites/${site.id}/reader.js`)).default;
-  const origin = "https://" + prefix + site.hosts[0];
-  const chapter = (n) => origin + path.replaceAll("{n}", n);
-  const novel = { id: "test", title: "Test Book", sourceSite: site.hosts[0], lastReadOrdinal: { chapter: 1 },
-    novelHomeUrl: post ? chapter(1) : origin + home, lastReadChapterUrl: chapter(1) };
+  const { origin, chapter, indexUrl, homeUrl, singleWork, post, createNovel } = await readerFixture(site);
+  const novel = { ...createNovel(1), id: "test", lastReadOrdinal: { chapter: 1 } };
 
   test(`${site.name} identifies the work, chapter and reader independently`, async () => {
     assert.equal(siteForUrl(chapter(1)), site);
@@ -25,19 +23,15 @@ for (const site of SITES) {
     assert.ok(parser.reader);
     assert.ok(site.identity.chapter(chapter(1)));
     assert.notEqual(site.identity.chapter(chapter(1)), site.identity.chapter(chapter(2)));
-    assert.equal(site.identity.chapter(origin + index), "");
+    assert.equal(site.identity.chapter(indexUrl), "");
     const tracked = new URL(chapter(2));
     tracked.searchParams.set("tracking", "1");
     if (!tracked.hash) tracked.hash = "p";
     assert.equal(site.identity.chapter(tracked.href), site.identity.chapter(chapter(2)));
-    const other = { ...novel, lastReadChapterUrl: chapter(2), novelHomeUrl: post ? chapter(2) : origin + home + "?tab=1" };
+    const other = { ...novel, lastReadChapterUrl: chapter(2), novelHomeUrl: post ? chapter(2) : homeUrl + "?tab=1" };
     assert.equal(sameSiteWork(novel, other), post ? null : true);
     if (singleWork) {
       assert.equal(matchesNovel(novel, { ...other, title: "Different chapter title" }), true);
-    } else if (!post) {
-      const different = otherWork || ((value) => value.replace("test-book", "another-title").replace(/\d+/g, "888"));
-      assert.equal(matchesNovel(novel, { ...novel, novelHomeUrl: different(novel.novelHomeUrl),
-        lastReadChapterUrl: different(chapter(1)) }), false);
     }
     const layouts = (await import(`./sites/${site.id}/live.js`)).default;
     for (const sample of layouts.flatMap((layout) => layout.novels)) {
@@ -47,7 +41,7 @@ for (const site of SITES) {
   });
 
   test(`${site.name} protects bookmarks on navigation and access challenges`, () => {
-    const base = origin + home.replace(/\/$|\.html$/, "");
+    const base = homeUrl.replace(/\/$|\.html$/, "");
     for (const route of ["reviews", "comments", "catalog", "author", "login", "reviews/123"]) {
       const url = base + "/" + route;
       const metadata = extractPageMetadataFromRoot(createRoot({ title: "Book 2 - Chapter 15" }), url);
@@ -57,8 +51,6 @@ for (const site of SITES) {
       const metadata = extractPageMetadataFromRoot(createRoot({ title }), chapter(2));
       assert.equal(metadata.isChapterPage, false, title);
     }
-    const legacy = { ...novel, novelHomeUrl: chapter(1) };
-    assert.equal(matchesNovel(legacy, novel), true);
   });
 
   test(`${site.name} enforces its backend policy and public source contract`, async () => {

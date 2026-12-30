@@ -1,8 +1,9 @@
+import { checkChapterSource } from "../check-chapter-source.js";
+import { checkReader } from "../check-reader.js";
 import { chapters } from "../../../src/sites/relibrary/chapters.js";
 import source from "./source.js";
 import test from "node:test";
-import assert from "node:assert/strict";
-import { createRoot, extractPageMetadataFromRoot } from "../parser-harness.js";
+import { createRoot } from "../parser-harness.js";
 
 test("Re:Library identifies the selected chapter and excludes its index", () => {
   const home = "https://re-library.com/translations/test-book/";
@@ -13,17 +14,11 @@ test("Re:Library identifies the selected chapter and excludes its index", () => 
       "h1.entry-title": "Chapter 1"
     }
   });
-  const page = extractPageMetadataFromRoot(root, url);
-  assert.equal(page.title, "Test Book");
-  assert.equal(page.novelHomeUrl, home);
-  assert.equal(page.lastReadChapterLabel, "Chapter 1");
-  assert.equal(extractPageMetadataFromRoot(root, home).isChapterPage, false);
+  checkReader(root, url, home);
 });
 
-test("Re:Library handles side chapters and rejects truncated or unlabeled lists", () => {
-  const url = chapters.buildUrl("test-book");
-  const list = source.replace("chapter-1", "sidestory-one").replace("chapter-2", "alternate-route-two");
-  assert.equal(chapters.parse(list, url).length, 2);
-  assert.deepEqual(chapters.parse(list.replace("</article>", ""), url), []);
-  assert.deepEqual(chapters.parse(list.replace("Chapter 1", ""), url), []);
-});
+const sideChapters = source.replace("chapter-1", "sidestory-one").replace("chapter-2", "alternate-route-two");
+checkChapterSource("Re:Library", chapters, sideChapters, "test-book", [
+  ["a truncated index", html => html.replace("</article>", "")],
+  ["an unlabeled chapter", html => html.replace("Chapter 1", "")]
+]);

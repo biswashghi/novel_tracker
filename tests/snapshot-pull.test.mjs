@@ -47,20 +47,19 @@ const shape = (state) => Object.fromEntries(Object.values(state.novels).map((nov
   readingMode: novel.fields.readingMode?.value
 }]));
 
-test("replaying a snapshot rebuilds the canonical library on a fresh device", () => {
-  const canonical = canonicalState();
-  const { state, cursor } = pullAll(createSyncState({ deviceId: "laptop", now: 0 }), canonical, 42);
-  assert.deepEqual(shape(state), shape(canonical));
-  assert.equal(materializeNovels(state).find((novel) => novel.id === "a").earlierChapterCount, 1);
-  assert.equal(cursor, "42", "the client goes on with the log from where the state was read");
-});
-
-test("a device holding an older generation catches up through the replayed delete and restore", () => {
-  const canonical = canonicalState();
-  const stale = applyMutationBatch(createSyncState({ deviceId: "laptop", now: 0 }), [
+for (const [name, initial] of [
+  ["fresh device", () => []],
+  ["older generation before delete and restore", () => [
     mutation("c", "novel.create", 300, { title: "Restored", sourceSite: "example.test" }),
     read("c", 1, 310)
-  ]);
-  const { state } = pullAll(stale, canonical, 42);
-  assert.deepEqual(shape(state).c, shape(canonical).c);
-});
+  ]]
+]) {
+  test("snapshot recovers a library on a " + name, () => {
+    const canonical = canonicalState();
+    const start = applyMutationBatch(createSyncState({ deviceId: "laptop", now: 0 }), initial());
+    const { state, cursor } = pullAll(start, canonical, 42);
+    assert.deepEqual(shape(state), shape(canonical));
+    assert.equal(materializeNovels(state).find(novel => novel.id === "a").earlierChapterCount, 1);
+    assert.equal(cursor, "42");
+  });
+}

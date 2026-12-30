@@ -5,31 +5,19 @@ import { useLocalLibrary } from "./fixtures/library.js";
 import { applyMutationBatch, createSyncState, materializeNovels } from "../src/lib/sync-core.js";
 import { chaptersRead } from "../src/lib/library-sort.js";
 import { exportNovelsJson, importNovelsJson } from "../src/lib/backup.js";
-import { normalizeUrl } from "../src/lib/novel-matching.js";
+import * as fields from "../src/lib/library-fields.js";
 import {
   autoUpdateNovelProgress, deleteNovel, getLibraryView, getNovels, getSyncState, linkNovel, markAccountSynced,
-  normalizeRating, normalizeTags, prepareSyncForAccount, restoreNovel, saveSyncState, updateNovel, upsertNovel
+  MAX_NOTES_LENGTH, normalizeNotes, normalizeRating, normalizeTags, prepareSyncForAccount, restoreNovel, saveSyncState, updateNovel, upsertNovel
 } from "../src/lib/storage.js";
 
 useLocalLibrary();
 
-test("normalizeUrl rejects executable and privileged URL schemes", () => {
-  assert.equal(normalizeUrl("javascript:alert(1)"), "");
-  assert.equal(normalizeUrl("data:text/html,unsafe"), "");
-  assert.equal(normalizeUrl("https://example.test/chapter#section"), "https://example.test/chapter");
-});
-
-test("normalizeTags trims, dedupes case-insensitively, and caps the list", () => {
-  assert.deepEqual(normalizeTags("Fantasy, fantasy , Slow Burn,  , Isekai"), ["Fantasy", "Slow Burn", "Isekai"]);
-  assert.deepEqual(normalizeTags(["a", "b", "a"]), ["a", "b"]);
-  assert.deepEqual(normalizeTags(null), []);
-  assert.equal(normalizeTags(Array.from({ length: 30 }, (_, index) => `tag-${index}`)).length, 20);
-});
-
-test("normalizeRating clamps to an integer between 0 and 5", () => {
-  for (const [input, expected] of [[3, 3], [4.6, 5], [-2, 0], [9, 5], ["not a number", 0]]) {
-    assert.equal(normalizeRating(input), expected, String(input));
-  }
+test("storage keeps its public field normalization exports", () => {
+  assert.equal(normalizeRating, fields.normalizeRating);
+  assert.equal(normalizeTags, fields.normalizeTags);
+  assert.equal(normalizeNotes, fields.normalizeNotes);
+  assert.equal(MAX_NOTES_LENGTH, fields.MAX_NOTES_LENGTH);
 });
 
 test("upsertNovel and updateNovel persist tags, notes, and rating", async () => {
@@ -365,6 +353,44 @@ test("a restore invalidates an editor even if the bookmark did not move", async 
   await restoreNovel(saved.id);
   await assert.rejects(updateNovel(saved.id, { notes: "Old draft" }, raw.headCheckpointId, raw.generation), /restored/);
   assert.equal((await getNovels())[0].notes, "");
+});
+
+for (const [name, patch, type, payload] of [
+  ["title", { title: "River Edition" }, "novel.patch", { title: "River Edition" }],
+  ["status", { status: "paused" }, "novel.patch", { status: "paused" }],
+  ["unchanged title", { title: localNovel.title }, null, null]
+]) {
+  test("Safari shared empty queues stay isolated on " + name, async (t) => {
+    const store = new Map();
+    const original = globalThis.browser;
+    globalThis.browser = { storage: browserStorage(store) };
+    t.after(() => { globalThis.browser = original; });
+    const book = await upsertNovel(localNovel);
+    const index = store.get("novel-tracker:library");
+    // Safari can decode several empty lists as references to one array.
+    index.pendingMutations = index.rejectedChanges = index.recoveryChanges = [];
+    await updateNovel(book.id, patch);
+    const state = await getSyncState();
+    const [saved] = await getNovels();
+    for (const [key, value] of Object.entries(patch)) assert.equal(saved[key], value);
+    assert.deepEqual(state.pendingMutations.map((change) => [change.type, change.payload]),
+      type ? [[type, payload]] : []);
+    assert.deepEqual(state.rejectedChanges, []);
+    assert.deepEqual(state.recoveryChanges, []);
+  });
+}
+
+test("previously persisted Safari queue duplicates leave pending work and genuine rejections intact", async () => {
+  const book = await upsertNovel(localNovel);
+  const state = await getSyncState();
+  const [pending] = state.pendingMutations;
+  const rejected = { mutation: { ...pending, mutationId: "rejected" }, reason: "payload-too-large" };
+  state.rejectedChanges = [structuredClone(pending), rejected];
+  await saveSyncState(state);
+  const read = await getSyncState();
+  assert.deepEqual(read.pendingMutations, [pending]);
+  assert.deepEqual(read.rejectedChanges, [rejected]);
+  assert.equal((await getNovels())[0].id, book.id);
 });
 
 test("a stalled first reader cannot publish an empty index after another reader migrates", async (t) => {

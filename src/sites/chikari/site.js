@@ -8,6 +8,7 @@ const identity = {
 
 export default defineSite({
   id: "chikari",
+  kindleCompatible: false,
   name: "Chikari",
   hosts: ["chikari.moe"],
   // chikari.moe only: its subdomains are other services.

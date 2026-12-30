@@ -315,7 +315,8 @@ private struct ShareForm: View {
         }
         // The widget and the app's Last tracked card show it right away.
         let status = LastTrackedStore.validated([
-            "title": String(title.prefix(300)), "chapterLabel": String(label.prefix(300)),
+            "title": String(title.prefix(LastTrackedStore.maxTextLength)),
+            "chapterLabel": String(label.prefix(LastTrackedStore.maxTextLength)),
             "chapterUrl": chapter.lastReadChapterUrl, "source": "share", "at": chapter.readAt
         ])
         if let status, chapter.isChapterPage != false {

@@ -1,3 +1,4 @@
+import { expectBadge } from './fixtures/library.js';
 import { test, expect, extensionUrl } from './fixtures/extension.js';
 
 test('linking a novel shows it on the other card, and unlinking brings it back', async ({ context, extensionId }) => {
@@ -48,12 +49,11 @@ test('a linked site that publishes first shows on the card, counted once in the 
   const pill = page.locator('.card .new-chapters-pill');
   await expect(pill).toHaveText('Ch. 52 on Wattpad');
   await expect(pill).toHaveAttribute('href', wattpad(51));
-  const badge = () => serviceWorker.evaluate(() => chrome.action.getBadgeText({}));
-  await expect.poll(badge).toBe('1');
+  await expectBadge(serviceWorker, '1');
   await save({ ...linked, lastReadChapterUrl: wattpad(52), lastReadChapterLabel: 'Chapter 52' });
   await expect(pill).toHaveCount(0);
   await expect(page.locator('.chapter-pill')).toHaveText('Chapter 52');
-  await expect.poll(badge).toBe('');
+  await expectBadge(serviceWorker, '');
 
   // Rebuilding a filtered card must keep Continue on the linked chapter.
   await page.locator('#search').fill('unrelated');

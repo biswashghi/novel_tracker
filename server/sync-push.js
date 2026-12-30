@@ -15,11 +15,13 @@ export { MAX_MUTATIONS_PER_BATCH, MAX_MUTATION_JSON_BYTES } from "../src/lib/syn
 // Tombstones count: they hold their id until purged.
 export const MAX_NOVELS_PER_ACCOUNT = 20_000;
 
-export async function lockedState(client, subject, profile) {
+export async function lockedState(client, subject, { create = true, profile } = {}) {
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [subject]);
   profile?.mark("advisoryLockMs");
   const deleting = await client.query(
     "SELECT 1 FROM account_deletions WHERE subject_digest = sha256(convert_to($1, 'UTF8')) AND expires_at > now()", [subject]);
+  // A stale Kindle form cannot recreate a library during or after deletion.
+  if (!create && deleting.rowCount) return null;
   if (deleting.rowCount) throw Object.assign(new Error("Account deletion in progress"), { statusCode: 409 });
   // pg normally parses JSONB inside query(). Read text to time the same
   // single JSON decode independently of the row lock and database round trip.
@@ -30,6 +32,7 @@ export async function lockedState(client, subject, profile) {
     profile?.mark("stateDecodeMs");
     return { state, sequence: Number(row.rows[0].sequence) };
   }
+  if (!create) return null;
   const state = createSyncState();
   delete state.appliedMutations;
   await client.query("INSERT INTO sync_states (subject, state) VALUES ($1, $2)", [subject, state]);
@@ -77,7 +80,12 @@ const mappingKey = (deviceId, novelId) => `${deviceId}\u0000${novelId}`;
  * library is materialized once and kept current as mutations apply.
  */
 export async function pushMutations(client, subject, mutations, profile) {
-  let { state, sequence } = await lockedState(client, subject, profile);
+  const row = await lockedState(client, subject, { profile });
+  return pushLockedMutations(client, subject, mutations, row, profile);
+}
+
+// The form may validate a locked row before writing it in the same transaction.
+export async function pushLockedMutations(client, subject, mutations, { state, sequence }, profile) {
   const legacyReceipts = Object.hasOwn(state, "appliedMutations");
   const cleaned = await purgeLockedTombstones(client, subject, state);
   const acknowledgedMutationIds = [];

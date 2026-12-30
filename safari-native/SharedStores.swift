@@ -144,15 +144,18 @@ enum SharedSession {
 /// The chapter most recently saved or followed in Safari. The app and widget
 /// can't read the extension's storage, so the extension hands it over here.
 enum LastTrackedStore {
+    // The native boundary independently validates the JS bookmark contract.
+    static let maxTextLength = 300
+    static let maxURLLength = 2048
     private static let service = "app.noveltracker.status"
     private static let account = "last-tracked"
 
     static func validated(_ value: Any?) -> [String: String]? {
         guard let status = value as? [String: Any],
               Set(status.keys).isSubset(of: ["title", "chapterLabel", "chapterUrl", "source", "at", "novelId"]),
-              let title = status["title"] as? String, title.count <= 300,
-              let chapterLabel = status["chapterLabel"] as? String, chapterLabel.count <= 300,
-              let chapterUrl = status["chapterUrl"] as? String, chapterUrl.count <= 2048,
+              let title = status["title"] as? String, title.count <= maxTextLength,
+              let chapterLabel = status["chapterLabel"] as? String, chapterLabel.count <= maxTextLength,
+              let chapterUrl = status["chapterUrl"] as? String, chapterUrl.count <= maxURLLength,
               let url = URL(string: chapterUrl), ["http", "https"].contains(url.scheme ?? ""),
               let source = status["source"] as? String, ["auto", "manual", "share"].contains(source),
               let at = status["at"] as? String, at.count <= 40

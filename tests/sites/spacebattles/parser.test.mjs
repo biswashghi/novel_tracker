@@ -1,3 +1,5 @@
+import { checkChapterSource } from "../check-chapter-source.js";
+import { checkReader } from "../check-reader.js";
 import { chapters } from "../../../src/sites/spacebattles/chapters.js";
 import source from "./source.js";
 import test from "node:test";
@@ -16,21 +18,11 @@ test("SpaceBattles identifies the selected chapter and excludes its index", () =
       })
     }
   });
-  const page = extractPageMetadataFromRoot(root, url);
+  checkReader(root, url, home);
   assert.equal(extractPageMetadataFromRoot(root, url.replace("#post-101", "#post-999")).isChapterPage, false);
-  assert.equal(page.title, "Test Book");
-  assert.equal(page.novelHomeUrl, home);
-  assert.equal(page.lastReadChapterLabel, "Chapter 1");
-  assert.equal(extractPageMetadataFromRoot(root, home).isChapterPage, false);
 });
 
-test("spacebattles rejects threadmarks from a different thread", () => {
-  const url = chapters.buildUrl("123");
-  assert.equal(chapters.parse(source, url).length, 2);
-  assert.deepEqual(chapters.parse(source.replace("test-book.123", "other.124"), url), []);
-});
-
-test("a missing main-story label invalidates a partial threadmark index", () => {
-  const url = chapters.buildUrl("123");
-  assert.deepEqual(chapters.parse(source.replace("Chapter 2", "<span>Changed</span>"), url), []);
-});
+checkChapterSource("SpaceBattles", chapters, source, "123", [
+  ["another thread", html => html.replace("test-book.123", "other.124")],
+  ["a missing main-story label", html => html.replace("Chapter 2", "<span>Changed</span>")]
+]);

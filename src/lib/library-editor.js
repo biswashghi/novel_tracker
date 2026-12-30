@@ -1,9 +1,15 @@
 import { actionButton, element, icon } from "./ui.js";
-import { MAX_NOTES_LENGTH, normalizeTags } from "./storage.js";
+import { MAX_NOTES_LENGTH, normalizeTags, STATUS_LABELS } from "./library-fields.js";
+export { STATUS_LABELS } from "./library-fields.js";
 
-// The one set of status names: card pills, the edit form and the filter all
-// use it (the popup's select says the same).
-export const STATUS_LABELS = { active: "Reading", paused: "Paused", completed: "Completed", dropped: "Dropped" };
+export function appendStatusOptions(select, selected) {
+  for (const [value, label] of Object.entries(STATUS_LABELS)) {
+    const option = element("option", "", label);
+    option.value = value;
+    option.selected = selected === value;
+    select.append(option);
+  }
+}
 
 function field(labelText, name, value, placeholder = "") {
   const wrapper = element("div", "field");
@@ -88,12 +94,7 @@ export function createEditForm(novel, novels) {
   const statusSelect = document.createElement("select");
   statusSelect.name = "status";
 
-  for (const [value, label] of Object.entries(STATUS_LABELS)) {
-    const option = element("option", "", label);
-    option.value = value;
-    option.selected = novel.status === value;
-    statusSelect.append(option);
-  }
+  appendStatusOptions(statusSelect, novel.status);
   statusField.append(statusLabel, statusSelect);
 
   const linkField = element("div", "field");

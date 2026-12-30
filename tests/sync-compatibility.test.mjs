@@ -1,94 +1,115 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { scenarios } from "./fixtures/compatibility/scenarios.js";
+import { connect } from "./fixtures/compatibility/transport.js";
+import { exportNovelsJson, importNovelsJson } from "../src/lib/backup.js";
+import { releaseMatrix, releaseSources } from "./fixtures/compatibility/releases.js";
 import { after } from "node:test";
-import { pathToFileURL } from "node:url";
+import { createLocalMutation, createSyncState } from "../src/lib/sync-core.js";
+import { deleteSyncData } from "../server/delete-sync-data.js";
 import { databaseTest } from "./fixtures/database.js";
 import { useLocalLibrary, localLibraryStorage } from "./fixtures/library.js";
 
-// Load the code shipped as v1.7.0 directly from Git. No network, checkout
-// change or second copy of the old implementation maintained in the suite.
-const release = "b6c4d3e61efc21709133b65b32f43fc1dd68cdff";
-let released;
-after(() => { if (released) rmSync(released, { recursive: true, force: true }); });
-function source(version) {
-  if (version === "current") return new URL("../", import.meta.url);
-  if (!released) {
-    const dir = mkdtempSync(join(tmpdir(), "novel-v1-"));
-    released = pathToFileURL(dir + "/");
-    const input = execFileSync("git", ["archive", release, "package.json", "src", "server"], { maxBuffer: 16 * 1024 * 1024 });
-    execFileSync("tar", ["-xf", "-", "-C", dir], { input });
-  }
-  return released;
+const source = releaseSources(after);
+const base = process.env.NOVEL_COMPATIBILITY_BASE || "HEAD";
+const enabled = Boolean(process.env.CATALOG_TEST_DATABASE_URL);
+if (!enabled && (process.env.NOVEL_COMPATIBILITY_BASE || process.env.GITHUB_EVENT_NAME === "pull_request")) {
+  throw new Error("The PR gate requires CATALOG_TEST_DATABASE_URL for sync compatibility");
 }
 
 useLocalLibrary();
 
-// Replace HTTP and authentication only. These small histories fit in one
-// log page. The real client reconciles each reply from the transactional push.
-async function connect(pool, clientVersion, serverVersion) {
-  const client = source(clientVersion);
-  const lib = await import(new URL("src/lib/storage.js", client));
-  const { syncLibrary } = await import(new URL("src/lib/sync-service.js", client));
-  const { SyncClient } = await import(new URL("src/lib/sync-client.js", client));
-  const { materializeNovels } = await import(new URL("src/lib/sync-core.js", client));
-  const { pushMutations } = await import(new URL("server/sync-push.js", source(serverVersion)));
-  const subject = "reader";
-  const serverState = async () => (await pool.query("SELECT state FROM sync_states WHERE subject=$1", [subject])).rows[0]?.state;
-  const transport = new SyncClient({
-    baseUrl: "https://api.test", getAccessToken: () => "fixture",
-    async fetchImpl(url, { body }) {
-      if (!body) {
-        const cursor = Number(new URL(url).searchParams.get("cursor"));
-        const { rows } = await pool.query(
-          "SELECT sequence, mutation FROM sync_mutations WHERE subject=$1 AND sequence>$2 ORDER BY sequence", [subject, cursor]);
-        return Response.json({
-          cursor: String(rows.at(-1)?.sequence ?? cursor), hasMore: false,
-          libraryId: serverVersion === "current" ? (await serverState())?.deviceId : undefined,
-          mutations: rows.map(({ mutation }) => mutation)
-        });
-      }
-      const db = await pool.connect();
-      try {
-        await db.query("BEGIN");
-        const result = await pushMutations(db, subject, JSON.parse(body).mutations);
-        await db.query("COMMIT");
-        return Response.json(result);
-      } catch (error) {
-        await db.query("ROLLBACK");
-        throw error;
-      } finally {
-        db.release();
-      }
+const pairs = enabled ? releaseMatrix(base) : [["current", "current"]];
+for (const [client, server] of pairs) {
+  const prefix = "API v1 · " + client + " client → " + server + " server · ";
+  for (const scenario of scenarios) {
+    if (scenario.candidate === "server" && server !== "current") continue;
+    if (scenario.candidate === "client" && client !== "current") continue;
+    databaseTest(prefix + scenario.name, (pool, t) => exerciseSync(pool, t, client, server, scenario));
+  }
+
+  if (client !== "current") {
+    databaseTest(prefix + "upgrade pending reads, sync and restore a backup", async pool => {
+      const previous = await import(new URL("src/lib/storage.js", source(client)));
+      const book = await previous.upsertNovel({
+        title: "Offline", lastReadChapterLabel: "Chapter 1", lastReadChapterUrl: "https://example.test/old/1",
+        tags: ["Fantasy"], notes: "before the upgrade", rating: 4
+      });
+      const { lib, sync, cloud } = await connect(pool, source("current"), source(server));
+      const verify = books => {
+        assert.equal(books.length, 1);
+        const [item] = books;
+        assert.equal(item.title, "Offline");
+        assert.deepEqual(item.tags, ["Fantasy"]);
+        assert.equal(item.rating, 4);
+        assert.equal(item.notes, "before the upgrade");
+        assert.deepEqual(item.chapterHistory.map(read => read.url), ["https://example.test/old/1"]);
+      };
+      assert.equal((await lib.getNovels())[0].id, book.id);
+      verify(await lib.getNovels());
+      await sync();
+      verify(await cloud());
+      assert.deepEqual((await lib.getSyncState()).pendingMutations, []);
+      const backup = await exportNovelsJson();
+      localStorage.clear();
+      await importNovelsJson(backup);
+      verify(await lib.getNovels());
+    });
+  }
+
+  databaseTest(prefix + "an edit round-trips a field unknown to the client", async pool => {
+    const { lib, sync, push, serverState } = await connect(pool, source(client), source(server));
+    const incoming = createLocalMutation(createSyncState(), {
+      novelId: "shared", generation: 1, type: "novel.create",
+      payload: { title: "From another version", futureField: "retained" }
+    });
+    assert.deepEqual((await push([incoming])).acknowledgedMutationIds, [incoming.mutationId]);
+    await sync();
+    await lib.updateNovel("shared", { notes: "local" });
+    await sync();
+    for (const state of [await lib.getSyncState(), await serverState()]) {
+      assert.equal(state.novels.shared.fields.futureField.value, "retained");
+      assert.equal(state.novels.shared.fields.notes.value, "local");
     }
+    assert.deepEqual((await lib.getSyncState()).pendingMutations, []);
   });
-  return {
-    lib,
-    sync: () => syncLibrary(transport, subject),
-    cloud: async () => materializeNovels(await serverState())
-  };
+
+  databaseTest(prefix + "lost acknowledgement and paginated snapshot", async (pool) => {
+    const { lib, sync, calls, subject } = await connect(pool, source(client), source(server), { replay: true });
+    for (const name of ["one", "two"]) {
+      await lib.upsertNovel({ title: name, lastReadChapterUrl: "https://example.test/" + name + "/1" });
+    }
+    await sync();
+    assert.ok(calls.replays > 0);
+    const records = books => books.map(book => [book.id, book.title, book.chapterHistory.length]).sort();
+    const expected = records(await lib.getNovels());
+    assert.deepEqual(expected.map(row => row[2]), [1, 1]);
+    await pool.query("UPDATE sync_states SET log_floor_sequence = sequence WHERE subject=$1", [subject]);
+    const before = calls.snapshots;
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: localLibraryStorage() });
+    await sync();
+    assert.equal(calls.snapshots - before, 2);
+    assert.deepEqual(records(await lib.getNovels()), expected);
+    assert.deepEqual((await lib.getSyncState()).pendingMutations, []);
+  });
 }
 
-const cases = ["cloud Undo", "local Undo", "offline note and read", "mixed batch", "two restores"];
-for (const client of ["1.7.0", "current"]) {
-  for (const server of ["1.7.0", "current"]) {
-    const scenarios = [...cases];
-    if (server === "current") scenarios.push("delayed delete");
-    if (client === "current") scenarios.push("older personal fields", "mixed field times");
-    for (const scenario of scenarios) {
-      databaseTest(`v1 ${client} client → ${server} server · ${scenario}`, async (pool, t) => {
-        await exerciseSync(pool, t, client, server, scenario);
-      });
-    }
-  }
-}
+databaseTest("current client recovers from a cloud data reset after a confirmed push", async pool => {
+  const { lib, sync, serverState, subject, cloud } = await connect(pool, source("current"), source("current"));
+  const { id } = await lib.upsertNovel({ title: "Keep", lastReadChapterUrl: "https://example.test/book/1" });
+  await sync();
+  const original = await serverState();
+  await deleteSyncData(pool, subject);
+  assert.equal(await serverState(), undefined);
+  await sync();
+  assert.notEqual((await serverState()).deviceId, original.deviceId);
+  assert.deepEqual((await cloud()).map(book => [book.id, book.lastReadChapterUrl]), [[id, "https://example.test/book/1"]]);
+  assert.deepEqual((await lib.getSyncState()).pendingMutations, []);
+});
 
 async function exerciseSync(pool, t, client, server, scenario) {
   let time = Date.now();
   t.mock.method(Date, "now", () => ++time);
-  const { lib, sync, cloud } = await connect(pool, client, server);
+  const { lib, sync, cloud } = await connect(pool, source(client), source(server));
   const first = localStorage;
   const second = localLibraryStorage();
   const select = (value) => Object.defineProperty(globalThis, "localStorage", { configurable: true, value });
@@ -101,70 +122,21 @@ async function exerciseSync(pool, t, client, server, scenario) {
     await lib.deleteNovel(id);
     await lib.restoreNovel(id);
   };
-  let chapter = 1, notes = "", rating = 0;
-  const linkingFields = scenario === "older personal fields" || scenario === "mixed field times";
-  if (linkingFields) {
-    select(second);
-    await read(1, { notes: "old", rating: 1 });
-    select(first);
-  }
+  const devices = { lib, read, sync, undo, first: () => select(first), second: () => select(second) };
+  await scenario.seed?.(devices);
+  select(first);
   const { id } = await read(1);
   await sync();
-  if (linkingFields) {
-    notes = "new";
-    rating = 5;
-    await lib.updateNovel(id, { notes, rating });
-    await sync();
-    select(second);
-    if (scenario === "mixed field times") {
-      notes = "later note";
-      await lib.updateNovel((await lib.getNovels())[0].id, { notes });
-    }
-  } else if (scenario.endsWith("Undo")) {
-    if (scenario === "cloud Undo") {
-      await undo(id);
-      await sync();
-    }
-    select(second);
-    const local = await read(2);
-    if (scenario === "local Undo") await undo(local.id);
-    chapter = 12;
-    for (let n = 3; n <= chapter; n++) await read(n);
-  } else if (scenario === "two restores") {
-    await lib.deleteNovel(id);
-    await sync();
-    select(second);
-    await sync();
-    await lib.restoreNovel(id);
-    select(first);
-    await lib.restoreNovel(id);
-    await sync();
-    select(second);
-  } else {
-    select(second);
-    await sync();
-    if (scenario === "delayed delete") await lib.deleteNovel(id);
-    else {
-      chapter = 2;
-      notes = "offline";
-      await lib.updateNovel(id, { notes });
-      await read(2);
-      if (scenario === "mixed batch") {
-        await lib.upsertNovel({ title: "Other", sourceSite: "other.test", lastReadChapterUrl: "https://other.test/b/1" });
-      }
-    }
-    select(first);
-    await undo(id);
-    await sync();
-    select(second);
-  }
-  const verify = (books) => {
-    assert.equal(books.length, scenario === "mixed batch" ? 2 : 1);
-    const book = books.find((item) => item.id === id);
+  await scenario.run({ ...devices, id }, scenario);
+
+  const { books = 1, chapter, notes = "", rating = 0, history = chapter } = scenario.expected;
+  const verify = records => {
+    assert.equal(records.length, books);
+    const book = records.find(item => item.id === id);
     assert.equal(book?.lastReadChapterLabel, "Chapter " + chapter);
     assert.equal(book.notes, notes);
     assert.equal(book.rating, rating);
-    assert.equal(book.chapterHistory.length, linkingFields ? 2 : chapter);
+    assert.equal(book.chapterHistory.length, history);
   };
   for (const device of [second, first, second]) {
     select(device);
@@ -179,7 +151,7 @@ async function exerciseSync(pool, t, client, server, scenario) {
 
 for (const existing of [false, true]) {
   databaseTest(`Undo keeps an oversized ${existing ? "patch" : "create"} recoverable after a canonical response`, async (pool) => {
-    const { lib, sync, cloud } = await connect(pool, "current", "current");
+    const { lib, sync, cloud } = await connect(pool, source("current"), source("current"));
     const notes = "本".repeat(4000);
     const { id } = await lib.upsertNovel({ title: "Long", lastReadChapterUrl: "https://example.test/1", notes: existing ? "" : notes });
     if (existing) {

@@ -52,5 +52,25 @@ struct NativeLibraryChecks {
         let snapshot = ReadingSnapshot(items: itemsToRead, syncedAt: "", subject: "owner").including(status)
         precondition(snapshot.items.map { $0.id } == ["root", "unrelated"])
         precondition(snapshot.items.map { $0.chapter } == ["Two", "One"])
+        // The native overlay can show a new Safari save before the next app sync.
+        let synced = ReadingSnapshot(items: itemsToRead, syncedAt: status["at"]!, subject: "owner")
+        precondition(synced.including(status).items.map { $0.id } == ["unrelated", "root"])
+        var newSave = status
+        newSave["novelId"] = "new"
+        newSave["at"] = "2026-01-02T00:00:00.000Z"
+        let overlay = synced.including(newSave)
+        precondition(overlay.items.map { $0.id } == ["last-tracked", "unrelated", "root"])
+        precondition(overlay.items.first?.fresh == "")
+        precondition(synced.items.count == 2)
+        var bounded = status
+        bounded["title"] = String(repeating: "T", count: 300)
+        bounded["chapterLabel"] = String(repeating: "L", count: 300)
+        bounded["chapterUrl"] = "https://example.org/".padding(toLength: 2048, withPad: "a", startingAt: 0)
+        precondition(LastTrackedStore.validated(bounded) != nil)
+        for key in ["title", "chapterLabel", "chapterUrl"] {
+            var oversized = bounded
+            oversized[key]! += "x"
+            precondition(LastTrackedStore.validated(oversized) == nil)
+        }
     }
 }

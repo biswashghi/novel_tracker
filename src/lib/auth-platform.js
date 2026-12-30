@@ -15,6 +15,8 @@ function webExtensionIdentityPlatform(identity) {
   };
 }
 
+const SESSION_READ_TIMEOUT_MS = 5000;
+
 function safariNativePlatform(runtime) {
   async function request(message) {
     const response = await sendNativeMessage(runtime, message);
@@ -36,7 +38,18 @@ function safariNativePlatform(runtime) {
       return response.callbackUrl;
     },
     async sharedSession() {
-      return (await request({ type: "novel-tracker.auth.get" }))?.session || null;
+      // A suspended native handler can leave every queued session read waiting.
+      // Bound only the lookup, so a late reply cannot resume session adoption.
+      let timer;
+      try {
+        const timeout = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Safari session lookup timed out")), SESSION_READ_TIMEOUT_MS);
+        });
+        const response = await Promise.race([request({ type: "novel-tracker.auth.get" }), timeout]);
+        return response?.session || null;
+      } finally {
+        clearTimeout(timer);
+      }
     },
     async storeSharedSession(session, expected = null) {
       await request({ type: "novel-tracker.auth.store", session, expected });

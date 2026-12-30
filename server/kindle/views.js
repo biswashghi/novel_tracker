@@ -1,7 +1,9 @@
 import qrcode from "qrcode-generator";
 import { readFileSync } from "node:fs";
-import { STATUS_LABELS } from "../../src/lib/library-editor.js";
+import { MAX_BOOKMARK_TEXT, MAX_BOOKMARK_URL, STATUS_LABELS } from "../../src/lib/library-fields.js";
+import { readingHistory } from "../../src/lib/library-view.js";
 import { resumePoint } from "../../src/sites/identity.js";
+import { siteForUrl } from "../../src/sites/index.js";
 import { SORTS, STATUSES, webUrl } from "./library.js";
 
 const css = readFileSync(new URL("kindle.css", import.meta.url), "utf8");
@@ -55,6 +57,13 @@ function external(url, text, style = "") {
   return safe ? `<a class="${style}" rel="noreferrer" href="${escape(safe)}">${escape(text)}</a>` : "Link unavailable";
 }
 
+function openButton(url, text, style) {
+  if (siteForUrl(webUrl(url))?.kindleCompatible === false) {
+    return '<strong class="hint">Not compatible</strong>';
+  }
+  return external(url, text, style);
+}
+
 function fresh(work) {
   if (!work.fresh) return "";
   return `<b class="new">${work.fresh.count == null ? "New" : work.fresh.count + " new"}</b>`;
@@ -69,7 +78,7 @@ function row(work, filters, firstActive) {
     ${status ? " · " + status : ""} ${fresh(work)}</span>
     <strong dir="auto">${escape(work.title)}</strong>
     <span class="chapter" dir="auto">${escape(label || "Saved page")}</span></a>
-    ${external(url, "Open ↗", resume ? "btn solid" : "btn")}</li>`;
+    ${openButton(url, "Open ↗", resume ? "btn solid" : "btn")}</li>`;
 }
 
 export function shelf(model, session) {
@@ -98,8 +107,7 @@ export function details(model, session, row, query) {
   const { book, filters } = model;
   const current = book.continueFrom;
   const { url, label } = resumePoint(current);
-  const history = book.group.flatMap((item) => item.chapterHistory.map((event) => ({ ...event, site: item.sourceSite })))
-    .sort((a, b) => b.readAt.localeCompare(a.readAt));
+  const history = readingHistory(book, { includeLinked: true });
   const base = { ...filters, book: book.id };
   const offset = Math.max(0, Math.floor(Number(query.offset) || 0));
   const hidden = field("csrf", session.csrf) + field("sequence", row.sequence) + field("library", row.state.deviceId);
@@ -108,7 +116,7 @@ export function details(model, session, row, query) {
     ${query.saved === "1" ? '<p class="notice">Saved to your library.</p>' : ""}
     <h1 dir="auto">${escape(book.title)}</h1>
     <p>${escape(current.sourceSite)} · ${escape(label || "Saved page")} ${fresh(book)}</p>
-    ${external(url, "Open saved page ↗", "btn solid")}
+    ${openButton(url, "Open saved page ↗", "btn solid")}
     ${book.linked.length ? `<p>Other sources · ${book.group.filter((item) => item !== current)
       .map((item) => external(resumePoint(item).url, item.sourceSite)).join(" · ")}</p>` : ""}
     ${book.notes ? `<p class="notes">${escape(book.notes)}</p>` : ""}
@@ -119,8 +127,8 @@ export function details(model, session, row, query) {
     <h2>Update bookmark</h2>
     <p>Reading on the original site won’t update your place automatically. Save the chapter and its link here.</p>
     <form method="post" action="${edit}">${hidden}${field("id", current.id)}${field("action", "bookmark")}
-    <label>Chapter<input name="label" required maxlength="300" value="${escape(label)}"></label>
-    <label>Chapter URL<input type="url" name="url" required maxlength="2048" value="${escape(webUrl(url))}"></label>
+    <label>Chapter<input name="label" required maxlength="${MAX_BOOKMARK_TEXT}" value="${escape(label)}"></label>
+    <label>Chapter URL<input type="url" name="url" required maxlength="${MAX_BOOKMARK_URL}" value="${escape(webUrl(url))}"></label>
     <button class="solid">Save bookmark</button></form>
     <h2>Reading history</h2>
     ${history.length ? `<ul>${history.slice(offset, offset + 10).map((event) =>

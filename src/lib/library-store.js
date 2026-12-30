@@ -84,6 +84,16 @@ export function toEvent(entry, novelId, index, deviceId) {
 }
 
 async function readLibrary(storage, { novelIds = [], ...index }) {
+  // Safari storage can reuse one array for multiple empty lists. Local edits
+  // append in place, so the pending queue must own its array.
+  if (!index.pendingMutations?.length) index.pendingMutations = [];
+  else if (index.rejectedChanges?.length) {
+    // Older writes could persist the same raw mutation in both lists.
+    // Only remove a duplicate backed by pending work, never a rejection.
+    const pending = new Set(index.pendingMutations.map((item) => item.mutationId));
+    index.rejectedChanges = index.rejectedChanges.filter((entry) =>
+      entry.mutation || !entry.mutationId || !pending.has(entry.mutationId));
+  }
   const stored = novelIds.length ? await storage.get(novelIds.map(novelKey)) : {};
   const novels = {};
   const baseline = new Map();

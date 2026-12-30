@@ -1,3 +1,4 @@
+import { checkReader } from "../check-reader.js";
 import { parseChapterOrdinal } from "../../../src/lib/chapter-ordinal.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -13,14 +14,10 @@ test("FanFiction.net identifies the selected chapter and excludes its index", ()
       "#chap_select option:checked": "1. Chapter 1"
     }
   });
-  const page = extractPageMetadataFromRoot(root, url);
+  const page = checkReader(root, url, home);
   const mobile = extractPageMetadataFromRoot(root, url.replace("www.", "m."));
   assert.equal(mobile.novelHomeUrl, home);
   assert.equal(mobile.lastReadChapterLabel, page.lastReadChapterLabel);
-  assert.equal(page.title, "Test Book");
-  assert.equal(page.novelHomeUrl, home);
-  assert.equal(page.lastReadChapterLabel, "Chapter 1");
-  assert.equal(extractPageMetadataFromRoot(root, home).isChapterPage, false);
 });
 
 test("FanFiction.net keeps the route number when a chapter has a name", () => {

@@ -9,6 +9,7 @@ const identity = {
 
 export default defineSite({
   id: "konkon",
+  kindleCompatible: false,
   name: "Konkon",
   hosts: ["konkon.ink"],
   subdomains: false,

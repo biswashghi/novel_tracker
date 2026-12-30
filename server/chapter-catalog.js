@@ -1,6 +1,7 @@
 import { API_CONTRACTS } from "../src/lib/api-version.js";
+import { chapterSourceFor } from "../src/lib/new-chapters.js";
 import { SITES } from "../src/sites/index.js";
-import { catalogSource, CATALOG_BATCH, MAX_AGE_MS, MAX_SCHEDULE_MS } from "../src/lib/chapter-catalog.js";
+import { catalogSource, CATALOG_BATCH, MAX_AGE_MS, MAX_SCHEDULE_MS, validSnapshot } from "../src/lib/chapter-catalog.js";
 
 const DEFAULT_CAPACITY = 5000;
 
@@ -20,6 +21,37 @@ export function validBatch(body) {
   return Array.isArray(body?.works) && Object.keys(body).length === 1 &&
     body.works.length > 0 && body.works.length <= CATALOG_BATCH &&
     body.works.every((work) => work && Object.keys(work).length === 2 && catalogSource(work.site, work.id));
+}
+
+// Only consult already cached, public metadata. Viewing a shelf must not
+// enroll the reader's books in background checks or renew catalog demand.
+export async function cachedChapterEntries(database, sites, works) {
+  const sources = new Map();
+  for (const work of works) {
+    for (const novel of work.group) {
+      const source = chapterSourceFor(novel);
+      if (source && sites.includes(source.site)) {
+        sources.set(novel, { site: source.site, id: source.workId(novel), source });
+      }
+    }
+  }
+  // No eligible sources means the shelf should leave badge fields untouched.
+  if (!sources.size) return null;
+  const results = new Map();
+  const entries = [...sources.values()];
+  const { rows } = await database.query(
+    `SELECT site, work_id, snapshot FROM chapter_catalog
+     WHERE (site, work_id) IN (SELECT * FROM unnest($1::text[], $2::text[]))
+       AND verified_at > now() - $3 * interval '1 millisecond' AND outcome <> 'gone'`,
+    [entries.map((entry) => entry.site), entries.map((entry) => entry.id), MAX_AGE_MS]);
+  const hits = new Map(rows.map((row) => [row.site + ":" + row.work_id, row.snapshot]));
+  for (const [record, { site, id, source }] of sources) {
+    const snapshot = hits.get(site + ":" + id);
+    if (validSnapshot(snapshot, source, id)) {
+      results.set(record, { ...snapshot, latest: snapshot.recent.at(-1) });
+    }
+  }
+  return results;
 }
 
 // Serialize admission, never network I/O. Renew demand without keeping

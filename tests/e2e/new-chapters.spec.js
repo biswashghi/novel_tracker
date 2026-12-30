@@ -1,3 +1,4 @@
+import { expectBadge } from './fixtures/library.js';
 import { test, expect, extensionUrl } from './fixtures/extension.js';
 
 const WORK = 'https://archiveofourown.org/works/10057010';
@@ -31,8 +32,7 @@ test('the library shows new chapters, and turning checks off forgets them', asyn
   const pill = page.locator('.card', { hasText: 'All the Young Dudes' }).locator('.new-chapters-pill');
   await expect(pill).toHaveText('2 new');
   await expect(pill).toHaveAttribute('href', chapter(22422629));
-  const badge = () => serviceWorker.evaluate(() => chrome.action.getBadgeText({}));
-  await expect.poll(badge).toBe('1');
+  await expectBadge(serviceWorker, '1');
 
   await page.locator('#sort').selectOption('new');
   await expect(page.locator('.card h2').first()).toHaveText('All the Young Dudes');
@@ -73,7 +73,7 @@ test('the library shows new chapters, and turning checks off forgets them', asyn
   await expect(catalog).toBeDisabled();
   await expect(page.locator('#notify-new-chapters')).toBeDisabled();
   await expect(pill).toHaveCount(0);
-  await expect.poll(badge).toBe('');
+  await expectBadge(serviceWorker, '');
   const stored = await page.evaluate(() => chrome.storage.local.get('novel-tracker:new-chapters'));
   expect(stored['novel-tracker:new-chapters']).toBeUndefined();
 });

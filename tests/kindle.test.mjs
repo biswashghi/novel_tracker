@@ -48,7 +48,19 @@ test("server-rendered Kindle login rotates sessions, checks grants and scopes ac
     assert.equal(body.get("device_code"), "device-secret");
     return Response.json(++polls === 1 ? { error: "authorization_pending" } : { id_token: token });
   };
+  const statements = [];
   app.register(registerKindle, { issuer, jwks: publicKey, fetchImpl, sites: [], database: {
+    // An open Kindle form outlives a deletion on another device.
+    async connect() {
+      return {
+        async query(sql) {
+          statements.push(sql);
+          const rows = sql.includes("FROM account_deletions") ? [{ exists: 1 }] : [];
+          return { rows, rowCount: rows.length };
+        },
+        release() {}
+      };
+    },
     async query(_sql, params) {
       assert.deepEqual(params, ["alice"]);
       return { rows: [{ state, sequence: "1" }] };
@@ -85,8 +97,27 @@ test("server-rendered Kindle login rotates sessions, checks grants and scopes ac
   assert.match(library.headers["cache-control"], /no-store/);
   assert.equal(library.headers["referrer-policy"], "no-referrer");
   assert.equal((await post("save", signed, form)).statusCode, 403);
+  const conflict = await post("save", signed, {
+    csrf: csrf(library.body), id: "private book", library: state.deviceId, sequence: "1",
+    action: "status", status: "paused"
+  });
+  assert.equal(conflict.statusCode, 409);
+  assert.match(conflict.body, /Could not save this edit/);
+  assert.equal(statements.at(-1), "ROLLBACK");
+  assert.ok(!statements.some((sql) => /^(INSERT|UPDATE|DELETE)/.test(sql)));
   await post("logout", signed, { csrf: csrf(library.body) });
   assert.doesNotMatch((await get(signed)).body, /private book/);
+});
+
+test("Kindle trims before truncation and preserves a space at the search boundary", () => {
+  const state = createSyncState();
+  const prefix = "x".repeat(99);
+  add(state, "short", { title: prefix });
+  add(state, "long", { title: prefix + " novel" });
+  const result = browse(state, { q: "  " + prefix + " novel  " });
+  assert.equal(result.filters.q, prefix + " ");
+  assert.deepEqual(result.items.map((item) => item.id), ["long"]);
+  assert.equal(browse(state, { q: prefix + " " }).count, 2);
 });
 
 test("library groups aliases, excludes tombstones and pages search results without unsafe markup", () => {
@@ -113,34 +144,102 @@ test("library groups aliases, excludes tombstones and pages search results witho
   assert.match(shelf(browse(state, { q: "no results" }), {}), /No matching books/);
 });
 
-test("new chapter counts read existing public snapshots without registering demand", async () => {
-  const state = createSyncState();
+databaseTest("only current catalog snapshots supply badges, without changing demand", async (pool) => {
   const home = "https://www.royalroad.com/fiction/123/book";
-  const recent = ["1", "2"].map((key) => ({ key, label: "Chapter " + key, url: home + "/chapter/" + key, publishedAt: "" }));
-  add(state, "book", { novelHomeUrl: home, event: { id: "first", ...recent[0] } });
-  const { items } = browse(state, {});
-  const database = { async query(sql, params) {
-    assert.match(sql, /^SELECT/);
-    assert.deepEqual(params.slice(0, 2), [["royalroad"], ["123"]]);
-    return { rows: [{ site: "royalroad", work_id: "123", snapshot: { keys: ["1", "2"], recent } }] };
-  } };
-  await addChapterCounts(database, ["royalroad"], items);
-  assert.equal(items[0].fresh.count, 1);
+  const recent = ["1", "2"].map((key) => ({
+    key, label: "Chapter " + key, url: home + "/chapter/" + key, publishedAt: ""
+  }));
+  const state = createSyncState();
+  add(state, "book", { novelHomeUrl: home, event: { id: "start", ...recent[0] } });
+  const valid = { keys: ["1", "2"], recent };
+  const rows = async () => (await pool.query("SELECT * FROM chapter_catalog")).rows;
+  for (const [name, snapshot, age, outcome, expected] of [
+    ["missing", null, "0 days", "ok", null],
+    ["fresh", valid, "0 days", "ok", 1],
+    ["stale", valid, "1 year", "ok", null],
+    ["removed", valid, "0 days", "gone", null],
+    ["invalid", {}, "0 days", "ok", null]
+  ]) {
+    await pool.query("DELETE FROM chapter_catalog");
+    if (snapshot) await pool.query(`INSERT INTO chapter_catalog(site, work_id, expires_at, verified_at, outcome, snapshot)
+      VALUES ('royalroad', '123', now() + interval '1 day', now() - $1::interval, $2, $3)`, [age, outcome, snapshot]);
+    const { items } = browse(state, {});
+    const before = await rows();
+    await addChapterCounts(pool, ["royalroad"], items);
+    assert.deepEqual(await rows(), before, name);
+    if (expected === null) assert.equal(items[0].fresh, null, name);
+    else assert.equal(items[0].fresh.count, expected, name);
+  }
 });
 
-test("invalid bookmarks and stale edit forms cannot change sync state", async () => {
-  assert.equal(editDraft({ action: "status", status: "all" }), null);
-  assert.equal(editDraft({ action: "bookmark", url: "data:text/html,unsafe", label: "Chapter" }), null);
-  const draft = editDraft({ action: "bookmark", url: "https://example.test/2", label: "Chapter 2" });
-  assert.equal(draft.type, "checkpoint.record");
+for (const [name, changes] of [
+  ["stale sequence", { sequence: "1" }],
+  ["another library", { library: "another-library" }],
+  ["missing book", { id: "missing" }],
+  ["deleted book", { id: "deleted" }]
+]) {
+  test("Kindle save rolls back before writing for " + name, async () => {
+    const draft = editDraft({ action: "bookmark", url: "https://example.test/2", label: "Chapter 2" });
+    const state = createSyncState();
+    add(state, "id", {});
+    add(state, "deleted", {});
+    add(state, "deleted", {}, "novel.delete");
+    const form = { id: "id", sequence: "2", library: state.deviceId, ...changes };
+    const statements = [];
+    const client = {
+      query(sql) {
+        statements.push(sql);
+        const rows = sql.includes("FROM sync_states") ? [{ state: JSON.stringify(state), sequence: "2" }] : [];
+        return { rows, rowCount: rows.length };
+      },
+      release() { statements.push("release"); }
+    };
+    assert.equal(await saveEdit({ connect: () => client }, "user", form, draft), false);
+    assert.equal(statements.filter((sql) => sql.includes("pg_advisory_xact_lock")).length, 1);
+    assert.equal(statements.filter((sql) => sql.includes("FROM sync_states") && sql.includes("FOR UPDATE")).length, 1);
+    assert.ok(!statements.some((sql) => /^(INSERT|UPDATE|DELETE)/.test(sql)));
+    assert.deepEqual(statements.slice(-2), ["ROLLBACK", "release"]);
+  });
+}
+
+databaseTest("Kindle rolls back the state, receipt and log if a mapping redirects an edit", async (pool) => {
   const state = createSyncState();
-  add(state, "id", {});
-  const statements = [];
-  const client = { query(sql) { statements.push(sql); return { rows: [{ state, sequence: 2 }] }; }, release() {} };
-  const form = { id: "id", sequence: "1", library: state.deviceId };
-  assert.equal(await saveEdit({ connect: () => client }, "user", form, draft), false);
-  assert.equal(statements.at(-1), "ROLLBACK");
+  add(state, "book", {});
+  add(state, "other", {});
+  await pool.query("INSERT INTO sync_states(subject, state) VALUES ($1, $2)", ["alice", state]);
+  await pool.query(`INSERT INTO novel_id_mappings (subject, device_id, local_novel_id, canonical_novel_id)
+    VALUES ('alice', 'kindle-web', 'book', 'other')`);
+  const draft = editDraft({ action: "status", status: "paused" });
+  const form = { id: "book", library: state.deviceId, sequence: "0" };
+  const current = async () => (await pool.query("SELECT state, sequence FROM sync_states WHERE subject = 'alice'")).rows;
+  const before = await current();
+  assert.equal(await saveEdit(pool, "alice", form, draft), false);
+  assert.deepEqual(await current(), before);
+  assert.equal((await pool.query("SELECT * FROM sync_mutations")).rowCount, 0);
+  assert.equal((await pool.query("SELECT * FROM sync_mutation_receipts")).rowCount, 0);
 });
+
+test("a failed Kindle write releases the lock and propagates the database failure", async () => {
+  const state = createSyncState();
+  add(state, "book", {});
+  const operations = [];
+  const failure = new Error("database unavailable");
+  const client = {
+    async query(sql) {
+      operations.push(sql);
+      if (sql.includes("FROM sync_states")) return { rows: [{ state: JSON.stringify(state), sequence: "0" }], rowCount: 1 };
+      if (sql.startsWith("UPDATE sync_states")) throw failure;
+      return { rows: [], rowCount: 0 };
+    },
+    release() { operations.push("release"); }
+  };
+  const form = { id: "book", library: state.deviceId, sequence: "0" };
+  const draft = editDraft({ action: "status", status: "paused" });
+  await assert.rejects(saveEdit({ connect: () => client }, "alice", form, draft), failure);
+  assert.deepEqual(operations.slice(-2), ["ROLLBACK", "release"]);
+  assert.ok(!operations.includes("COMMIT"));
+});
+
 
 databaseTest("two Kindle tabs cannot overwrite each other or write to a different account", async (pool) => {
   const state = createSyncState();

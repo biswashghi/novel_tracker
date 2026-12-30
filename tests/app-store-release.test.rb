@@ -29,19 +29,22 @@ class AppStoreReleaseTest < Minitest::Test
     end
   end
 
-  def test_a_version_in_review_or_later_counts_as_already_submitted
-    %w[WAITING_FOR_REVIEW IN_REVIEW PENDING_DEVELOPER_RELEASE READY_FOR_DISTRIBUTION].each do |state|
-      app = FakeApp.new(versions: [Version.new(state, [])])
-      assert AppStoreRelease.submitted_version(app, "IOS", "1.2.0"), state
+  {
+    true => %w[WAITING_FOR_REVIEW IN_REVIEW PENDING_DEVELOPER_RELEASE READY_FOR_DISTRIBUTION],
+    false => %w[PREPARE_FOR_SUBMISSION REJECTED DEVELOPER_REJECTED METADATA_REJECTED INVALID_BINARY]
+  }.each do |submitted, states|
+    states.product(%w[IOS MAC_OS]).each do |state, platform|
+      define_method("test_submission_#{platform}_#{state}") do
+        version = Version.new(state, [])
+        app = FakeApp.new(versions: [version])
+        result = AppStoreRelease.submitted_version(app, platform, "1.2.0")
+        submitted ? assert_same(version, result) : assert_nil(result)
+      end
     end
   end
 
-  def test_a_version_that_can_still_take_a_build_is_submitted_again
-    %w[PREPARE_FOR_SUBMISSION REJECTED DEVELOPER_REJECTED METADATA_REJECTED INVALID_BINARY].each do |state|
-      app = FakeApp.new(versions: [Version.new(state, [])])
-      assert_nil AppStoreRelease.submitted_version(app, "MAC_OS", "1.2.0"), state
-    end
-    assert_nil AppStoreRelease.submitted_version(FakeApp.new, "IOS", "1.2.0"), "no such version yet"
+  def test_missing_version_can_be_submitted
+    assert_nil AppStoreRelease.submitted_version(FakeApp.new, "IOS", "1.2.0")
   end
 
   def test_the_lookup_is_for_this_version_on_this_platform

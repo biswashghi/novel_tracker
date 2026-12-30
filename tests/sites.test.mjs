@@ -40,7 +40,7 @@ for (const site of SITES) {
       const url = new URL(source.publicUrl(source.workId(sample)));
       assert.equal(url.protocol, "https:");
       assert.ok(site.hosts.includes(url.hostname) || site.hosts.includes(url.hostname.replace(/^www\./, "")) || site.sourceHost === url.hostname);
-      assert.ok(source.identity.chapter(sample.url));
+      assert.equal(source.identity, site.identity);
       assert.equal(typeof source.parse, "function");
       assert.ok(privacy.replace(/\s+/g, " ").includes(site.name), "the privacy policy names sites checked for new chapters");
     }

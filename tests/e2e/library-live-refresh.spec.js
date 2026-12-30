@@ -1,50 +1,24 @@
-import { test, expect, extensionUrl, stubActiveTab } from './fixtures/extension.js';
-
-// The library tab is often left open while the reader keeps reading in
-// another tab. These check that it follows along without a reload.
-
-const HOME_URL = 'https://www.royalroad.com/fiction/12345/test-fiction';
-const chapterUrl = (number) => `${HOME_URL}/${number}`;
-const TITLES = { 7: 'The New Gateway', 8: 'The Rift Opens', 9: 'Aftermath' };
-
-function chapterHtml(number) {
-  return `
-    <!doctype html>
-    <html>
-      <head>
-        <meta charset="utf-8" />
-        <title>Chapter ${number}: ${TITLES[number]}</title>
-        <meta property="og:title" content="Test Fiction" />
-        <link rel="canonical" href="${HOME_URL}" />
-      </head>
-      <body>
-        <h1 class="fic-title">Test Fiction</h1>
-        <h1 class="chapter-title">Chapter ${number}: ${TITLES[number]}</h1>
-        <div class="chapter-content"><p>Story content.</p></div>
-      </body>
-    </html>
-  `;
-}
+import { test, expect } from './fixtures/extension.js';
+import { chapterHtml, chapterUrl, HOME_URL } from './fixtures/chapter.js';
+import { openPopup } from './fixtures/popup.js';
+import { openLibrary } from './fixtures/library.js';
 
 async function trackAtChapter7({ context, extensionId, serviceWorker }) {
   await context.route('https://www.royalroad.com/**', async (route) => {
     const number = Number(new URL(route.request().url()).pathname.split('/').pop()) || 7;
-    await route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: chapterHtml(number) });
+    await route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: chapterHtml({ number }) });
   });
 
   const sitePage = await context.newPage();
   await sitePage.goto(chapterUrl(7));
 
-  const popupPage = await context.newPage();
-  await stubActiveTab(popupPage, serviceWorker, chapterUrl(7));
-  await popupPage.goto(extensionUrl(extensionId, 'popup.html'));
+  const popupPage = await openPopup({ context, extensionId, serviceWorker }, chapterUrl(7));
   await expect(popupPage.locator('#title')).toHaveValue('Test Fiction');
   await popupPage.locator('#save-button').click();
   await expect(popupPage.locator('#status-message')).toContainText(/Added to your library/);
   await popupPage.close();
 
-  const optionsPage = await context.newPage();
-  await optionsPage.goto(extensionUrl(extensionId, 'options.html'));
+  const optionsPage = await openLibrary({ context, extensionId });
   const card = optionsPage.locator('.card', { hasText: 'Test Fiction' });
   await expect(card.locator('.chapter-pill')).toHaveText(/Chapter 7/);
 
@@ -73,9 +47,7 @@ test('auto-progress updates the open library, stats and expanded history without
   // from the book page must not restore it once another tab has advanced.
   const home = await context.newPage();
   await home.goto(HOME_URL);
-  const popup = await context.newPage();
-  await stubActiveTab(popup, serviceWorker, HOME_URL);
-  await popup.goto(extensionUrl(extensionId, 'popup.html'));
+  const popup = await openPopup({ context, extensionId, serviceWorker }, HOME_URL);
   await expect(popup.locator('#save-button')).toHaveText(/Update details/);
   await expect(popup.locator('#status-message')).toContainText('Chapter 8');
 
@@ -95,16 +67,17 @@ test('a live update waits while a novel is being edited, then catches up', async
   await card.locator('.card-toggle').click();
   await card.locator('button[data-action="edit"]').click();
   const titleInput = card.locator('input[name="title"]');
+  await card.page().clock.install();
   await titleInput.fill('Half-typed new tit');
 
   await sitePage.goto(chapterUrl(8));
-  // Give the change time to land and the refresh time to (not) run.
+  // Wait for the real storage write before advancing the library's debounce timer.
   await expect
     .poll(async () => JSON.stringify(await serviceWorker.evaluate(() => chrome.storage.local.get(null))), {
       timeout: 20_000
     })
     .toContain('/test-fiction/8');
-  await card.page().waitForTimeout(600);
+  await card.page().clock.runFor(600);
 
   await expect(card).toHaveClass(/\bediting\b/);
   await expect(titleInput).toHaveValue('Half-typed new tit');
@@ -114,8 +87,7 @@ test('a live update waits while a novel is being edited, then catches up', async
 });
 
 test('sorting preserves a draft and clearing search restores the full library', async ({ context, extensionId }) => {
-  const page = await context.newPage();
-  await page.goto(extensionUrl(extensionId, 'options.html'));
+  const page = await openLibrary({ context, extensionId });
   await page.evaluate(async () => {
     for (const title of ['Alpha', 'Beta', 'Gamma']) {
       await chrome.runtime.sendMessage({

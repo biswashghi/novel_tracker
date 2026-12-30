@@ -1,30 +1,55 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sortNovels } from "../src/lib/library-sort.js";
+import { SORT_MODES, sortNovels } from "../src/lib/library-sort.js";
 
-const history = (count) => Array.from({ length: count }, () => ({}));
-const novels = [
-  { title: "Beta", sourceSite: "b.com", rating: 4, createdAt: "2026-01-02T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z", chapterHistory: history(5) },
-  { title: "Alpha", sourceSite: "c.com", rating: 5, createdAt: "2026-03-01T00:00:00Z", updatedAt: "2026-06-01T00:00:00Z", chapterHistory: history(40) },
-  { title: "Gamma", sourceSite: "a.com", rating: 0, createdAt: "2026-02-01T00:00:00Z", updatedAt: "2026-09-20T00:00:00Z", chapterHistory: history(12) }
-];
-const titles = (mode) => sortNovels(novels, mode).map((novel) => novel.title);
+// Unique permutations expose swapped comparators. Beta's older reads have
+// been compacted. Delta has a new chapter with an unknown count.
+function shelf() {
+  const history = length => Array.from({ length }, () => ({}));
+  return [
+    { title: "Beta", sourceSite: "c.com", rating: 2, updatedAt: "2026-03-01", createdAt: "2026-01-01",
+      chapterHistory: history(5), earlierChapterCount: 10, newChapters: { count: 4 } },
+    { title: "Alpha", sourceSite: "d.com", rating: 5, updatedAt: "2026-02-01", createdAt: "2026-03-01",
+      chapterHistory: history(8), newChapters: { count: 2 } },
+    { title: "Gamma", sourceSite: "a.com", updatedAt: "2026-04-01", createdAt: "2026-02-01",
+      chapterHistory: history(12) },
+    { title: "Delta", sourceSite: "b.com", rating: 4, createdAt: "2026-04-01", newChapters: { count: null } }
+  ];
+}
 
-test("sortNovels orders by recency, staleness, date added and chapters read", () => {
-  assert.deepEqual(titles("updated"), ["Gamma", "Beta", "Alpha"]);
-  assert.deepEqual(titles("stale"), ["Alpha", "Beta", "Gamma"]);
-  assert.deepEqual(titles("added"), ["Alpha", "Gamma", "Beta"]);
-  assert.deepEqual(titles("chapters"), ["Alpha", "Gamma", "Beta"]);
+const orders = {
+  updated: ["Gamma", "Beta", "Alpha", "Delta"],
+  stale: ["Delta", "Alpha", "Beta", "Gamma"],
+  added: ["Delta", "Alpha", "Gamma", "Beta"],
+  chapters: ["Beta", "Gamma", "Alpha", "Delta"],
+  title: ["Alpha", "Beta", "Delta", "Gamma"],
+  source: ["Gamma", "Delta", "Beta", "Alpha"],
+  rating: ["Alpha", "Delta", "Beta", "Gamma"],
+  new: ["Beta", "Alpha", "Delta", "Gamma"]
+};
+
+test("each public sort has a distinct expected order", () => {
+  assert.deepEqual(Object.keys(orders).sort(), [...SORT_MODES].sort());
+  assert.equal(new Set(Object.values(orders).map(order => order.join())).size, SORT_MODES.length);
 });
 
-test("sortNovels keeps the existing title, source and rating orders", () => {
-  assert.deepEqual(titles("title"), ["Alpha", "Beta", "Gamma"]);
-  assert.deepEqual(titles("source"), ["Gamma", "Beta", "Alpha"]);
-  assert.deepEqual(titles("rating"), ["Alpha", "Beta", "Gamma"]);
-});
+for (const [mode, expected] of Object.entries({ ...orders, unknown: orders.updated })) {
+  test("sort by " + mode + " leaves input unchanged", () => {
+    const input = shelf();
+    const before = structuredClone(input);
+    assert.deepEqual(sortNovels(input, mode).map(book => book.title), expected);
+    assert.deepEqual(input, before);
+  });
+}
 
-test("sortNovels falls back to most recent for unknown modes and does not mutate its input", () => {
-  const before = novels.map((novel) => novel.title);
-  assert.deepEqual(titles("nonsense"), ["Gamma", "Beta", "Alpha"]);
-  assert.deepEqual(novels.map((novel) => novel.title), before);
+for (const mode of ["rating", "chapters", "added", "new"]) {
+  test(mode + " breaks ties by recency and retains input order on exact ties", () => {
+    const items = [{ title: "C" }, { title: "B", updatedAt: "2026-01-01" }, { title: "A", updatedAt: "2026-01-01" }];
+    assert.deepEqual(sortNovels(items, mode).map(book => book.title), ["B", "A", "C"]);
+  });
+}
+
+test("equal sources sort by title", () => {
+  const input = [{ title: "B", sourceSite: "a.com" }, { title: "A", sourceSite: "a.com" }];
+  assert.deepEqual(sortNovels(input, "source"), [input[1], input[0]]);
 });

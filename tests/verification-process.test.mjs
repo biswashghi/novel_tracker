@@ -32,6 +32,14 @@ test("store workflows validate packages and the PR gate exercises the exact Chro
   assert.match(makefile, /NOVEL_EXTENSION_DIR=.*test:e2e:package/);
 });
 
+test("the PR compatibility matrix has the base history and a disposable database", () => {
+  const job = pullRequestWorkflow.split("\n  test:")[1].split("\n  build-api:")[0];
+  assert.match(job, /fetch-depth: 0/);
+  assert.match(job, /NOVEL_COMPATIBILITY_BASE: .*github\.event\.pull_request\.base\.sha/);
+  assert.match(job, /CATALOG_TEST_DATABASE_URL: .*job\.services\.catalog-db/);
+  assert.match(job, /run: npm run verify:quick/);
+});
+
 test("the aggregate PR gate scans and exercises the exact API candidate", () => {
   assert.match(pullRequestWorkflow, /name: API image and vulnerability scan/);
   assert.match(pullRequestWorkflow, /uses: aquasecurity\/trivy-action@[a-f0-9]{40}/);
@@ -110,3 +118,16 @@ for (const [lookup, existing, expected, success] of [
     assert.deepEqual(result.stdout.trim().split("\n").filter(Boolean), expected);
   });
 }
+
+test("the push job compares the pre-push registry and restricts each scan to one new site", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/live-site-check.yml", import.meta.url), "utf8");
+  assert.match(workflow, /push:\s+branches: \[main\]/);
+  assert.match(workflow, /ref: \$\{\{ github.event.before \}\}/);
+  assert.match(workflow, /new-sites:\s+if: github\.event_name == 'push'/);
+  assert.doesNotMatch(workflow, /github\.run_attempt == 1/);
+  assert.match(workflow, /GITHUB_RUN_ATTEMPT > 1/);
+  assert.match(workflow, /export COMPLETED_REPORTS=/);
+  assert.match(workflow, /node scripts\/new-kindle-sites.mjs/);
+  assert.match(workflow, /npm run scan:kindle -- "\$SITE_ID"/);
+  assert.match(workflow, /fail-fast: false/);
+});

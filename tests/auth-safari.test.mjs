@@ -99,66 +99,96 @@ test.beforeEach(() => {
   os = "ios";
 });
 
-test("the extension adopts the session the app signed in with", async () => {
-  keychain = session("apple-reader");
-  const account = await auth.getAccountStatus();
-  assert.equal(account.signedIn, true);
-  assert.equal(account.subject, "apple-reader");
-});
+for (const [platform, initial] of [
+  ["ios", "first login"], ["mac", "first login"], ["ios", "upgrade"], ["ios", "retry after Keychain error"]
+]) {
+  test(platform + " concurrent library and sync reads share one session on " + initial, async () => {
+    os = platform;
+    keychain = session("apple-reader");
+    if (initial === "upgrade") store.set(auth.AUTH_STORAGE_KEY, { active: keychain });
+    if (initial === "retry after Keychain error") {
+      keychainError = "errSecInteractionNotAllowed";
+      await assert.rejects(auth.getAccountStatus(), /errSecInteractionNotAllowed/);
+      keychainError = null;
+    }
+    const [sync, library] = await Promise.all([auth.getAccountStatus(), auth.getAccountStatus()]);
+    assert.equal(sync.signedIn, true);
+    assert.equal(sync.subject, "apple-reader");
+    assert.ok(sync.sessionId);
+    assert.equal(library.sessionId, sync.sessionId);
+    await auth.assertCurrentAccount(sync);
+    assert.equal(await auth.getAccessToken({ account: sync }), keychain.accessToken);
+    assert.deepEqual(logouts, []);
+  });
+}
 
-test("signing out in the app signs the extension out too", async () => {
-  keychain = session("apple-reader");
-  assert.equal((await auth.getAccountStatus()).signedIn, true);
+for (const [platform, replacement] of [["ios", null], ["ios", "second"], ["mac", "second"]]) {
+  test(platform + " invalidates a running sync after " + (replacement ? "account switch" : "sign-out"), async () => {
+    os = platform;
+    keychain = session("first");
+    const previous = await auth.getAccountStatus();
+    keychain = replacement && session(replacement);
+    await assert.rejects(auth.assertCurrentAccount(previous), /Account changed/);
+    await assert.rejects(auth.getAccessToken({ account: previous }), /Account changed/);
+    const current = await auth.getAccountStatus();
+    assert.equal(current.signedIn, Boolean(replacement));
+    assert.equal(current.subject || "", replacement || "");
+    assert.equal(await auth.getAccessToken(), keychain?.accessToken || "");
+    assert.deepEqual(logouts, ["refresh-first"]);
+  });
+}
 
-  keychain = null; // The app's Sign Out clears the shared keychain item.
+for (const cached of [false, true]) {
+  test("a lost native reply releases queued Safari reads " + (cached ? "with a cached account" : "on first login"), async (t) => {
+    keychain = session("first");
+    const previous = cached && await auth.getAccountStatus();
+    const started = Promise.withResolvers();
+    const late = Promise.withResolvers();
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.method(browser.runtime, "sendNativeMessage", (_id, message) => {
+      assert.equal(message.type, "novel-tracker.auth.get");
+      started.resolve();
+      return late.promise;
+    }, { times: 1 });
 
-  const account = await auth.getAccountStatus();
-  assert.equal(account.signedIn, false);
-  assert.equal(await auth.getAccessToken(), "", "no token is handed to sync after the app signed out");
-  assert.deepEqual(logouts, ["refresh-apple-reader"], "the server session behind our copy is ended too");
-});
+    const stalled = auth.getAccountStatus();
+    await started.promise;
+    keychain = session("second");
+    const queued = auth.getAccountStatus();
+    t.mock.timers.tick(5000);
+    // Match other temporary Keychain failures. No saved session means the
+    // error must reach the caller, while an existing account stays signed in.
+    if (cached) assert.equal((await stalled).sessionId, previous.sessionId);
+    else await assert.rejects(stalled, /timed out/);
+    const current = await queued;
+    assert.equal(current.subject, "second");
+    late.resolve({ session: session("first") });
+    await auth.assertCurrentAccount(current);
+    assert.equal(await auth.getAccessToken({ account: current }), keychain.accessToken);
+    assert.equal((await auth.getAccountStatus()).sessionId, current.sessionId);
+  });
+}
 
-test("signing into a different account in the app switches the extension to it", async () => {
-  keychain = session("first-reader");
-  await auth.getAccountStatus();
-
-  keychain = session("second-reader");
-  const account = await auth.getAccountStatus();
-  assert.equal(account.signedIn, true);
-  assert.equal(account.subject, "second-reader");
-  assert.deepEqual(logouts, ["refresh-first-reader"]);
-});
-
-test("a keychain that can't be read right now doesn't sign the reader out", async () => {
-  keychain = session("apple-reader");
-  await auth.getAccountStatus();
-
-  keychainError = "errSecInteractionNotAllowed";
-  assert.equal((await auth.getAccountStatus()).signedIn, true);
-  assert.ok(await auth.getAccessToken());
-});
-
-test("with nothing to keep, a keychain error still surfaces", async () => {
-  keychainError = "errSecInteractionNotAllowed";
-  await assert.rejects(() => auth.getAccountStatus(), /errSecInteractionNotAllowed/);
-});
+for (const [platform, change] of [["ios", "locked"], ["mac", "locked"], ["mac", "empty"]]) {
+  test(platform + " retains a cached session when the keychain is " + change, async () => {
+    os = platform;
+    keychain = session("reader");
+    const account = await auth.getAccountStatus();
+    if (change === "locked") keychainError = "errSecInteractionNotAllowed";
+    else keychain = null;
+    const current = await auth.getAccountStatus();
+    assert.equal(current.signedIn, true);
+    assert.equal(current.sessionId, account.sessionId);
+    assert.ok(await auth.getAccessToken());
+    assert.deepEqual(logouts, []);
+  });
+}
 
 test("a macOS sign-in from the extension shares the session with the app", async () => {
   os = "mac";
   await auth.signIn({ provider: "apple" });
   assert.equal(keychain.subject, "signed-in-here");
   assert.equal((await auth.getAccountStatus()).signedIn, true);
-});
-
-test("on macOS, where the extension signs itself in, an empty keychain doesn't sign it out", async () => {
-  os = "mac";
-  keychain = session("mac-reader");
-  await auth.getAccountStatus();
-
-  keychain = null;
-  assert.equal((await auth.getAccountStatus()).signedIn, true);
-  assert.ok(await auth.getAccessToken());
-  assert.deepEqual(logouts, []);
 });
 
 test("on macOS a refresh writes the rotated tokens back even if the keychain had lost them", async () => {
@@ -259,13 +289,6 @@ for (const choice of ["confirm", "cancel", "switch again"]) {
     }
   });
 }
-
-test("a sync cannot borrow another subject's token after a keychain switch", async () => {
-  keychain = session("first");
-  const account = await auth.getAccountStatus();
-  keychain = session("second");
-  await assert.rejects(auth.getAccessToken({ account }), /changed/);
-});
 
 for (const [owner, upgraded] of [["", false], ["", true], ["previous", true]]) {
   test(`Safari ${upgraded ? "upgrade" : "sign-in"} requests consent for ${owner || "unowned"} data`, async () => {
