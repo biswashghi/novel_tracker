@@ -1,0 +1,131 @@
+import qrcode from "qrcode-generator";
+import { readFileSync } from "node:fs";
+import { STATUS_LABELS } from "../../src/lib/library-editor.js";
+import { resumePoint } from "../../src/sites/identity.js";
+import { SORTS, STATUSES, webUrl } from "./library.js";
+
+const css = readFileSync(new URL("kindle.css", import.meta.url), "utf8");
+const escape = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+  .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+const href = (params, path = "/kindle") => path + "?" + escape(new URLSearchParams(params));
+const field = (name, value) => `<input type="hidden" name="${name}" value="${escape(value)}">`;
+const select = (name, label, entries, current) =>
+  `<select aria-label="${label}" name="${name}">${Object.entries(entries).map(([key, text]) =>
+    `<option value="${key}"${key === current ? " selected" : ""}>${text}</option>`).join("")}</select>`;
+const button = (path, text, session, style = "") => `<form method="post" action="/kindle/${path}">
+  ${session ? field("csrf", session.csrf) : ""}<button class="${style}">${text}</button></form>`;
+
+export function page(body, session) {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Novel Tracker · Library</title><style>${css}</style></head>
+<body><header><a class="brand" href="/kindle"><svg width="25" height="29" viewBox="0 0 25 29" aria-hidden="true">
+<path d="M2 1h21v27L12.5 21 2 28z"/><path stroke="white" stroke-width="2" d="M7 8h11M7 13h7"/></svg>Novel Tracker</a>
+${session?.subject ? button("logout", "Sign out", session, "plain") : ""}</header>
+<main>${body}</main></body></html>`;
+}
+
+export function welcome(message = "") {
+  return page(`<section class="intro"><h1>Your library on Kindle</h1>
+    <p>Pick up at your last saved chapter. Sign in on your phone using the same account you use for Novel Tracker.</p>
+    ${message ? `<p class="notice">${escape(message)}</p>` : ""}
+    ${button("start", "Sign in with phone", null, "solid")}
+    <p class="hint">Bookmark this page in your Kindle browser for next time.</p></section>`);
+}
+
+export function pairing(session, pending = false) {
+  const { user_code: code, verification_uri: uri } = session.grant;
+  const link = new URL(uri);
+  link.searchParams.set("user_code", code);
+  const qr = qrcode(0, "M");
+  qr.addData(link.href);
+  qr.make();
+  return page(`<section class="intro"><h1>Connect your Kindle</h1>
+    <p>Scan with your phone and approve Novel Tracker for Kindle.</p>
+    <img class="qr" src="${qr.createDataURL(5)}" alt="Scan to sign in">
+    <strong class="code">${escape(code)}</strong>
+    <p>Or open <b>${escape(uri)}</b> on your phone and enter the code.</p>
+    ${pending ? '<p class="notice">Waiting for approval. Try again in a few seconds.</p>' : ""}
+    ${button("finish", "Open my library", session, "solid")}
+    ${button("logout", "Cancel", session, "plain")}</section>`);
+}
+
+function external(url, text, style = "") {
+  const safe = webUrl(url);
+  return safe ? `<a class="${style}" rel="noreferrer" href="${escape(safe)}">${escape(text)}</a>` : "Link unavailable";
+}
+
+function fresh(work) {
+  if (!work.fresh) return "";
+  return `<b class="new">${work.fresh.count == null ? "New" : work.fresh.count + " new"}</b>`;
+}
+
+function row(work, filters, firstActive) {
+  const { label, url } = resumePoint(work.continueFrom);
+  const resume = work === firstActive && filters.page === 1 && filters.sort === "updated";
+  const status = work.status !== "active" && Object.hasOwn(STATUSES, work.status) ? STATUSES[work.status] : "";
+  return `<li><a class="book" href="${href({ ...filters, book: work.id })}">
+    <span class="kicker">${resume ? "<b>Continue reading</b> · " : ""}${escape(work.continueFrom.sourceSite)}
+    ${status ? " · " + status : ""} ${fresh(work)}</span>
+    <strong dir="auto">${escape(work.title)}</strong>
+    <span class="chapter" dir="auto">${escape(label || "Saved page")}</span></a>
+    ${external(url, "Open ↗", resume ? "btn solid" : "btn")}</li>`;
+}
+
+export function shelf(model, session) {
+  const { filters, items, total, count, pages } = model;
+  const { q, status, sort, page: number } = filters;
+  const filtered = q || status !== "all";
+  const firstActive = items.find((work) => work.status === "active");
+  const nav = (target, text) => target < 1 || target > pages ? "<span></span>" :
+    `<a class="btn" href="${href({ ...filters, page: target })}">${text}</a>`;
+  return page(`<div class="line"><h1>Library <small>${filtered ? count + " of " : ""}${total}</small></h1>
+    <a href="${href(filters)}">Refresh</a></div>
+    <form class="search" action="/kindle" method="get">
+    <input type="search" aria-label="Search library" placeholder="Title, site or tag" maxlength="100" name="q" value="${escape(q)}">
+    ${select("status", "Filter by status", STATUSES, status)}
+    ${select("sort", "Sort books", SORTS, sort)}
+    <button class="solid">Search</button></form>
+    ${filtered ? '<p><a href="/kindle">Clear filters</a></p>' : ""}
+    ${items.length ? `<ul>${items.map((work) => row(work, filters, firstActive)).join("")}</ul>` :
+      `<p class="empty">${total ? "No matching books. Try another title or change the filters." :
+        "No synced books yet. Save a chapter and sync with this account in Novel Tracker, then tap Refresh."}</p>`}
+    ${pages > 1 ? `<nav>${nav(number - 1, "← Prev")}<span>${number} / ${pages}</span>${nav(number + 1, "Next →")}</nav>` : ""}
+    ${items.length ? '<footer>Tap a title for history and edits. Open takes you to the original site.</footer>' : ""}`, session);
+}
+
+export function details(model, session, row, query) {
+  const { book, filters } = model;
+  const current = book.continueFrom;
+  const { url, label } = resumePoint(current);
+  const history = book.group.flatMap((item) => item.chapterHistory.map((event) => ({ ...event, site: item.sourceSite })))
+    .sort((a, b) => b.readAt.localeCompare(a.readAt));
+  const base = { ...filters, book: book.id };
+  const offset = Math.max(0, Math.floor(Number(query.offset) || 0));
+  const hidden = field("csrf", session.csrf) + field("sequence", row.sequence) + field("library", row.state.deviceId);
+  const edit = href(base, "/kindle/save");
+  return page(`<p><a href="${href(filters)}">← Library</a></p>
+    ${query.saved === "1" ? '<p class="notice">Saved to your library.</p>' : ""}
+    <h1 dir="auto">${escape(book.title)}</h1>
+    <p>${escape(current.sourceSite)} · ${escape(label || "Saved page")} ${fresh(book)}</p>
+    ${external(url, "Open saved page ↗", "btn solid")}
+    ${book.linked.length ? `<p>Other sources · ${book.group.filter((item) => item !== current)
+      .map((item) => external(resumePoint(item).url, item.sourceSite)).join(" · ")}</p>` : ""}
+    ${book.notes ? `<p class="notes">${escape(book.notes)}</p>` : ""}
+    <h2>Reading status</h2>
+    <form method="post" action="${edit}">${hidden}${field("id", book.id)}${field("action", "status")}
+    ${select("status", "Reading status", STATUS_LABELS, book.status)}
+    <button>Save status</button></form>
+    <h2>Update bookmark</h2>
+    <p>Reading on the original site won’t update your place automatically. Save the chapter and its link here.</p>
+    <form method="post" action="${edit}">${hidden}${field("id", current.id)}${field("action", "bookmark")}
+    <label>Chapter<input name="label" required maxlength="300" value="${escape(label)}"></label>
+    <label>Chapter URL<input type="url" name="url" required maxlength="2048" value="${escape(webUrl(url))}"></label>
+    <button class="solid">Save bookmark</button></form>
+    <h2>Reading history</h2>
+    ${history.length ? `<ul>${history.slice(offset, offset + 10).map((event) =>
+      `<li><div><span class="kicker">${escape(event.site)} · ${escape(event.readAt.slice(0, 10))}</span>
+      ${external(event.url, event.label || "Open chapter")}</div></li>`).join("")}</ul>` : "<p>No chapters recorded yet.</p>"}
+    <nav>${offset ? `<a href="${href({ ...base, offset: offset - 10 })}">Newer</a>` : ""}
+    ${offset + 10 < history.length ? `<a href="${href({ ...base, offset: offset + 10 })}">Older</a>` : ""}</nav>`, session);
+}

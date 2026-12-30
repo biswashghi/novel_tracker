@@ -56,6 +56,13 @@ The app comes with the Safari extension and adds:
   extension. It needs a sign-in, and the chapter joins the library when the app
   is next opened.
 
+### On an e-ink Kindle
+
+The [Kindle web library](docs/kindle.md) runs in the built-in browser with
+JavaScript off. Pair with a phone, browse the synced library, open saved
+chapters, review history and manually update bookmarks or reading status.
+The library needs Wi-Fi and a Novel Tracker account.
+
 ## Supported Site Profiles
 
 See the [site feature matrix](docs/site-support.md) for automatic progress,

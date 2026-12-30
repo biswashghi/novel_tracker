@@ -1,0 +1,89 @@
+* { box-sizing: border-box }
+body {
+  margin: 0 auto;
+  max-width: 46em;
+  padding: 0 4% 1em;
+  background: white;
+  color: black;
+  font: 18px/1.35 sans-serif;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+a { color: inherit; text-underline-offset: 3px }
+header, .brand, .line, li, nav, .search {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+header { border-bottom: 3px solid; padding: 6px 0 }
+.brand { font: bold 1.25em Georgia, serif; text-decoration: none }
+.brand svg { margin-right: 9px }
+h1, h2 { font: bold 1.9em/1.13 Georgia, serif; margin: .45em 0 }
+h1 small { font: normal .55em sans-serif; vertical-align: middle; margin-left: .25em }
+h2 { font-size: 1.35em; border-top: 1px solid; margin-top: 1em; padding-top: .65em }
+button, input, select, .btn {
+  color: black;
+  background: white;
+  font: inherit;
+  min-height: 44px;
+  padding: 9px 11px;
+  border: 1.5px solid;
+  border-radius: 5px;
+  max-width: 100%;
+}
+button, .btn {
+  display: inline-block;
+  cursor: pointer;
+  font-weight: bold;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.solid { color: white; background: black; border-color: black }
+.plain { padding: 0; font-weight: normal; text-decoration: underline; border: none }
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 44px;
+  background-image: linear-gradient(45deg, transparent 50%, black 50%), linear-gradient(135deg, black 50%, transparent 50%);
+  background-position: right 15px center, right 9px center;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+}
+.search { margin: 0 -3px 15px }
+.search > * { margin: 0 3px; min-width: 0; padding: 8px }
+select, .search select { padding-right: 28px }
+input::placeholder { color: #555; opacity: 1 }
+.search input { flex: 1; width: 26% }
+.search select { max-width: 28% }
+ul { padding: 0; list-style: none; margin: 0; border-top: 2px solid }
+li { border-bottom: 1px solid; padding: .65em 0 }
+li > div, .book { min-width: 0 }
+.book { display: block; text-decoration: none; flex: 1; margin-right: 12px }
+.book strong, .chapter, .kicker { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.book strong { font: bold 1.3em/1.32 Georgia, serif }
+.kicker, footer, .hint { font-size: .85em }
+.kicker b { text-transform: uppercase; letter-spacing: .05em; font-size: .87em }
+.new { border-bottom: 2px solid; margin-left: .35em }
+nav { margin: 15px 0 }
+footer { text-align: center; margin-top: 18px }
+.notes { white-space: pre-wrap }
+label { display: block; font-weight: bold }
+label input { display: block; width: 100%; margin: .25em 0 .8em; font-weight: normal }
+.notice { border-left: 5px solid; padding: .4em .7em; font-weight: bold }
+.intro, .empty { max-width: 26em; margin: 8% auto; text-align: center }
+.intro button { margin-top: .5em; width: 100%; max-width: 18em }
+.qr { width: 235px; max-width: 90% }
+.code { display: block; font: bold 1.6em monospace; letter-spacing: .1em }
+@media (max-width: 660px) {
+  body { font-size: 16px }
+  .search { flex-wrap: wrap }
+  .search input { flex: 1 1 62%; margin-bottom: 6px }
+  .search button { order: 1; margin-bottom: 6px }
+  .search select { order: 2; flex: 1 1 40%; max-width: 50% }
+  .book strong { font-size: 1.2em }
+  .kicker b { letter-spacing: 0 }
+  .btn { padding: 10px 8px }
+}
+@media (min-width: 1000px) {
+  body { font-size: 22px }
+}

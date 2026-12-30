@@ -1,0 +1,164 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import Fastify from "fastify";
+import { generateKeyPair, SignJWT } from "jose";
+import { registerKindle } from "../server/kindle/index.js";
+import { addChapterCounts, browse, editDraft, saveEdit, webUrl } from "../server/kindle/library.js";
+import { details, shelf } from "../server/kindle/views.js";
+import { applyMutationInPlace, createLocalMutation, createSyncState } from "../src/lib/sync-core.js";
+import { databaseTest } from "./fixtures/database.js";
+
+const issuer = "https://auth.example.test/realms/test";
+const clientId = "novel-tracker-kindle";
+const csrf = (html) => html.match(/name="csrf" value="([^"]+)"/)[1];
+const cookie = (response) => response.headers["set-cookie"].split(";")[0];
+
+function add(state, id, payload, type = "novel.create") {
+  applyMutationInPlace(state, createLocalMutation(state, {
+    generation: 1, novelId: id, type, payload: { title: id, status: "active", ...payload }
+  }));
+}
+
+test("device client is isolated from extension login and the API audience in all realm installs", () => {
+  const config = (file) => JSON.parse(readFileSync(new URL("../infra/" + file, import.meta.url))).clients
+    .find((client) => client.clientId === clientId);
+  const client = config("keycloak-realm.json");
+  assert.deepEqual(config("keycloak-realm.e2e.json"), client);
+  assert.equal(client.attributes["oauth2.device.authorization.grant.enabled"], "true");
+  assert.equal(client.standardFlowEnabled || client.directAccessGrantsEnabled, false);
+  assert.deepEqual(client.defaultClientScopes, ["basic"]);
+  assert.ok(readFileSync(new URL("../scripts/configure-keycloak.sh", import.meta.url), "utf8").includes(JSON.stringify(client)));
+});
+
+test("server-rendered Kindle login rotates sessions, checks grants and scopes access to one subject", async (t) => {
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const token = await new SignJWT({}).setProtectedHeader({ alg: "RS256" }).setSubject("alice")
+    .setIssuer(issuer).setAudience(clientId).setExpirationTime("5m").sign(privateKey);
+  const state = createSyncState();
+  add(state, "private book", {});
+  let polls = 0;
+  const app = Fastify();
+  t.after(() => app.close());
+  const fetchImpl = async (url, { body }) => {
+    assert.equal(body.get("client_id"), clientId);
+    if (url.endsWith("/auth/device")) return Response.json({
+      user_code: "ABCD-EFGH", device_code: "device-secret", verification_uri: issuer + "/device", expires_in: 600
+    });
+    assert.equal(body.get("device_code"), "device-secret");
+    return Response.json(++polls === 1 ? { error: "authorization_pending" } : { id_token: token });
+  };
+  app.register(registerKindle, { issuer, jwks: publicKey, fetchImpl, sites: [], database: {
+    async query(_sql, params) {
+      assert.deepEqual(params, ["alice"]);
+      return { rows: [{ state, sequence: "1" }] };
+    }
+  } });
+  const get = (cookie = "") => app.inject({ url: "/kindle", headers: { cookie } });
+  const post = (path, cookie = "", form = {}) => app.inject({
+    method: "POST", url: "/kindle/" + path, headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
+    payload: new URLSearchParams(form).toString()
+  });
+  assert.match((await get()).body, /Sign in with phone/);
+  assert.equal((await post("save")).statusCode, 401);
+  const start = await post("start");
+  assert.match(start.headers["set-cookie"], /HttpOnly; SameSite=Lax; Secure/);
+  const pending = cookie(start);
+  const prompt = await get(pending);
+  assert.match(prompt.body, /ABCD-EFGH/);
+  assert.doesNotMatch(prompt.body, /private book|device-secret/);
+  const form = { csrf: csrf(prompt.body) };
+  assert.equal((await post("finish", pending)).statusCode, 403);
+  assert.equal((await post("save", pending, form)).statusCode, 401);
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + 6000);
+  assert.match((await post("finish", pending, form)).body, /Waiting for approval/);
+  await post("finish", pending, form);
+  assert.equal(polls, 1);
+  Date.now.mock.mockImplementation(() => now + 12000);
+  const signed = cookie(await post("finish", pending, form));
+  assert.notEqual(signed, pending);
+  assert.doesNotMatch((await get(pending)).body, /private book/);
+  const library = await get(signed);
+  assert.match(library.body, /private book/);
+  assert.doesNotMatch(library.body, /<script/);
+  assert.match(library.headers["cache-control"], /no-store/);
+  assert.equal(library.headers["referrer-policy"], "no-referrer");
+  assert.equal((await post("save", signed, form)).statusCode, 403);
+  await post("logout", signed, { csrf: csrf(library.body) });
+  assert.doesNotMatch((await get(signed)).body, /private book/);
+});
+
+test("library groups aliases, excludes tombstones and pages search results without unsafe markup", () => {
+  const state = createSyncState();
+  for (const id of ["F", "E", "D", "C", "B", "A"]) add(state, id, {});
+  add(state, "alias", { aliasOf: "A", sourceSite: "Other", tags: ["Adventure"],
+    event: { id: "a", label: "Chapter 2", url: "https://example.test/2" } });
+  add(state, "gone", {});
+  add(state, "gone", {}, "novel.delete");
+  add(state, "unsafe", { title: '<img src="bad">', status: "paused", notes: "<script>unsafe()</script>",
+    lastReadChapterUrl: "javascript:alert(1)" });
+  const second = browse(state, { sort: "title", status: "active", page: "99" });
+  assert.equal(second.total, 7);
+  assert.deepEqual(second.items.map((book) => book.title), ["F"]);
+  const matched = browse(state, { q: "adventure" });
+  assert.equal(matched.count, 1);
+  assert.match(shelf(matched, {}), /href="https:\/\/example.test\/2"/);
+  const unsafe = browse(state, { book: "unsafe", status: "paused" });
+  assert.equal(unsafe.count, 1);
+  const html = details(unsafe, {}, { state }, {});
+  assert.doesNotMatch(html, /<img|<script|javascript:/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.equal(webUrl("https://secret@example.test/"), "");
+  assert.match(shelf(browse(state, { q: "no results" }), {}), /No matching books/);
+});
+
+test("new chapter counts read existing public snapshots without registering demand", async () => {
+  const state = createSyncState();
+  const home = "https://www.royalroad.com/fiction/123/book";
+  const recent = ["1", "2"].map((key) => ({ key, label: "Chapter " + key, url: home + "/chapter/" + key, publishedAt: "" }));
+  add(state, "book", { novelHomeUrl: home, event: { id: "first", ...recent[0] } });
+  const { items } = browse(state, {});
+  const database = { async query(sql, params) {
+    assert.match(sql, /^SELECT/);
+    assert.deepEqual(params.slice(0, 2), [["royalroad"], ["123"]]);
+    return { rows: [{ site: "royalroad", work_id: "123", snapshot: { keys: ["1", "2"], recent } }] };
+  } };
+  await addChapterCounts(database, ["royalroad"], items);
+  assert.equal(items[0].fresh.count, 1);
+});
+
+test("invalid bookmarks and stale edit forms cannot change sync state", async () => {
+  assert.equal(editDraft({ action: "status", status: "all" }), null);
+  assert.equal(editDraft({ action: "bookmark", url: "data:text/html,unsafe", label: "Chapter" }), null);
+  const draft = editDraft({ action: "bookmark", url: "https://example.test/2", label: "Chapter 2" });
+  assert.equal(draft.type, "checkpoint.record");
+  const state = createSyncState();
+  add(state, "id", {});
+  const statements = [];
+  const client = { query(sql) { statements.push(sql); return { rows: [{ state, sequence: 2 }] }; }, release() {} };
+  const form = { id: "id", sequence: "1", library: state.deviceId };
+  assert.equal(await saveEdit({ connect: () => client }, "user", form, draft), false);
+  assert.equal(statements.at(-1), "ROLLBACK");
+});
+
+databaseTest("two Kindle tabs cannot overwrite each other or write to a different account", async (pool) => {
+  const state = createSyncState();
+  add(state, "book", { notes: "keep me" });
+  await pool.query("INSERT INTO sync_states(subject, state) VALUES ($1, $2)", ["alice", state]);
+  const form = { id: "book", library: state.deviceId, sequence: "0" };
+  const status = editDraft({ action: "status", status: "paused" });
+  assert.equal(await saveEdit(pool, "bob", form, status), false);
+  const results = await Promise.all([saveEdit(pool, "alice", form, status), saveEdit(pool, "alice", form, status)]);
+  assert.deepEqual(results.sort(), [false, true]);
+  const mark = editDraft({ action: "bookmark", label: "Chapter 2", url: "https://example.test/2" });
+  assert.equal(await saveEdit(pool, "alice", { ...form, sequence: "1" }, mark), true);
+  const { rows } = await pool.query("SELECT subject, state FROM sync_states");
+  assert.deepEqual(rows.map((row) => row.subject), ["alice"]);
+  const { book } = browse(rows[0].state, { book: "book" });
+  assert.equal(book.status, "paused");
+  assert.equal(book.notes, "keep me");
+  assert.equal(book.lastReadChapterLabel, "Chapter 2");
+  const log = await pool.query("SELECT mutation FROM sync_mutations ORDER BY sequence");
+  assert.deepEqual(log.rows.map((row) => row.mutation.type), ["novel.patch", "checkpoint.record"]);
+});

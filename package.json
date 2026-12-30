@@ -10,7 +10,8 @@
   "dependencies": {
     "fastify": "^5.12.6",
     "jose": "^6.2.12",
-    "pg": "^8.13.3"
+    "pg": "^8.13.3",
+    "qrcode-generator": "^2.0.4"
   },
   "scripts": {
     "build": "node scripts/build.mjs",

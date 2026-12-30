@@ -1,0 +1,25 @@
+# Kindle web library
+
+## On a Paperwhite
+
+1. Sync your books from Novel Tracker on your phone or computer.
+2. Connect the Kindle to Wi-Fi. In the browser, open `https://api.novel.bghimire.com/kindle` once the Kindle server update is deployed. Bookmark this address.
+3. Tap **Sign in with phone**. Scan the QR code on your own Kindle, or enter the displayed code at the address shown. Use the same sign-in provider as your other device. Approve **Novel Tracker for Kindle**.
+4. Tap **Open my library** on the Kindle. If approval is still pending, wait a few seconds and tap again.
+
+Use **Search** to apply the text, status and sort controls together. Each page shows up to five books. **Refresh** checks for changes from your other devices. **Open** takes you to the saved chapter on the original site. Tap a title for the full chapter name, recent history, linked sources, notes and edit controls.
+
+Save both the chapter name and its URL to move a bookmark. Status changes apply to the primary book. Bookmark edits apply to the source listed beside the saved chapter. If another device synced a change while the form was open, reload and check your place before editing again.
+
+This is an online library. It does not download books, install an extension or track reading on external pages. Some reading sites require JavaScript or a separate sign-in. New chapter counts appear only for enabled sources with recent public data already in the shared catalog. An absent count does not mean the book is up to date.
+
+## Deployment and checks
+
+The existing API image serves HTML at `/kindle`. No store build, new domain, database migration or change to the versioned sync contract is required. The normal deployment runs `scripts/configure-keycloak.sh` to create the device-only `novel-tracker-kindle` client on existing realms. Fresh realms include it on import. This client uses the basic scope and has no extension API audience.
+
+Production requires HTTPS. The server validates the ID token, discards the tokens and stores an opaque browser session in memory for up to eight hours. Sign out on the Kindle when sharing a device. An API restart requires pairing again. Multiple API replicas would need sticky routing or shared session storage.
+
+For a fresh local test stack, follow [the local setup](testing-locally.md) and run
+`npm run test:e2e -- tests/e2e/kindle.spec.js`. The test uses two browser contexts, disables JavaScript on the simulated Kindle, and verifies the saved chapter through the sync API. For manual testing, open `http://localhost:8792/kindle`. Use a second browser on the same computer for the verification address with the seeded `e2e-tester` account. The default local stack binds to loopback, so a physical phone or Kindle cannot use those localhost addresses.
+
+For a hardware check after rollout, verify QR scanning, cookie persistence after sleep, portrait pagination, returning from an external chapter and a manual bookmark round trip to another device.
