@@ -69,6 +69,15 @@ printf %s '"'"'{"attributes":{"pkce.code.challenge.method":"S256"}}'"'"' >/tmp/n
 "$KCADM" update "clients/$CLIENT_UUID" -r "$REALM" -f /tmp/novel-client-pkce.json
 rm -f /tmp/novel-client-pkce.json
 
+# A separate device-only client keeps Kindle sessions out of the extension
+# login flow and does not grant an API audience. Imports only seed new realms.
+KINDLE_UUID=$("$KCADM" get clients -r "$REALM" -q clientId=novel-tracker-kindle --fields id --format csv --noquotes)
+if [ -z "$KINDLE_UUID" ]; then
+  printf %s '"'"'{"clientId":"novel-tracker-kindle","name":"Novel Tracker for Kindle","enabled":true,"protocol":"openid-connect","publicClient":true,"standardFlowEnabled":false,"directAccessGrantsEnabled":false,"defaultClientScopes":["basic"],"optionalClientScopes":[],"attributes":{"oauth2.device.authorization.grant.enabled":"true"}}'"'"' >/tmp/novel-kindle-client.json
+  "$KCADM" create clients -r "$REALM" -f /tmp/novel-kindle-client.json >/dev/null
+  rm -f /tmp/novel-kindle-client.json
+fi
+
 # Apply this last. The preceding PKCE update can restore the default iframe
 # logout setting. Extensions sign out via a refresh-token POST instead.
 "$KCADM" update "clients/$CLIENT_UUID" -r "$REALM" -s frontchannelLogout=false

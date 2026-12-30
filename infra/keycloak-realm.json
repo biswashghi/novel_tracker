@@ -3,6 +3,20 @@
   "enabled": true,
   "clients": [
     {
+      "clientId": "novel-tracker-kindle",
+      "name": "Novel Tracker for Kindle",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": ["basic"],
+      "optionalClientScopes": [],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "true"
+      }
+    },
+    {
       "clientId": "novel-tracker-api",
       "enabled": true,
       "protocol": "openid-connect",

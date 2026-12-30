@@ -1,4 +1,5 @@
 import { deleteSyncData } from "./delete-sync-data.js";
+import { registerKindle } from "./kindle/index.js";
 import { catalogConfig, registerCatalog } from "./chapter-catalog.js";
 import { startCatalog } from "./chapter-worker.js";
 import Fastify from "fastify";
@@ -122,6 +123,9 @@ app.addHook("onResponse", async (request, reply) => {
 
 app.addHook("preHandler", async (request, reply) => {
   if (request.url === "/health" || request.url === "/ready") return;
+  // Only the explicitly registered HTML routes use web sessions. API routes
+  // always require a bearer token, even with a signed-in Kindle cookie.
+  if (request.routeOptions.config.kindlePage) return;
   const token = request.headers.authorization?.replace(/^Bearer\s+/i, "");
   if (!token || !jwks) return reply.code(401).send({ error: "unauthorized" });
   try {
@@ -154,6 +158,12 @@ app.addHook("preHandler", async (request, reply) => {
 });
 
 const catalog = catalogConfig(process.env);
+if (issuer && jwks) {
+  const { baseUrl, realm } = identityAdminConfig;
+  app.register(registerKindle, {
+    database, sites: catalog.sites, issuer, jwks, identityBase: baseUrl && realm ? `${baseUrl}/realms/${realm}` : issuer
+  });
+}
 registerCatalog(app, database, catalog.sites, catalog.capacity);
 
 registerUpload(app, database);

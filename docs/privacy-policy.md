@@ -54,6 +54,14 @@ deleting the account from the app removes both. Removing the app from an iPhone
 or iPad also removes the library copy. As the extension does in a browser, the app contacts supported
 reading sites directly for covers and new chapters, without cookies.
 
+The optional Kindle web library uses a browser cookie to keep you signed in
+for up to eight hours. The server keeps the session in memory. Signing out on
+the Kindle ends that session. Searches and book selections go to the server
+and may appear in the Kindle browser's history. The server can show counts
+from public chapter lists already in its cache. Browsing the library does
+not request covers or trigger checks on reading sites. Opening a chapter
+visits the original site. Bookmark and status changes sync to your account.
+
 On iPhone and iPad, choosing **Novel Tracker** in the share menu reads the
 page's address and, in Safari, its title, chapter and cover link, only when the
 reader chooses it. When only a link to a supported site is shared, it opens that
