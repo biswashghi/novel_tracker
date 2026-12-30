@@ -32,6 +32,14 @@ test("store workflows validate packages and the PR gate exercises the exact Chro
   assert.match(makefile, /NOVEL_EXTENSION_DIR=.*test:e2e:package/);
 });
 
+test("the PR compatibility matrix has the base history and a disposable database", () => {
+  const job = pullRequestWorkflow.split("\n  test:")[1].split("\n  build-api:")[0];
+  assert.match(job, /fetch-depth: 0/);
+  assert.match(job, /NOVEL_COMPATIBILITY_BASE: .*github\.event\.pull_request\.base\.sha/);
+  assert.match(job, /CATALOG_TEST_DATABASE_URL: .*job\.services\.catalog-db/);
+  assert.match(job, /run: npm run verify:quick/);
+});
+
 test("the aggregate PR gate scans and exercises the exact API candidate", () => {
   assert.match(pullRequestWorkflow, /name: API image and vulnerability scan/);
   assert.match(pullRequestWorkflow, /uses: aquasecurity\/trivy-action@[a-f0-9]{40}/);
