@@ -13,6 +13,14 @@ Save both the chapter name and its URL to move a bookmark. Status changes apply 
 
 This is an online library. It does not download books, install an extension or track reading on external pages. Some reading sites require JavaScript or a separate sign-in. New chapter counts appear only for enabled sources with recent public data already in the shared catalog. An absent count does not mean the book is up to date.
 
+## Reader compatibility
+
+For a confirmed incompatible destination, the shelf and saved-page buttons show **Not compatible**. The saved URL, history, status and bookmark editor stay available. This follows the destination host, including an edited link or a linked book's current source.
+
+On a push to main that changes site adapters, the live site workflow compares the previous and current `SITES` registries. Each new ID gets one `npm run scan:kindle -- <site-id>` run and its own HTML and JSON artifact. Editing or reordering existing sites, scheduled checks, manual workflow dispatches and workflow reruns do not rescan the registry. If the previous registry is unavailable, the comparison fails without scanning all sites.
+
+Review the report before changing an adapter. The browser replay estimates support. Blocked, timed-out, mixed and readable samples keep **Open**. Even a likely failure needs confirmation on the device before setting `kindleCompatible: false` in that site's `site.js`. No scan results are written into production. A manual single-site check writes to `build/kindle-compatibility/subset.html`.
+
 ## Deployment and checks
 
 The existing API image serves HTML at `/kindle`. No store build, new domain, database migration or change to the versioned sync contract is required. The normal deployment runs `scripts/configure-keycloak.sh` to create the device-only `novel-tracker-kindle` client on existing realms. Fresh realms include it on import. This client uses the basic scope and has no extension API audience.
