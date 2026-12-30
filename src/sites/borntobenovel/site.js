@@ -6,6 +6,7 @@ const homeWork = pathId(/^\/novel\/([a-z0-9-]+)\/?$/i);
 
 export default defineSite({
   id: "borntobenovel",
+  kindleCompatible: false,
   name: "BornToBeNovel",
   hosts: ["borntobenovel.com", "www.borntobenovel.com"],
   subdomains: false,

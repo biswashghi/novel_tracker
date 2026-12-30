@@ -1,5 +1,7 @@
 import { getNovels } from "./lib/storage.js";
-import { buildSaveCandidate, findExistingNovelForSave, getHostname } from "./lib/novel-matching.js";
+import { buildSaveCandidate, findExistingNovelForSave, getHostname, parseWebUrl } from "./lib/novel-matching.js";
+import { appendStatusOptions } from "./lib/library-editor.js";
+import { DEFAULT_STATUS, isFollowedStatus } from "./lib/library-fields.js";
 
 import { getExtensionApi, isSafariExtension } from "./lib/extension-api.js";
 import { readTabMetadata } from "./lib/site-parser-files.js";
@@ -7,7 +9,7 @@ import { fillTrackingTag, TRACKING, trackingMode } from "./lib/tracking.js";
 import { isWorkNavigation, resumePoint } from "./sites/identity.js";
 import { siteRequestUrl } from "./lib/requests.js";
 import { icon, relativeTime, sendMessage } from "./lib/ui.js";
-import { readingWorks } from "./lib/linked-novels.js";
+import { selectRecentWorks } from "./lib/library-view.js";
 
 const extensionApi = getExtensionApi();
 
@@ -60,6 +62,7 @@ function assertRequiredDom() {
 }
 
 assertRequiredDom();
+appendStatusOptions(fields.status);
 
 /* =========================================================
    SVG
@@ -123,7 +126,7 @@ function populateForm(data) {
   fields.chapterUrl.value = data.lastReadChapterUrl || "";
   fields.homeUrl.value = data.novelHomeUrl || "";
   fields.coverUrl.value = data.coverImageUrl || "";
-  fields.status.value = data.status || "active";
+  fields.status.value = data.status || DEFAULT_STATUS;
 }
 
 /* =========================================================
@@ -131,7 +134,7 @@ function populateForm(data) {
 ========================================================= */
 
 function saveCandidate(source) {
-  return { ...buildSaveCandidate(source), status: source.status || "active", isChapterPage: source.isChapterPage };
+  return { ...buildSaveCandidate(source), status: source.status || DEFAULT_STATUS, isChapterPage: source.isChapterPage };
 }
 
 /* =========================================================
@@ -154,14 +157,6 @@ function showTracking(url) {
 ========================================================= */
 
 const CONTINUE_LIMIT = 3;
-
-function isWebUrl(value) {
-  try {
-    return ["http:", "https:"].includes(new URL(value).protocol);
-  } catch {
-    return false;
-  }
-}
 
 function continueItem(novel) {
   const resume = resumePoint(novel);
@@ -234,12 +229,12 @@ async function showContinueReading({ pageReadable, currentNovelId = "", library 
 
   // One entry per work: a linked site shares its card's status and the
   // entry continues on whichever site was read last.
-  const recent = readingWorks(novels)
-    .filter(({ status }) => status !== "completed" && status !== "dropped")
-    .map(({ group, continueFrom, title, coverImageUrl }) => ({ ...continueFrom, group, title, coverImageUrl }))
-    .filter(({ group, lastReadChapterUrl }) => !group.some((novel) => novel.id === currentNovelId) && isWebUrl(lastReadChapterUrl))
-    .sort((left, right) => new Date(right.updatedAt) - new Date(left.updatedAt))
-    .slice(0, CONTINUE_LIMIT);
+  const recent = selectRecentWorks(novels, {
+    excludeId: currentNovelId,
+    limit: CONTINUE_LIMIT,
+    eligible: ({ status, continueFrom }) =>
+      isFollowedStatus(status) && parseWebUrl(continueFrom.lastReadChapterUrl)
+  }).map(({ group, continueFrom, title, coverImageUrl }) => ({ ...continueFrom, group, title, coverImageUrl }));
 
   continueList.replaceChildren(...recent.map(continueItem));
   continueCount.textContent = recent.length ? String(recent.length) : "";
@@ -306,8 +301,7 @@ async function loadCurrentPage() {
     showContinueReading({ pageReadable: true, currentNovelId: existingNovel?.id, library: novels });
 
     if (existingNovel) {
-      fields.status.value =
-        existingNovel.status || "active";
+      fields.status.value = existingNovel.status || DEFAULT_STATUS;
 
       fields.homeUrl.value =
         existingNovel.novelHomeUrl ||

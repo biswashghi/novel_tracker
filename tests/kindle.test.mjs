@@ -48,7 +48,19 @@ test("server-rendered Kindle login rotates sessions, checks grants and scopes ac
     assert.equal(body.get("device_code"), "device-secret");
     return Response.json(++polls === 1 ? { error: "authorization_pending" } : { id_token: token });
   };
+  const statements = [];
   app.register(registerKindle, { issuer, jwks: publicKey, fetchImpl, sites: [], database: {
+    // An open Kindle form outlives a deletion on another device.
+    async connect() {
+      return {
+        async query(sql) {
+          statements.push(sql);
+          const rows = sql.includes("FROM account_deletions") ? [{ exists: 1 }] : [];
+          return { rows, rowCount: rows.length };
+        },
+        release() {}
+      };
+    },
     async query(_sql, params) {
       assert.deepEqual(params, ["alice"]);
       return { rows: [{ state, sequence: "1" }] };
@@ -85,8 +97,27 @@ test("server-rendered Kindle login rotates sessions, checks grants and scopes ac
   assert.match(library.headers["cache-control"], /no-store/);
   assert.equal(library.headers["referrer-policy"], "no-referrer");
   assert.equal((await post("save", signed, form)).statusCode, 403);
+  const conflict = await post("save", signed, {
+    csrf: csrf(library.body), id: "private book", library: state.deviceId, sequence: "1",
+    action: "status", status: "paused"
+  });
+  assert.equal(conflict.statusCode, 409);
+  assert.match(conflict.body, /Could not save this edit/);
+  assert.equal(statements.at(-1), "ROLLBACK");
+  assert.ok(!statements.some((sql) => /^(INSERT|UPDATE|DELETE)/.test(sql)));
   await post("logout", signed, { csrf: csrf(library.body) });
   assert.doesNotMatch((await get(signed)).body, /private book/);
+});
+
+test("Kindle trims before truncation and preserves a space at the search boundary", () => {
+  const state = createSyncState();
+  const prefix = "x".repeat(99);
+  add(state, "short", { title: prefix });
+  add(state, "long", { title: prefix + " novel" });
+  const result = browse(state, { q: "  " + prefix + " novel  " });
+  assert.equal(result.filters.q, prefix + " ");
+  assert.deepEqual(result.items.map((item) => item.id), ["long"]);
+  assert.equal(browse(state, { q: prefix + " " }).count, 2);
 });
 
 test("library groups aliases, excludes tombstones and pages search results without unsafe markup", () => {
@@ -135,11 +166,22 @@ test("invalid bookmarks and stale edit forms cannot change sync state", async ()
   assert.equal(draft.type, "checkpoint.record");
   const state = createSyncState();
   add(state, "id", {});
-  const statements = [];
-  const client = { query(sql) { statements.push(sql); return { rows: [{ state, sequence: 2 }] }; }, release() {} };
-  const form = { id: "id", sequence: "1", library: state.deviceId };
-  assert.equal(await saveEdit({ connect: () => client }, "user", form, draft), false);
-  assert.equal(statements.at(-1), "ROLLBACK");
+  for (const [sequence, library] of [["1", state.deviceId], ["2", "another-library"]]) {
+    const statements = [];
+    const client = {
+      query(sql) {
+        statements.push(sql);
+        const rows = sql.includes("FROM sync_states") ? [{ state: JSON.stringify(state), sequence: "2" }] : [];
+        return { rows, rowCount: rows.length };
+      },
+      release() {}
+    };
+    assert.equal(await saveEdit({ connect: () => client }, "user", { id: "id", sequence, library }, draft), false);
+    assert.equal(statements.filter((sql) => sql.includes("pg_advisory_xact_lock")).length, 1);
+    assert.equal(statements.filter((sql) => sql.includes("FROM sync_states") && sql.includes("FOR UPDATE")).length, 1);
+    assert.ok(!statements.some((sql) => /^(INSERT|UPDATE|DELETE)/.test(sql)));
+    assert.equal(statements.at(-1), "ROLLBACK");
+  }
 });
 
 databaseTest("two Kindle tabs cannot overwrite each other or write to a different account", async (pool) => {

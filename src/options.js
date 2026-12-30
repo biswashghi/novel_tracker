@@ -3,7 +3,8 @@
 import { initAppearance } from "./appearance.js";
 import { createCoverLoader } from "./lib/home-cover.js";
 import { actionButton, element, icon, relativeTime, sendMessage } from "./lib/ui.js";
-import { createEditForm, editorChanges, STATUS_LABELS } from "./lib/library-editor.js";
+import { appendStatusOptions, createEditForm, editorChanges } from "./lib/library-editor.js";
+import { DEFAULT_STATUS, STATUS_LABELS } from "./lib/library-fields.js";
 import { getLibraryView, isLibraryStorageKey } from "./lib/storage.js";
 import { exportNovelsJson, MAX_IMPORT_BYTES } from "./lib/backup.js";
 import { AUTH_STORAGE_KEY } from "./lib/auth.js";
@@ -11,15 +12,16 @@ import { SYNC_META_KEY } from "./lib/sync-service.js";
 
 import { computeReadingHeatmap, computeReadingStats } from "./lib/reading-stats.js";
 import { novelsToCsv } from "./lib/csv.js";
-import { chaptersRead as countChaptersRead, SORT_MODES, sortNovels } from "./lib/library-sort.js";
-import { readingWorks } from "./lib/linked-novels.js";
+import { chaptersRead as countChaptersRead, SORT_MODES } from "./lib/library-sort.js";
+import { queryLibrary } from "./lib/library-query.js";
+import { buildLibraryView, readingHistory } from "./lib/library-view.js";
 import { FEATURE_REQUEST_URL, siteRequestUrl } from "./lib/requests.js";
 import { fillTrackingTag, trackingMode } from "./lib/tracking.js";
 import { siteForUrl } from "./sites/index.js";
 import { resumePoint } from "./sites/identity.js";
 
 import { getExtensionApi, getStorageLocal } from "./lib/extension-api.js";
-import { groupNewChapters, NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTER_SITE_NAMES, NEW_CHAPTERS_KEY, newChapters } from "./lib/new-chapters.js";
+import { NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTER_SITE_NAMES, NEW_CHAPTERS_KEY } from "./lib/new-chapters.js";
 import { estimateMinutes, formatMinutes, READING_TIME_KEY, readingSecondsThisWeek } from "./lib/reading-time.js";
 import { initAccount } from "./lib/account-ui.js";
 
@@ -48,6 +50,7 @@ findCovers.addEventListener("change", () => {
 
 const searchInput = document.querySelector("#search");
 const statusFilter = document.querySelector("#status-filter");
+appendStatusOptions(statusFilter);
 const tagFilter = document.querySelector("#tag-filter");
 const sortSelect = document.querySelector("#sort");
 
@@ -89,31 +92,6 @@ function formatDate(value) {
 function formatRelativeDate(value) {
   return relativeTime(value, 7, formatDate) || "Unknown time";
 }
-
-/* =========================================================
-   FILTERING
-========================================================= */
-
-function currentFilter() {
-  const query = searchInput.value.trim().toLowerCase();
-  const status = statusFilter.value;
-  const tag = tagFilter.value;
-  return (novel) => {
-    const tags = novel.tags || [];
-
-    const searchMatch = !query ||
-      novel.title.toLowerCase().includes(query) ||
-      novel.sourceSite.toLowerCase().includes(query) ||
-      tags.some((item) => item.toLowerCase().includes(query)) ||
-      (novel.notes || "").toLowerCase().includes(query);
-
-    const statusMatch = status === "all" || novel.status === status;
-    const tagMatch = tag === "" || tags.includes(tag);
-
-    return searchMatch && statusMatch && tagMatch;
-  };
-}
-
 
 /* =========================================================
    TAG FILTER OPTIONS
@@ -265,7 +243,7 @@ function createCard(novel, { expanded = false, preview = false }) {
     .join("")
     .toUpperCase();
 
-  const historyEntries = novel.chapterHistory || [];
+  const historyEntries = readingHistory(novel);
 
   // Cover
   const cover = element("div", "cover");
@@ -296,7 +274,7 @@ function createCard(novel, { expanded = false, preview = false }) {
   titleBlock.append(element("h2", "", novel.title), toggle);
 
   const meta = element("div", "meta");
-  const status = STATUS_LABELS[novel.status] ? novel.status : "active";
+  const status = Object.hasOwn(STATUS_LABELS, novel.status) ? novel.status : DEFAULT_STATUS;
   const statusPill = element("span", "status-pill", STATUS_LABELS[status]);
   statusPill.dataset.status = status;
   const updated = element("span", "meta-updated", `Updated ${formatRelativeDate(novel.updatedAt)}`);
@@ -548,8 +526,9 @@ let groups = [];
 const drafts = new Map();
 
 function render(rebuild = false) {
-  const matches = currentFilter();
-  const filtered = sortNovels(groups.filter((novel) => matches(novel) || novel.linked.some(matches)), sortSelect.value);
+  const filtered = queryLibrary(groups, {
+    q: searchInput.value, status: statusFilter.value, tag: tagFilter.value, sort: sortSelect.value
+  });
   const remaining = new Set(filtered.map((novel) => novel.id));
   const reusable = new Map();
   const openHistories = new Set();
@@ -627,10 +606,7 @@ async function refresh() {
   const [view, checked] = await Promise.all([getLibraryView(), readNewChapters()]);
   if (version !== refreshVersion) return;
   const deleted = view.deleted;
-  novels = view.novels.map((novel) => ({ ...novel, newChapters: newChapters(novel, checked[novel.id]) }));
-  groups = readingWorks(novels).map((work) => ({
-    ...work, newChapters: groupNewChapters(work.group, (record) => record.newChapters)
-  }));
+  ({ novels, works: groups } = buildLibraryView(view.novels, checked));
   populateTagFilter(novels);
   renderStats(novels);
   renderActivity(novels);

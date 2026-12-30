@@ -217,21 +217,20 @@ export function buildSaveCandidate(source) {
   };
 }
 
-export function normalizeUrl(url) {
-  if (!url) {
-    return "";
-  }
-
+export function parseWebUrl(url) {
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      return "";
-    }
-    stripPageAnchor(parsed);
-    return parsed.toString();
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed : null;
   } catch {
-    return "";
+    return null;
   }
+}
+
+export function normalizeUrl(url) {
+  const parsed = url && parseWebUrl(url);
+  if (!parsed) return "";
+  stripPageAnchor(parsed);
+  return parsed.toString();
 }
 
 export function getHostname(url) {

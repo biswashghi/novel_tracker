@@ -10,7 +10,10 @@ import {
   stableHash,
   TOMBSTONE_RETENTION_MS
 } from "./sync-core.js";
-import { buildSaveCandidate, findExistingNovelForSave, getHostname, matchesSavedChapterPattern, normalizeUrl } from "./novel-matching.js";
+import { buildSaveCandidate, findExistingNovelForSave, matchesSavedChapterPattern, normalizeUrl } from "./novel-matching.js";
+import { checkpointEdit, fieldEdit, planLibraryEdit } from "./library-edits.js";
+import { changedFields, novelFields } from "./library-fields.js";
+export { MAX_NOTES_LENGTH, normalizeTags, normalizeNotes, normalizeRating } from "./library-fields.js";
 import { MAX_SYNC_ID_LENGTH } from "./sync-policy.js";
 import { activeRejections, recoveryCopies, remapMutation } from "./sync-reconcile.js";
 import { canLink } from "./linked-novels.js";
@@ -208,28 +211,6 @@ export function notifyPendingSync() {
   }
 }
 
-function novelFields(input, existing, now) {
-  return {
-    title: String(input.title || existing?.title || "Untitled Novel").trim(),
-    sourceSite: String(input.sourceSite || existing?.sourceSite || getHostname(input.lastReadChapterUrl) || "Unknown source").trim(),
-    novelHomeUrl: normalizeUrl(input.novelHomeUrl ?? existing?.novelHomeUrl),
-    coverImageUrl: normalizeUrl(input.coverImageUrl ?? existing?.coverImageUrl),
-    status: input.status || existing?.status || "active",
-    tags: normalizeTags(input.tags ?? existing?.tags),
-    notes: normalizeNotes(input.notes ?? existing?.notes),
-    rating: normalizeRating(input.rating ?? existing?.rating),
-    createdAt: existing?.createdAt || now,
-    updatedAt: now
-  };
-}
-
-function changedFields(input, existing) {
-  const fields = novelFields(input, existing, existing.updatedAt);
-  return Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
-    key !== "createdAt" && key !== "updatedAt" && Object.hasOwn(input, key) &&
-    JSON.stringify(value) !== JSON.stringify(existing[key] ?? "")));
-}
-
 function rawNovel(state, id) {
   return state.novels[id];
 }
@@ -243,7 +224,7 @@ function enqueue(state, { clock, ...draft }) {
 
 function enqueueCheckpoint(state, novelId, event, clock) {
   const raw = rawNovel(state, novelId);
-  const next = enqueue(state, { novelId, generation: raw.generation, clock, type: "checkpoint.record", payload: { event } });
+  const next = enqueue(state, { novelId, generation: raw.generation, clock, ...checkpointEdit(event) });
   const floor = nextHistoryFloor(rawNovel(next, novelId));
   return floor
     ? enqueue(next, { novelId, generation: raw.generation, type: "novel.patch", payload: { [HISTORY_FLOOR_FIELD]: floor } })
@@ -281,42 +262,6 @@ function deletedSince(state, candidate, readAt) {
     .filter((novel) => novel.lifecycle === "deleted" && Number(novel.deletedAt?.wallMs) >= readAt)
     .map((novel) => materializeNovel({ ...novel, lifecycle: "active" }));
   return Boolean(findExistingNovelForSave(deleted, candidate));
-}
-
-const MAX_TAG_LENGTH = 40;
-const MAX_TAGS = 20;
-export const MAX_NOTES_LENGTH = 4000;
-
-export function normalizeTags(value) {
-  const list = Array.isArray(value)
-    ? value
-    : typeof value === "string"
-      ? value.split(",")
-      : [];
-
-  const seen = new Set();
-  const tags = [];
-
-  for (const raw of list) {
-    const tag = String(raw || "").trim().replace(/\s+/g, " ").slice(0, MAX_TAG_LENGTH);
-    const key = tag.toLowerCase();
-    if (!tag || seen.has(key)) continue;
-    seen.add(key);
-    tags.push(tag);
-    if (tags.length >= MAX_TAGS) break;
-  }
-
-  return tags;
-}
-
-export function normalizeNotes(value) {
-  return String(value || "").trim().slice(0, MAX_NOTES_LENGTH);
-}
-
-export function normalizeRating(value) {
-  const rating = Math.round(Number(value));
-  if (!Number.isFinite(rating) || rating < 0) return 0;
-  return Math.min(rating, 5);
 }
 
 export async function getNovels() {
@@ -416,39 +361,10 @@ export async function autoUpdateNovelProgress(input) {
 
 export async function updateNovel(id, patch, expectedHead, expectedGeneration) {
   const state = await getSyncState();
-  const raw = state.novels[id];
-  const existing = materializeNovel(raw);
-  if (!existing) throw new Error("This book is no longer in the library.");
-  if (expectedGeneration !== undefined && expectedGeneration !== raw.generation) {
-    throw new Error("This book was restored. Reopen the editor to review your changes.");
-  }
-  for (const [field, label] of [["novelHomeUrl", "novel home"], ["coverImageUrl", "cover image"]]) {
-    if (patch[field] && !normalizeUrl(patch[field])) throw new Error(`Use a valid HTTP or HTTPS ${label} URL.`);
-  }
-  const fields = changedFields(patch, existing);
-  if (Object.hasOwn(patch, "aliasOf")) {
-    if (patch.aliasOf && !canLink(id, patch.aliasOf, materializeNovels(state, { includeHistory: false }))) {
-      throw new Error("The selected book is missing or would create a circular link.");
-    }
-    fields.aliasOf = patch.aliasOf || "";
-  }
-  const editsBookmark = Object.hasOwn(patch, "lastReadChapterUrl") || Object.hasOwn(patch, "lastReadChapterLabel");
-  if (editsBookmark && expectedHead !== undefined && expectedHead !== (raw.headCheckpointId || "")) {
-    throw new Error("Your bookmark moved while you were editing. Reopen the editor to change the current chapter.");
-  }
-  const url = normalizeUrl(patch.lastReadChapterUrl);
-  if (Object.hasOwn(patch, "lastReadChapterUrl") && !url) throw new Error("Use a valid HTTP or HTTPS chapter URL.");
-  const moved = url && url !== normalizeUrl(existing.lastReadChapterUrl);
-  if (!moved && Object.hasOwn(patch, "lastReadChapterLabel")) {
-    const label = String(patch.lastReadChapterLabel || "").trim();
-    if (raw.headCheckpointId) fields.chapterLabelOverride = { eventId: raw.headCheckpointId, label };
-    else fields.lastReadChapterLabel = label;
-  }
-  if (Object.keys(fields).length) {
-    enqueue(state, { novelId: id, generation: raw.generation, type: "novel.patch", payload: fields });
-  }
-  if (moved) {
-    const event = toEvent({ url, label: patch.lastReadChapterLabel, readAt: new Date().toISOString() }, id, Date.now(), state.deviceId);
+  const { generation, fields, checkpoint } = planLibraryEdit(state, id, patch, expectedHead, expectedGeneration);
+  if (Object.keys(fields).length) enqueue(state, { novelId: id, generation, ...fieldEdit(fields) });
+  if (checkpoint) {
+    const event = toEvent({ ...checkpoint, readAt: new Date().toISOString() }, id, Date.now(), state.deviceId);
     enqueueCheckpoint(state, id, event);
   }
   retryEditedChanges(state, id, fields);

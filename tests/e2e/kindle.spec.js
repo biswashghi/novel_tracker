@@ -1,10 +1,8 @@
 import { test, expect } from "@playwright/test";
+import { api, realm, credentials, pairKindle } from "./fixtures/kindle.js";
 import { readFileSync } from "node:fs";
 import { apiClientHeaders, API_ROUTES } from "../../src/lib/api-version.js";
 
-const api = "http://localhost:" + (process.env.NOVEL_API_LOCAL_PORT || "8792");
-const realm = "http://localhost:" + (process.env.NOVEL_AUTH_LOCAL_PORT || "8793") + "/realms/novel-tracker";
-const credentials = { username: "e2e-tester", password: "novel-tracker-e2e-password" };
 const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url)));
 
 // Run against the disposable local realm only. The phone and e-reader use
@@ -29,20 +27,7 @@ test("Kindle pairs without JavaScript and sends a manual bookmark back through s
   const cursor = (await seed.json()).cursor;
   const kindle = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 600, height: 800 } });
   try {
-    await kindle.goto(api + "/kindle");
-    await kindle.getByText("Sign in with phone").click();
-    const code = await kindle.locator(".code").innerText();
-    await phone.goto(realm + "/device?user_code=" + encodeURIComponent(code));
-    await phone.locator("#username").fill(credentials.username);
-    await phone.locator("#password").fill(credentials.password);
-    await phone.locator("#kc-login").click();
-    await phone.locator('[name="accept"]').click();
-    await expect(phone.getByText("Device Login Successful")).toBeVisible();
-    // The device grant has a minimum polling interval set by Keycloak.
-    await expect(async () => {
-      await kindle.getByText("Open my library").click();
-      await expect(kindle.getByLabel("Search library")).toBeVisible({ timeout: 1000 });
-    }).toPass({ intervals: [5000], timeout: 20000 });
+    await pairKindle(kindle, phone);
     expect((await kindle.request.get(api + API_ROUTES.pullSync)).status()).toBe(401);
     await kindle.getByLabel("Search library").fill(id);
     await kindle.getByText("Search", { exact: true }).click();
@@ -58,6 +43,18 @@ test("Kindle pairs without JavaScript and sends a manual bookmark back through s
     expect((await pull.json()).mutations).toContainEqual(expect.objectContaining({
       novelId: id, type: "checkpoint.record", payload: { event: expect.objectContaining({ url: url + "/2" }) }
     }));
+    // Changing the destination must update both buttons, even though the
+    // stored source name did not change. Exercise the built API image.
+    const chikari = "https://chikari.moe/novels/" + id + "/3";
+    await kindle.getByLabel("Chapter", { exact: true }).fill("Chapter 3");
+    await kindle.getByLabel("Chapter URL").fill(chikari);
+    await kindle.getByText("Save bookmark").click();
+    await expect(kindle.getByText("Not compatible", { exact: true })).toBeVisible();
+    await expect(kindle.getByText("Open saved page")).toHaveCount(0);
+    await expect(kindle.getByLabel("Chapter URL")).toHaveValue(chikari);
+    await kindle.getByText("Back to library").click();
+    await expect(kindle.locator("li").filter({ hasText: id })).toContainText("Not compatible");
+    await expect(kindle.getByText("Open ↗")).toHaveCount(0);
     await kindle.getByText("Sign out").click();
     await expect(kindle.getByText("Sign in with phone")).toBeVisible();
   } finally {

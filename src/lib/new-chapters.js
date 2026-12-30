@@ -2,6 +2,7 @@ import { fetchChapters, retryDelay } from "./chapter-fetch.js";
 import { CATALOG_BATCH, MAX_AGE_MS, MAX_SCHEDULE_MS, validSnapshot } from "./chapter-catalog.js";
 import { parseChapterOrdinal } from "./chapter-ordinal.js";
 import { groupLinkedNovels, linkRoot } from "./linked-novels.js";
+import { isFollowedStatus } from "./library-fields.js";
 import { SITES, siteForUrl } from "../sites/index.js";
 import { resumePoint } from "../sites/identity.js";
 
@@ -18,7 +19,7 @@ export const MAX_CHECKS_PER_HOST = 4;
 const REQUEST_SPACING_MS = 1000;
 
 // A site's new-chapters source, from its site.js (src/sites/<id>/site.js).
-function sourceFor(novel) {
+export function chapterSourceFor(novel) {
   const source = siteForUrl(novel.novelHomeUrl || novel.lastReadChapterUrl)?.newChapters;
   return source?.workId(novel) ? source : null;
 }
@@ -116,7 +117,7 @@ function nextToRead(available, count, novel, source) {
 }
 
 export function matchesChapterSource(novel, entry) {
-  const source = sourceFor(novel);
+  const source = chapterSourceFor(novel);
   if (!source) return false;
   return !entry?.sourceUrl || entry.sourceUrl === source.publicUrl(source.workId(novel));
 }
@@ -124,7 +125,7 @@ export function matchesChapterSource(novel, entry) {
 // A null count means a newer release is known but the feed is incomplete.
 export function newChapters(novel, entry, previous) {
   const latest = entry?.latest;
-  const source = sourceFor(novel);
+  const source = chapterSourceFor(novel);
   if (!latest || !source || !matchesChapterSource(novel, entry)) return null;
   const bookmark = bookmarkOf(novel);
   const fresh = unreadKeys(novel, source, entry, bookmark);
@@ -146,8 +147,6 @@ export function newChapters(novel, entry, previous) {
   const available = recent.filter((item) => isPastAll(ordinalOf(item), [bookmark.ordinal]) === true);
   return { ...result, next: nextToRead(available, result.count, novel, source), available };
 }
-
-const isFollowedStatus = (status) => status !== "completed" && status !== "dropped";
 
 // A linked record follows its card: dropping the work stops every site's checks.
 function followedBy(novels) {
@@ -181,7 +180,7 @@ export function groupNewChapters(group, resultFor) {
     if (novel !== root || behind) {
       // The source's first unread chapter may already be read on another site.
       const remaining = found.available?.filter((item) => isPastAll(ordinalOf(item), read) === true);
-      candidate.next = remaining?.length ? firstToRead(remaining, sourceFor(novel)) : found.latest;
+      candidate.next = remaining?.length ? firstToRead(remaining, chapterSourceFor(novel)) : found.latest;
       candidate.count = null;
       if (novel !== root) candidate.source = novel;
     }
@@ -222,7 +221,7 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
     .map((novel) => {
       const entry = next.novels[novel.id];
       const dueAt = entry?.retryAt ?? ((entry?.checkedAt || 0) + CHECK_INTERVAL_MS);
-      return { novel, source: sourceFor(novel), dueAt };
+      return { novel, source: chapterSourceFor(novel), dueAt };
     })
     .filter(({ source, dueAt }) => source && dueAt <= now)
     .sort((left, right) => {
