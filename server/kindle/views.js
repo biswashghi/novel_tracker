@@ -18,10 +18,10 @@ const select = (name, label, entries, current) =>
 const button = (path, text, session, style = "") => `<form method="post" action="/kindle/${path}">
   ${session ? field("csrf", session.csrf) : ""}<button class="${style}">${text}</button></form>`;
 
-export function page(body, session, reader = false) {
+export function page(body, session, reader = false, extraCss = "") {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Novel Tracker · ${reader ? "Reader" : "Library"}</title><style>${css}</style></head>
+<title>Novel Tracker · ${reader ? "Reader" : "Library"}</title><style>${css}${extraCss}</style></head>
 <body>${reader ? "" : `<header><a class="brand" href="/kindle"><svg width="25" height="29" viewBox="0 0 25 29" aria-hidden="true">
 <path d="M2 1h21v27L12.5 21 2 28z"/><path stroke="white" stroke-width="2" d="M7 8h11M7 13h7"/></svg>Novel Tracker</a>
 ${session?.subject ? button("logout", "Sign out", session, "plain") : ""}</header>`}
@@ -143,22 +143,34 @@ export function details(model, session, row, query) {
     ${offset + 10 < history.length ? `<a href="${href({ ...base, offset: offset + 10 })}">Older</a>` : ""}</nav>`, session);
 }
 
-export function readerPage(chapter, session, number, large) {
-  const { id, title, label, source, book, filters, pages, next } = chapter;
-  const link = (p, size = large) => href({ id, p, size: size ? "large" : "normal" }, "/kindle/read");
-  const library = `<a href="${href(filters)}">← Library</a>`;
-  const forward = number < pages.length
-    ? `<a class="btn solid" href="${link(number + 1)}">Next →</a>`
-    : next ? `<form action="/kindle/read" method="post">${field("csrf", session.csrf)}${field("next", id)}
-      ${field("size", large ? "large" : "normal")}<button class="solid">Next chapter &amp; save</button></form>`
-    : `<a class="btn" href="${href({ ...filters, book })}">Book details</a>`;
-  return page(`<section class="reader">
-    <header>${library}<a class="resize" href="${link(number, !large)}">${large ? "A− Smaller" : "A+ Larger"}</a></header>
-    <a class="book" href="${href({ ...filters, book })}"><span class="kicker" dir="auto">${escape(source)} · ${escape(title)}</span>
+export function readerPage(chapter, session) {
+  const { title, label, source, book, filters, pages, next, large } = chapter;
+  const detailsLink = href({ ...filters, book });
+  const end = next
+    ? `<form id="advance" action="${href(filters, "/kindle/read")}" method="post">
+      ${field("csrf", session.csrf)}${field("next", next)}<button class="solid">Next chapter &amp; save</button></form>`
+    : `<a class="btn" href="${detailsLink}">Book details</a>`;
+
+  // Fragment targets sit above the controls so every turn returns to the
+  // top, even after scrolling a long page. Only numeric indexes enter CSS.
+  const targets = pages.map((_, i) => `<span class="jump" id="p${i + 1}"></span>`).join("");
+  const rules = pages.map((_, i) => `#p${i + 1}:target ~ #sheet${i + 1}{display:block}`).join("\n");
+  const sheets = pages.map((paragraphs, i) => {
+    const last = i + 1 === pages.length;
+    return `<section class="sheet" id="sheet${i + 1}">
+      <article>${paragraphs.map((text) => `<p dir="auto">${escape(text)}</p>`).join("")}</article>
+      ${last && !next ? '<footer>End of chapter · No next link available</footer>' : ""}
+      <nav>${i ? `<a class="btn" href="#p${i}">← Prev</a>` : "<span></span>"}
+        <span>${i + 1} / ${pages.length}</span>
+        ${last ? end : `<a class="btn solid" href="#p${i + 2}">Next →</a>`}</nav>
+    </section>`;
+  }).join("");
+  return page(`<section class="reader">${targets}
+    <input type="checkbox" id="larger" name="size" value="large"${next ? ' form="advance"' : ""}${large ? " checked" : ""}>
+    <header><a href="${href(filters)}">← Library</a>
+      <label class="resize" for="larger"><span>A+ Larger</span><span>A− Smaller</span></label></header>
+    <a class="book" href="${detailsLink}"><span class="kicker" dir="auto">${escape(source)} · ${escape(title)}</span>
     <strong dir="auto">${escape(label)}</strong></a>
-    <article class="${large ? "large" : ""}">${pages[number - 1].map((text) => `<p dir="auto">${escape(text)}</p>`).join("")}</article>
-    ${number === pages.length && !next ? '<footer>End of chapter · No next link available</footer>' : ""}
-    <nav>${number > 1 ? `<a class="btn" href="${link(number - 1)}">← Prev</a>` : "<span></span>"}
-      <span>${number} / ${pages.length}</span>${forward}</nav>
-  </section>`, session, true);
+    ${sheets}
+  </section>`, session, true, rules);
 }

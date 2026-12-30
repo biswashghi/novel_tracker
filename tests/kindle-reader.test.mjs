@@ -89,36 +89,52 @@ function setup(t, render, database = snapshot(library())) {
   const app = Fastify();
   t.after(() => app.close());
   const device = { subject: "alice", expires: Date.now() + 30000, csrf: "token" };
+  const other = { ...device };
   app.decorateRequest("kindle", null);
   app.addHook("onRequest", async (req) => {
-    req.kindle = req.headers.other ? { ...device } : device;
+    req.kindle = req.headers.other ? other : device;
   });
   const logout = registerReader(app, {}, database, render);
-  const post = (payload) => app.inject({ method: "POST", url: "/kindle/read", payload });
-  return { post, get: (url, headers) => app.inject({ url, headers }), logout: () => logout(device) };
+  const post = (payload, headers) => app.inject({ method: "POST", url: "/kindle/read", payload, headers });
+  return { post, device, logout: () => logout(device) };
 }
 
-test("page turns, resizing and resuming reuse only this session’s escaped public text", async (t) => {
+async function openChapter(post) {
+  const opened = await post({ book: "book" });
+  assert.equal(opened.statusCode, 200);
+  return opened.body.match(/name="next" value="([^"]+)"/)[1];
+}
+
+test("Read returns every escaped page once and retains only next-chapter metadata", async (t) => {
   const calls = [];
-  const { post, get, logout } = setup(t, async (link) => { calls.push(link); return prose(); });
-  assert.equal((await post({ book: "missing", url })).statusCode, 404);
+  const { post, device } = setup(t, async (link) => { calls.push(link); return prose(); });
   const opened = await post({ book: "book", url: "https://other.test/1" });
-  assert.equal(opened.statusCode, 303);
-  const first = opened.headers.location;
-  assert.ok(!first.includes("chikari"));
-  const body = (await get(first)).body;
-  assert.match(body, /&lt;script&gt;/);
-  assert.doesNotMatch(body, /<script/);
-  assert.equal((await get(first, { other: "1" })).statusCode, 404);
-  assert.equal((await get(first.replace("p=1", "p=99"))).statusCode, 404);
-  const last = first.replace("p=1", "p=2").replace("normal", "large");
-  const second = (await get(last)).body;
-  assert.match(second, /<article class="large">/);
-  assert.match(second, /Next chapter &amp; save/);
-  assert.equal((await post({ book: "book" })).headers.location, last);
+  assert.equal(opened.statusCode, 200);
+  assert.equal(opened.headers.location, undefined);
+  assert.match(opened.body, /&lt;script&gt;/);
+  assert.doesNotMatch(opened.body, /<script|href="[^"]*kindle\/read|https:\/\/chikari/);
+  assert.equal(opened.body.match(/Water &amp; stone/g).length, 35);
+  assert.match(opened.body, /href="#p2"/);
+  assert.match(opened.body, /href="#p1"/);
+  assert.match(opened.body, /Next chapter &amp; save/);
   assert.deepEqual(calls, [url]);
+  assert.deepEqual(Object.keys(device.advance).sort(), ["book", "id", "library", "next", "record", "url", "work"]);
+  assert.doesNotMatch(JSON.stringify(device), /Water|Once upon|alert/);
+});
+
+test("missing books cannot turn Read into an arbitrary URL fetch", async (t) => {
+  const { post } = setup(t, async () => assert.fail("unexpected render"));
+  assert.equal((await post({ book: "missing", url })).statusCode, 404);
+});
+
+test("navigation tokens belong to a single session and are replaced on reopening", async (t) => {
+  const { post, logout, device } = setup(t, async () => prose());
+  const id = await openChapter(post);
+  assert.equal((await post({ next: id }, { other: "1" })).statusCode, 409);
+  assert.notEqual(await openChapter(post), id);
+  assert.equal((await post({ next: id })).statusCode, 409);
   logout();
-  assert.equal((await get(last)).statusCode, 404);
+  assert.equal(device.advance, null);
 });
 
 for (const [name, values] of [
@@ -133,28 +149,31 @@ for (const [name, values] of [
   });
 }
 
-test("a failed next chapter keeps the previous page and never starts a bookmark write", async (t) => {
-  const { post, get } = setup(t, async (link) => link === url ? prose() : Promise.reject(new Error("timeout")));
-  const first = (await post({ book: "book" })).headers.location;
-  const id = new URL(first, "https://example.test").searchParams.get("id");
+test("a failed next chapter preserves the retry token and never starts a bookmark write", async (t) => {
+  const { post, device } = setup(t, async (link) => link === url ? prose() : Promise.reject(new Error("timeout")));
+  const id = await openChapter(post);
   assert.equal((await post({ next: "forged" })).statusCode, 409);
   assert.equal((await post({ next: id })).statusCode, 422);
-  assert.equal((await get(first)).statusCode, 200);
+  assert.equal(device.advance.id, id);
 });
 
 databaseTest("only explicit successful next-chapter navigation advances the synchronized bookmark", async (pool, t) => {
   await pool.query("INSERT INTO sync_states(subject, state) VALUES ('alice', $1)", [library()]);
-  const { post, get } = setup(t, async (link) => link === url ? prose() : { ...prose(), label: "Chapter 2", next: "" }, pool);
-  const first = (await post({ book: "book" })).headers.location;
-  const id = new URL(first, "https://example.test").searchParams.get("id");
+  const { post, device } = setup(t, async (link) => link === url ? prose() : { ...prose(), label: "Chapter 2", next: "" }, pool);
+  const id = await openChapter(post);
   assert.equal((await pool.query("SELECT * FROM sync_mutations")).rowCount, 0);
-  const moved = await post({ next: id, url: "https://other.test/1" });
-  assert.equal(moved.statusCode, 303);
-  assert.match((await get(moved.headers.location)).body, /Chapter 2/);
+  const moved = await post({ next: id, size: "large", url: "https://other.test/1" });
+  assert.equal(moved.statusCode, 200);
+  assert.match(moved.body, /Chapter 2/);
+  assert.match(moved.body, /value="large" checked/);
+  assert.doesNotMatch(moved.body, /name="next"/);
+  assert.equal(device.advance, null);
   assert.equal((await post({ next: id })).statusCode, 409);
   const { rows: [row] } = await pool.query("SELECT state FROM sync_states WHERE subject='alice'");
   assert.equal(browse(row.state, { book: "book" }).book.continueFrom.lastReadChapterUrl, next);
-  assert.equal((await pool.query("SELECT * FROM sync_mutations")).rowCount, 1);
+  const log = await pool.query("SELECT mutation FROM sync_mutations");
+  assert.equal(log.rowCount, 1);
+  assert.doesNotMatch(JSON.stringify([row.state, log.rows]), /Once upon|Water|alert/);
 });
 
 test("a standalone next link must resolve to the same novel before any save", async (t) => {
@@ -163,8 +182,7 @@ test("a standalone next link must resolve to the same novel before any save", as
   const { post } = setup(t, async (link) => ({
     ...prose(), next: to, home: "https://konkon.ink/read/" + (link === from ? "one" : "two")
   }), snapshot(library(from)));
-  const first = (await post({ book: "book" })).headers.location;
-  const id = new URL(first, "https://example.test").searchParams.get("id");
+  const id = await openChapter(post);
   assert.equal((await post({ next: id })).statusCode, 422);
 });
 
@@ -184,8 +202,7 @@ databaseTest("a bookmark moved by another device cancels Next before requesting 
   const calls = [];
   await pool.query("INSERT INTO sync_states(subject, state) VALUES ('alice', $1)", [library()]);
   const { post } = setup(t, async (link) => { calls.push(link); return prose(); }, pool);
-  const first = (await post({ book: "book" })).headers.location;
-  const id = new URL(first, "https://example.test").searchParams.get("id");
+  const id = await openChapter(post);
   await pool.query("UPDATE sync_states SET state = $1, sequence = sequence + 1 WHERE subject='alice'", [library(home + "/3")]);
   assert.equal((await post({ next: id })).statusCode, 409);
   assert.deepEqual(calls, [url]);

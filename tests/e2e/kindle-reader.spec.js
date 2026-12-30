@@ -14,30 +14,80 @@ const paragraphs = [
   "The boy handed her a pencil and stepped aside. “You’d better come up and see for yourself.”"
 ];
 
-test("the reader changes type size and turns pages with JavaScript off", async ({ browser }) => {
+async function openReader(browser, text = paragraphs) {
   const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 600, height: 800 } });
   const chapter = {
-    id: "sample", title: "The Cartographer’s Daughter", label: "Chapter 6 · The Missing Island",
-    source: "Chikari", book: "example", pages: paginate(paragraphs), filters: {}, next: "next"
+    title: "The Cartographer’s Daughter", label: "Chapter 6 · The Missing Island",
+    source: "Chikari", book: "example", pages: paginate(text), filters: {}, next: "token"
   };
+  const posts = [];
   await page.route("https://reader.test/**", (route) => {
-    const query = new URL(route.request().url()).searchParams;
+    if (route.request().url() === "https://reader.test/kindle") {
+      return route.fulfill({ contentType: "text/html", body: '<form method="post" action="/kindle/read"><button>Read</button></form>' });
+    }
+    posts.push({ method: route.request().method(), fields: Object.fromEntries(new URLSearchParams(route.request().postData())) });
+    const fields = posts.at(-1).fields;
+    const current = fields.next === chapter.next ? {
+      ...chapter, next: null, label: "Chapter 7 · Across the Bay",
+      large: fields.size === "large", pages: [["The lamp had gone out."]]
+    } : chapter;
     return route.fulfill({
       contentType: "text/html; charset=utf-8",
-      body: readerPage(chapter, { csrf: "sample" }, Number(query.get("p")), query.get("size") === "large")
+      headers: { "cache-control": "private, no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'" },
+      body: readerPage(current, { csrf: "sample" })
     });
   });
-  await page.goto("https://reader.test/kindle/read?p=1");
-  await expect(page.locator("article")).toContainText(paragraphs[0]);
-  await expect(page.locator("nav")).toContainText("1 / 2");
-  await page.getByText("Next →").click();
+  await page.goto("https://reader.test/kindle");
+  await page.getByRole("button", { name: "Read" }).click();
+  await expect(page.locator("article:visible")).toContainText(text[0]);
+  await page.context().setOffline(true);
+  return { page, posts };
+}
+
+test("the Kindle turns pages and changes type offline, then submits only the next-chapter form", async ({ browser }) => {
+  const { page, posts } = await openReader(browser);
+  const current = page.locator("article:visible");
+  const size = () => current.evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  const normal = await size();
+  await expect(page.locator("nav:visible")).toContainText("1 / 2");
+  await expect(page.locator("article")).toHaveCount(2);
+  await page.getByRole("link", { name: "Next →" }).click();
   await page.getByText("A+ Larger").click();
-  await expect(page.locator("article.large")).toContainText(paragraphs.at(-1));
-  await expect(page.getByRole("button", { name: "Next chapter & save" })).toBeVisible();
-  await page.setViewportSize({ width: 360, height: 740 });
+  expect(await size()).toBeGreaterThan(normal);
+  await expect(current).toContainText(paragraphs.at(-1));
+  await page.setViewportSize({ width: 360, height: 520 });
   expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
-  await page.getByText("← Prev").click();
-  await expect(page.locator("article.large")).toContainText(paragraphs[0]);
+  await page.getByRole("link", { name: "← Prev" }).click();
+  await expect(current).toContainText(paragraphs[0]);
+  await expect(page.getByText("A− Smaller")).toBeVisible();
+  await page.getByRole("link", { name: "Next →" }).click();
+  await expect(current).toContainText(paragraphs.at(-1));
+  await expect(page.locator(".reader header")).toBeInViewport();
+  expect(posts).toEqual([{ method: "POST", fields: {} }]);
+  await page.context().setOffline(false);
+  await page.getByRole("button", { name: "Next chapter & save" }).click();
+  await expect(page.locator(".reader .book")).toContainText("Chapter 7 · Across the Bay");
+  await expect(current).toHaveText("The lamp had gone out.");
+  await expect(page.getByText("A− Smaller")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Book details" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next chapter & save" })).toHaveCount(0);
+  expect(posts).toHaveLength(2);
+  expect(posts[1]).toEqual({ method: "POST", fields: { csrf: "sample", next: "token", size: "large" } });
+  await page.close();
+});
+
+test("a long chapter stays in reading order with one visible page and no more requests", async ({ browser }) => {
+  const text = Array.from({ length: 260 }, (_, i) => `${i + 1}. ${paragraphs[0]}`);
+  const { page, posts } = await openReader(browser, text);
+  expect(await page.locator("article p").allTextContents()).toEqual(text);
+  const count = await page.locator("article").count();
+  expect(count).toBeGreaterThan(50);
+  for (const [name, target] of [["Next →", 2], ["Next →", 3], ["← Prev", 2], ["← Prev", 1]]) {
+    await page.getByRole("link", { name }).click();
+    await expect(page.locator("nav:visible")).toContainText(`${target} / ${count}`);
+    await expect(page.locator("article:visible")).toHaveCount(1);
+  }
+  expect(posts).toHaveLength(1);
   await page.close();
 });
 

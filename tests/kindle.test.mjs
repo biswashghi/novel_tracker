@@ -36,7 +36,10 @@ test("server-rendered Kindle login rotates sessions, checks grants and scopes ac
   const token = await new SignJWT({}).setProtectedHeader({ alg: "RS256" }).setSubject("alice")
     .setIssuer(issuer).setAudience(clientId).setExpirationTime("5m").sign(privateKey);
   const state = createSyncState();
-  add(state, "private book", {});
+  add(state, "private book", {
+    novelHomeUrl: "https://chikari.moe/novels/demo",
+    event: { id: "start", url: "https://chikari.moe/novels/demo/1", label: "Chapter 1" }
+  });
   let polls = 0;
   const app = Fastify();
   t.after(() => app.close());
@@ -49,7 +52,9 @@ test("server-rendered Kindle login rotates sessions, checks grants and scopes ac
     return Response.json(++polls === 1 ? { error: "authorization_pending" } : { id_token: token });
   };
   const statements = [];
-  app.register(registerKindle, { issuer, jwks: publicKey, fetchImpl, sites: [], renderChapter: async () => null, database: {
+  app.register(registerKindle, { issuer, jwks: publicKey, fetchImpl, sites: [], renderChapter: async () => ({
+    label: "Chapter 1", paragraphs: ["First page", "Test paragraph. ".repeat(45), "The final sentence."]
+  }), database: {
     // An open Kindle form outlives a deletion on another device.
     async connect() {
       return {
@@ -100,6 +105,12 @@ test("server-rendered Kindle login rotates sessions, checks grants and scopes ac
   assert.equal(library.headers["referrer-policy"], "no-referrer");
   assert.equal((await post("save", signed, form)).statusCode, 403);
   assert.equal((await post("read", signed, form)).statusCode, 403);
+  const chapter = await post("read", signed, { csrf: csrf(library.body), book: "private book" });
+  assert.equal(chapter.statusCode, 200);
+  assert.match(chapter.headers["content-type"], /text\/html/);
+  assert.match(chapter.headers["cache-control"], /private, no-store/);
+  assert.match(chapter.headers["content-security-policy"], /form-action 'self'/);
+  assert.match(chapter.body, /First page[\s\S]*href="#p2"[\s\S]*The final sentence/);
   const conflict = await post("save", signed, {
     csrf: csrf(library.body), id: "private book", library: state.deviceId, sequence: "1",
     action: "status", status: "paused"

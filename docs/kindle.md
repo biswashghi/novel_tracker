@@ -23,31 +23,33 @@ Review the report before changing an adapter. The browser replay estimates suppo
 
 ## Experimental text reader
 
-When enabled, **Read** opens an eligible saved chapter in the library. The Kindle receives plain HTML with a serif font, two type sizes, and previous and next page links. Page length is approximate. Larger text or a narrow screen may require scrolling.
+When enabled, **Read** opens an eligible saved chapter in the library. The Kindle receives the whole chapter in a single HTML document. Once it has loaded, **Prev**, **Next** and the text-size control work without Wi-Fi or JavaScript. CSS shows one section at a time. Long sections can scroll so a larger font or smaller screen never cuts off the end of a paragraph.
 
 The reader supports public text chapters on Chikari, Konkon, BornToBeNovel and WTR-LAB. Image-only Chikari series still show **Not compatible**. A blocked, login-only, unusually short or unrecognized chapter can fail to load. The reader does not sign in to a source site.
 
-- Opening a chapter or turning a page leaves the synced bookmark alone. Returning to the same book on the same device resumes the cached page.
-- **Next chapter & save** appears on the last page when the source supplies a usable link. It loads the destination, checks the work and saves a synchronized chapter bookmark. A failed load or a conflicting bookmark change leaves the library untouched. WTR-LAB's button-only navigation is currently unsupported.
+- Opening a chapter or turning a page leaves the synced bookmark alone. The current page and font size live in the open browser document. This is temporary reading access. Closing the tab, reloading or losing the page during sleep may require reconnecting. Opening the book again from the library loads the saved chapter from the beginning.
+- **Next chapter & save** appears on the last page when the source supplies a usable link. It needs a connection and an active session. It loads the destination, checks the work and saves a synchronized chapter bookmark. A failed load or a conflicting bookmark change leaves the library untouched. WTR-LAB's button-only navigation is currently unsupported.
 - The API opens the public chapter path in a fresh anonymous sandboxed Chromium instance. It omits the bookmark's query and fragment. Source sites see the server request. No Kindle credentials, library details or source cookies are supplied. Browser responses and extracted chapter text never enter the sync database.
-- The API keeps one chapter in memory per session for up to 30 minutes, with a limit of 64 chapters and two concurrent renders per instance. Signing out, opening another chapter, eviction or restarting the API clears the cached page.
+- Fastify limits each instance to two concurrent renders. The server retains only the latest navigation token and associated bookmark information in the existing Kindle session. Signing out or replacing the chapter invalidates the previous token. A server restart or session expiry also ends online access. Close the reader when sharing a device, since signing out elsewhere cannot erase an already delivered page.
 
 ### Where the reader gets its data
 
-![The Kindle route reads the same account as the installed clients and keeps the current chapter in Fastify memory.](kindle-reader-architecture.svg)
+![Fastify sends the whole chapter once. The Kindle turns pages locally and sends a separate form to advance the synced bookmark.](kindle-reader-architecture.svg)
 
 | Data | Where it lives | What Kindle uses |
 | --- | --- | --- |
 | Account library | Browser storage or the Apple app’s SQLite database, synced to PostgreSQL `sync_states.state` | The [library view](../server/kindle/library.js) selects a subset. Cover URLs, tags, ratings and older history can exist even when absent from the shelf. |
 | Public chapter index | PostgreSQL `chapter_catalog.snapshot` for supported, recently checked works | [Chapter counts](../server/chapter-catalog.js) use public identifiers. The [snapshot](../src/lib/chapter-catalog.js) has up to 5,000 keys and the 20 most recent entries with links, labels and publication dates. It has no chapter body. |
 | Compatibility observations | [Scanner](../scripts/scan-kindle.mjs) report artifacts and a reviewed compatibility flag in the site adapter | The shelf checks the flag. Scans do not supply saved text to the reader. |
-| Original page and scripts | Temporary [Chromium session](../server/kindle/chromium.js) on a cache miss | The existing site registry, parser files and `readerRoot` locate the text. The browser closes after extraction. |
-| Extracted text, including unread pages | [Reader cache](../server/kindle/reader.js) in the Fastify process, keyed by the signed-in session | The whole chapter is paginated in memory. A page turn reads just the requested page. The page number, size preference and candidate next link stay with the cache. |
+| Original page and scripts | Temporary [Chromium session](../server/kindle/chromium.js) during an online chapter request | The existing site registry, parser files and `readerRoot` locate the text. The browser closes after extraction. |
+| Chapter text, including unread pages | The [HTML document](../server/kindle/views.js) in the Kindle browser | Fastify paginates and escapes the text during the request. Each paragraph appears once. The reader retains no chapter text on the server after responding. |
+| Page and text size | Fragment link and checkbox in the open document | [CSS](../server/kindle/kindle.css) selects the current section and text size. The size choice accompanies an explicit advance so the next chapter can use it. |
+| Next-chapter navigation | [Kindle session](../server/kindle/reader.js) in Fastify memory | When there is a next link, the session holds an opaque token, library, book and record IDs, the work identity, and the current and validated next URLs. No separate chapter cache or page lookup is needed. |
 | Saved chapter | The existing [bookmark editor](../server/kindle/library.js) and [sync writer](../server/sync-push.js) update the account state and mutation log | Explicit successful advance records the chapter URL and label with the checkpoint. A later sync brings that change to installed devices. Chapter text and page number stay out of the mutation. |
 
-A first **Read** submits the book ID and CSRF token. Fastify resolves the bookmark from the authenticated account and returns a redirect to an opaque chapter ID. Reopening the same cached chapter reuses its pages. An expired chapter must be loaded again from the library.
+**Read** submits the book ID and CSRF token to `POST /kindle/read`. Fastify resolves the bookmark from the authenticated account and returns the full document directly with `Cache-Control: private, no-store`. Links such as `#p2` change the visible section in that document. They send no requests to the API or source. The reader does not use persistent browser storage.
 
-**Next chapter & save** uses the validated next link from the cache. It checks the stored bookmark, loads the destination and verifies the work before calling `saveEdit`. The write checks the library identity and sequence inside the transaction. Page turns and failed chapter loads do not create checkpoints.
+**Next chapter & save** submits the opaque token and CSRF token. Fastify resolves the validated next link from the session. It checks the stored bookmark, loads the destination and verifies the work before calling `saveEdit`. The write checks the library identity and sequence inside the transaction. Page turns and failed chapter loads do not create checkpoints.
 
 ### Reuse before production
 
@@ -77,4 +79,4 @@ Production requires HTTPS. The server validates the ID token, discards the token
 For a fresh local test stack, follow [the local setup](testing-locally.md) and run
 `npm run test:e2e -- tests/e2e/kindle.spec.js`. The test uses two browser contexts, disables JavaScript on the simulated Kindle, and verifies the saved chapter through the sync API. For manual testing, open `http://localhost:8792/kindle`. Use a second browser on the same computer for the verification address with the seeded `e2e-tester` account. The default local stack binds to loopback, so a physical phone or Kindle cannot use those localhost addresses.
 
-For a hardware check after rollout, verify QR scanning, cookie persistence after sleep, portrait pagination, returning from an external chapter and a manual bookmark round trip to another device.
+For a hardware check after rollout, verify QR scanning, cookie persistence after sleep, returning from an external chapter and a manual bookmark round trip to another device. With the reader enabled, open a long chapter, disable Wi-Fi, change text size, scroll and turn pages in both directions. Reconnect before advancing, then check the synced chapter on a second device.
