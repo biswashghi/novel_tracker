@@ -52,7 +52,7 @@ test("Kindle pairs without JavaScript and sends a manual bookmark back through s
     await expect(kindle.getByText("Not compatible", { exact: true })).toBeVisible();
     await expect(kindle.getByText("Open saved page")).toHaveCount(0);
     await expect(kindle.getByLabel("Chapter URL")).toHaveValue(chikari);
-    await kindle.getByText("Back to library").click();
+    await kindle.getByRole("link", { name: "← Library", exact: true }).click();
     await expect(kindle.locator("li").filter({ hasText: id })).toContainText("Not compatible");
     await expect(kindle.getByText("Open ↗")).toHaveCount(0);
     await kindle.getByText("Sign out").click();
