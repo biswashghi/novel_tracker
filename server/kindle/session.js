@@ -74,9 +74,9 @@ export function kindleSessions({ database, issuer, jwks, identityBase, fetchImpl
 
   function replace(reply, previous, data, seconds) {
     if (previous) sessions.delete(previous.id);
-    const id = data ? sessionKey() : "";
+    const id = sessionKey();
     const session = { ...data, id, csrf: sessionKey(), expires: Date.now() + seconds * 1000 };
-    if (data) sessions.set(id, session);
+    sessions.set(id, session);
     setCookie(reply, id, seconds);
     return session;
   }
@@ -98,6 +98,34 @@ export function kindleSessions({ database, issuer, jwks, identityBase, fetchImpl
     return replace(reply, null, { grant, remember, interval, next: now + interval }, Math.min(600, grant.expires_in));
   }
 
+  function revoke(session) {
+    session.cancelled = true;
+    session.advance = null;
+    sessions.delete(session.id);
+  }
+
+  function deleteRemembered(id) {
+    return database.query("DELETE FROM kindle_sessions WHERE token_hash = $1", [digest(id)]);
+  }
+
+  async function rememberDevice(reply, grant, subject) {
+    const now = Date.now();
+    const expires = now + REMEMBER_SECONDS * 1000;
+    const id = "r_" + sessionKey();
+    await database.query(
+      "INSERT INTO kindle_sessions (token_hash, subject, created_at, expires_at) VALUES ($1, $2, $3, $4)",
+      [digest(id), subject, new Date(now), new Date(expires)]);
+    // Cancellation or expiry can race a pending database write.
+    if (grant.cancelled || grant.expires <= Date.now()) {
+      await deleteRemembered(id);
+      return "denied";
+    }
+    sessions.delete(grant.id);
+    sessions.set(id, remembered(id, subject, expires));
+    setCookie(reply, id, REMEMBER_SECONDS);
+    return "signed-in";
+  }
+
   async function finish(reply, session) {
     if (Date.now() < session.next || session.checking) return "pending";
     session.checking = true;
@@ -117,19 +145,8 @@ export function kindleSessions({ database, issuer, jwks, identityBase, fetchImpl
         issuer, audience: CLIENT, requiredClaims: ["sub", "exp"], algorithms: ["RS256"]
       });
       if (!sessions.has(session.id) || session.expires <= Date.now() || !payload.sub) return "denied";
-      if (session.remember) {
-        const now = Date.now();
-        const expires = now + REMEMBER_SECONDS * 1000;
-        const id = "r_" + sessionKey();
-        await database.query(
-          "INSERT INTO kindle_sessions (token_hash, subject, created_at, expires_at) VALUES ($1, $2, $3, $4)",
-          [digest(id), payload.sub, new Date(now), new Date(expires)]);
-        sessions.delete(session.id);
-        sessions.set(id, remembered(id, payload.sub, expires));
-        setCookie(reply, id, REMEMBER_SECONDS);
-      } else {
-        replace(reply, session, { subject: payload.sub }, SESSION_SECONDS);
-      }
+      if (session.remember) return await rememberDevice(reply, session, payload.sub);
+      replace(reply, session, { subject: payload.sub }, SESSION_SECONDS);
       return "signed-in";
     } finally {
       session.checking = false;
@@ -137,18 +154,16 @@ export function kindleSessions({ database, issuer, jwks, identityBase, fetchImpl
   }
 
   async function end(reply, session, all = false) {
+    revoke(session);
     if (all && session.subject) {
-      await database.query("DELETE FROM kindle_sessions WHERE subject = $1", [session.subject]);
-      for (const [id, active] of sessions) {
-        if (active.remembered && active.subject === session.subject) {
-          active.cancelled = true;
-          sessions.delete(id);
-        }
+      for (const active of sessions.values()) {
+        if (active.remembered && active.subject === session.subject) revoke(active);
       }
+      await database.query("DELETE FROM kindle_sessions WHERE subject = $1", [session.subject]);
     } else if (session.remembered) {
-      await database.query("DELETE FROM kindle_sessions WHERE token_hash = $1", [digest(session.id)]);
+      await deleteRemembered(session.id);
     }
-    replace(reply, session, null, 0);
+    setCookie(reply, "", 0);
   }
 
   return { current, start, finish, renew, end };

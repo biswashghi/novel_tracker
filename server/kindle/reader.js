@@ -3,7 +3,7 @@ import { MAX_BOOKMARK_TEXT } from "../../src/lib/library-fields.js";
 import { resumePoint } from "../../src/sites/identity.js";
 import { siteForUrl } from "../../src/sites/index.js";
 import { chapterUrl, chapterWork, hasProse, nextChapter, paginate } from "./chapter.js";
-import { browse, editDraft, saveEdit } from "./library.js";
+import { loadLibrary, editDraft, saveEdit } from "./library.js";
 import { page, readerPage } from "./views.js";
 
 const expired = "This chapter has expired. Open it again from your library.";
@@ -11,7 +11,7 @@ const unavailable = "Couldn’t load a public chapter. It may require sign-in or
 const conflict = "Your bookmark changed. Reopen the book to continue from the latest saved chapter.";
 
 export function registerReader(app, route, database, render) {
-  let rendering = 0;
+  let rendering = false;
 
   app.post("/kindle/read", route, async (req, reply) => {
     const session = req.kindle;
@@ -21,16 +21,15 @@ export function registerReader(app, route, database, render) {
     const previous = session.advance;
     const advance = Boolean(req.body.next);
     if (advance && previous?.id !== req.body.next) return fail(409, expired);
-    if (session.loading || rendering >= 2) return fail(429, "The reader is busy. Please try again shortly.");
+    if (rendering) return fail(429, "The reader is busy. Please try again shortly.");
 
-    // Serialize the whole read, including the bookmark lookup. A duplicate
-    // advance must never race a slow lookup and replay an already used token.
-    session.loading = true;
-    rendering++;
+    // The worker has one slot. Reserve it before the bookmark lookup so a
+    // duplicate advance cannot race the first request and replay its token.
+    rendering = true;
     try {
-      const { rows: [row] } = await database.query("SELECT state, sequence FROM sync_states WHERE subject = $1", [session.subject]);
-      const { book, filters } = browse(row?.state || { novels: {} },
-        { ...req.query, book: advance ? previous.book : req.body.book });
+      const { row, model: { book, filters } } = await loadLibrary(database, session.subject, {
+        ...req.query, book: advance ? previous.book : req.body.book
+      });
       if (!book) return fail(404, expired);
       const record = book.continueFrom;
       const point = resumePoint(record);
@@ -65,12 +64,7 @@ export function registerReader(app, route, database, render) {
       session.advance = navigation;
       return html;
     } finally {
-      rendering--;
-      session.loading = false;
+      rendering = false;
     }
   });
-  return (session) => {
-    session.cancelled = true;
-    session.advance = null;
-  };
 }

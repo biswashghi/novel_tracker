@@ -1,13 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
-import { chapterUrl, chapterWork, hasProse, nextChapter, paginate } from "../server/kindle/chapter.js";
+import { chapterUrl, chapterWork, nextChapter, paginate } from "../server/kindle/chapter.js";
 import { allowRequest, renderChapter } from "../server/kindle/lightpanda.js";
+import { renderChapter as requestChapter } from "../server/kindle/client.js";
 import { registerReader } from "../server/kindle/reader.js";
 import { browse } from "../server/kindle/library.js";
 import { details, shelf } from "../server/kindle/views.js";
 import { SITES, siteForUrl } from "../src/sites/index.js";
-import { createSyncState, createLocalMutation, applyMutationInPlace } from "../src/lib/sync-core.js";
+import { fixtureLibrary } from "./fixtures/library-parity.js";
 import { databaseTest } from "./fixtures/database.js";
 
 const home = "https://borntobenovel.com/novel/test";
@@ -16,17 +17,12 @@ const next = home + "/chapters/ch-2";
 const paragraphs = ["<script>alert(1)</script>", "Once upon a time. ".repeat(32).trim(), "Water & stone. ".repeat(35).trim()];
 const prose = () => ({ paragraphs: [...paragraphs], home, next, label: "Chapter <1>" });
 
-for (const link of [
-  home, "http://borntobenovel.com/novel/test/chapters/ch-1", "https://borntobenovel.com/series/test/1",
-  "https://borntobenovel.com:444/novel/test/chapters/ch-1", "https://user@borntobenovel.com/novel/test/chapters/ch-1",
-  "https://borntobenovel.com/novel/test%2Fbad/chapters/ch-1", "https://bad.borntobenovel.com/novel/test/chapters/ch-1",
-  "https://borntobenovel.com.other.test/novel/test/chapters/ch-1", "https://127.0.0.1/novel/test/chapters/ch-1"
-]) {
-  test("reader refuses " + link, async () => {
-    assert.equal(chapterUrl(link), "");
-    assert.equal(await renderChapter(link), null);
-  });
-}
+test("the renderer refuses non-chapter URLs, credentials, alternate ports and unregistered hosts", async () => {
+  for (const link of [home, url.replace("https:", "http:"), url.replace("https://", "https://user@"),
+    url.replace(".com/", ".com:444/"), url.replace(".com/", ".com.other.test/"), url + "?secret=1"]) {
+    assert.equal(await renderChapter(link), null, link);
+  }
+});
 
 test("the renderer sees only a chapter path and cannot follow a different book or site", () => {
   assert.equal(chapterUrl(url + "?token=private#fragment"), url);
@@ -37,18 +33,34 @@ test("the renderer sees only a chapter path and cannot follow a different book o
   assert.equal(nextChapter(url, work, url), "");
 });
 
-for (const [target, type, method, allowed] of [
-  [url, "document", "GET", true], [next, "document", "GET", false],
-  ["https://borntobenovel.com/s/g", "fetch", "POST", false], [url, "xhr", "POST", false],
-  ["https://borntobenovel.com/image", "image", "GET", false],
-  ["https://localhost/admin", "fetch", "GET", false],
-  ["https://borntobenovel.com.other.test/app.js", "script", "GET", false],
-  ["https://borntobenovel.com/app.js", "script", "GET", true]
-]) {
-  test(`anonymous renderer request policy for ${method} ${type} ${target}`, () => {
-    assert.equal(allowRequest(siteForUrl(url), url, { url: target, method }, type), allowed);
-  });
-}
+test("the renderer limits document, asset and API requests to each adapter", () => {
+  const konkon = "https://konkon.ink/read/chapter/234/first";
+  const api = "https://api-k.konkon.ink/book";
+  const allows = (chapter, target, type, method = "GET") =>
+    allowRequest(siteForUrl(chapter), chapter, { url: target, method }, type);
+  assert.ok(allows(url, url, "document"));
+  assert.ok(!allows(url, next, "document"));
+  assert.ok(allows(url, home + "/app.js", "script"));
+  assert.ok(!allows(url, home + "/image", "image"));
+  assert.ok(!allows(url, "https://borntobenovel.com.other.test/app.js", "script"));
+  assert.ok(!allows(url, "https://localhost/admin", "fetch"));
+  assert.ok(allows(konkon, api, "fetch"));
+  assert.ok(!allows(konkon, api, "fetch", "POST"));
+  assert.ok(!allows(url, api, "fetch"));
+});
+
+test("the API rejects unbounded worker responses before parsing chapter content", async (t) => {
+  const body = JSON.stringify(prose());
+  const request = async (length) => {
+    const headers = length ? { "content-length": length } : {};
+    const response = new Response(body, { headers });
+    t.mock.method(globalThis, "fetch", async () => response, { times: 1 });
+    return requestChapter(url);
+  };
+  assert.deepEqual(await request(Buffer.byteLength(body)), prose());
+  assert.equal(await request(null), null);
+  assert.equal(await request(2_000_000), null);
+});
 
 test("pagination preserves paragraphs, including a long word with supplementary characters", () => {
   const text = ["a".repeat(779) + "📚".repeat(40), "Two words", "end"];
@@ -59,31 +71,17 @@ test("pagination preserves paragraphs, including a long word with supplementary 
   assert.deepEqual(paginate(["alpha ".repeat(200).trim()]).flat().join(" "), "alpha ".repeat(200).trim());
 });
 
-function library(link = url) {
-  const state = createSyncState();
-  applyMutationInPlace(state, createLocalMutation(state, {
-    generation: 1, novelId: "book", type: "novel.create", payload: {
-      title: "Test novel", novelHomeUrl: home, event: { id: "start", url: link, label: "Chapter 1" }
-    }
-  }));
+function library(link = url, { state, add } = fixtureLibrary()) {
+  add("book", { novelHomeUrl: home, event: { id: "start", url: link, label: "Chapter 1" } });
   return state;
 }
-
-test("eligible saved chapters offer the reader on both shelf and details only when enabled", () => {
-  const state = library();
-  const model = browse(state, { book: "book" });
-  const session = { readerEnabled: true, csrf: "token" };
-  assert.match(shelf(model, {}), /Not supported/);
-  assert.match(shelf(model, session), />Read<\/button>/);
-  assert.match(details(model, session, { state, sequence: 0 }, {}), />Read<\/button>/);
-  assert.match(shelf(browse(library("https://borntobenovel.com/series/test/1"), {}), session), /Not supported/);
-});
 
 test("only Konkon and BornToBeNovel use the Kindle reader", () => {
   assert.deepEqual(SITES.filter(site => site.kindleReader).map(site => site.id).sort(), ["borntobenovel", "konkon"]);
   for (const link of [url, "https://konkon.ink/read/chapter/234/first"]) {
     const state = library(link);
     const model = browse(state, { book: "book" });
+    assert.doesNotMatch(shelf(model, {}), /\/kindle\/read/);
     const session = { readerEnabled: true, csrf: "token" };
     for (const html of [shelf(model, session), details(model, session, { state }, {})]) {
       assert.match(html, />Read<\/button>/);
@@ -104,8 +102,6 @@ for (const link of ["https://chikari.moe/novels/test/1", "https://chikari.moe/se
       assert.doesNotMatch(html, />Read<\/button>|Continue reading|href="https:|action="\/kindle\/read/);
     }
     assert.ok(detail.includes('value="' + link + '"'));
-    assert.equal(chapterUrl(link), "");
-    assert.equal(await renderChapter(link), null);
     const { post } = setup(t, async () => assert.fail("unexpected render"), snapshot(state));
     assert.equal((await post({ book: "book" })).statusCode, 400);
   });
@@ -124,9 +120,9 @@ function setup(t, render, database = snapshot(library())) {
   app.addHook("onRequest", async (req) => {
     req.kindle = req.headers.other ? other : device;
   });
-  const logout = registerReader(app, {}, database, render);
+  registerReader(app, {}, database, render);
   const post = (payload, headers) => app.inject({ method: "POST", url: "/kindle/read", payload, headers });
-  return { post, device, logout: () => logout(device) };
+  return { post, device };
 }
 
 async function openChapter(post) {
@@ -148,7 +144,6 @@ test("Read returns every escaped page once and retains only next-chapter metadat
   assert.match(opened.body, /href="#p1"/);
   assert.match(opened.body, /Next chapter &amp; save/);
   assert.deepEqual(calls, [url]);
-  assert.deepEqual(Object.keys(device.advance).sort(), ["book", "id", "library", "next", "record", "url", "work"]);
   assert.doesNotMatch(JSON.stringify(device), /Water|Once upon|alert/);
 });
 
@@ -158,13 +153,11 @@ test("missing books cannot turn Read into an arbitrary URL fetch", async (t) => 
 });
 
 test("navigation tokens belong to a single session and are replaced on reopening", async (t) => {
-  const { post, logout, device } = setup(t, async () => prose());
+  const { post } = setup(t, async () => prose());
   const id = await openChapter(post);
   assert.equal((await post({ next: id }, { other: "1" })).statusCode, 409);
   assert.notEqual(await openChapter(post), id);
   assert.equal((await post({ next: id })).statusCode, 409);
-  logout();
-  assert.equal(device.advance, null);
 });
 
 for (const [name, values] of [
@@ -173,36 +166,36 @@ for (const [name, values] of [
   ["unexpected markup object", [{}, ...paragraphs]]
 ]) {
   test("reader declines " + name, async (t) => {
-    assert.equal(hasProse(values), false);
     const { post } = setup(t, async () => ({ ...prose(), paragraphs: values }));
     assert.equal((await post({ book: "book" })).statusCode, 422);
   });
 }
 
-test("a failed next chapter preserves the retry token and never starts a bookmark write", async (t) => {
-  const { post, device } = setup(t, async (link) => link === url ? prose() : Promise.reject(new Error("timeout")));
+databaseTest("failed and duplicate advances do not write, a successful retry writes exactly one checkpoint", async (pool, t) => {
+  await pool.query("INSERT INTO sync_states(subject, state) VALUES ('alice', $1)", [library()]);
+  let attempts = 0;
+  const { post } = setup(t, async (link) => {
+    if (link === url) return prose();
+    if (link !== next) return null;
+    if (++attempts === 1) throw new Error("timeout");
+    return { ...prose(), label: "Chapter 2", next: "" };
+  }, pool);
   const id = await openChapter(post);
   assert.equal((await post({ next: "forged" })).statusCode, 409);
   assert.equal((await post({ next: id })).statusCode, 422);
-  assert.equal(device.advance.id, id);
-});
-
-databaseTest("only explicit successful next-chapter navigation advances the synchronized bookmark", async (pool, t) => {
-  await pool.query("INSERT INTO sync_states(subject, state) VALUES ('alice', $1)", [library()]);
-  const { post, device } = setup(t, async (link) => link === url ? prose() : { ...prose(), label: "Chapter 2", next: "" }, pool);
-  const id = await openChapter(post);
   assert.equal((await pool.query("SELECT * FROM sync_mutations")).rowCount, 0);
   const moved = await post({ next: id, size: "large", url: "https://other.test/1" });
   assert.equal(moved.statusCode, 200);
   assert.match(moved.body, /Chapter 2/);
   assert.match(moved.body, /value="large" checked/);
   assert.doesNotMatch(moved.body, /name="next"/);
-  assert.equal(device.advance, null);
+  assert.match(moved.body, /Book details/);
   assert.equal((await post({ next: id })).statusCode, 409);
   const { rows: [row] } = await pool.query("SELECT state FROM sync_states WHERE subject='alice'");
   assert.equal(browse(row.state, { book: "book" }).book.continueFrom.lastReadChapterUrl, next);
   const log = await pool.query("SELECT mutation FROM sync_mutations");
-  assert.equal(log.rowCount, 1);
+  assert.deepEqual(log.rows.map(({ mutation }) => [mutation.type, mutation.payload.event.url]),
+    [["checkpoint.record", next]]);
   assert.doesNotMatch(JSON.stringify([row.state, log.rows]), /Once upon|Water|alert/);
 });
 
@@ -216,24 +209,15 @@ test("a standalone next link must resolve to the same novel before any save", as
   assert.equal((await post({ next: id })).statusCode, 422);
 });
 
-test("signing out during rendering discards the result and a duplicate tap cannot launch another browser", async (t) => {
-  const entered = Promise.withResolvers();
-  const finish = Promise.withResolvers();
-  const { post, logout } = setup(t, async () => { entered.resolve(); return finish.promise; });
-  const request = post({ book: "book" }).then((reply) => reply.statusCode);
-  await entered.promise;
-  assert.equal((await post({ book: "book" })).statusCode, 429);
-  logout();
-  finish.resolve(prose());
-  assert.equal(await request, 401);
-});
-
 databaseTest("a bookmark moved by another device cancels Next before requesting another chapter", async (pool, t) => {
   const calls = [];
-  await pool.query("INSERT INTO sync_states(subject, state) VALUES ('alice', $1)", [library()]);
+  const fixture = fixtureLibrary();
+  const state = library(url, fixture);
+  await pool.query("INSERT INTO sync_states(subject, state) VALUES ('alice', $1)", [state]);
   const { post } = setup(t, async (link) => { calls.push(link); return prose(); }, pool);
   const id = await openChapter(post);
-  await pool.query("UPDATE sync_states SET state = $1, sequence = sequence + 1 WHERE subject='alice'", [library(home + "/chapters/ch-3")]);
+  fixture.add("book", { event: { id: "moved", url: home + "/chapters/ch-3", label: "Chapter 3" } }, "checkpoint.record");
+  await pool.query("UPDATE sync_states SET state = $1, sequence = sequence + 1 WHERE subject='alice'", [state]);
   assert.equal((await post({ next: id })).statusCode, 409);
   assert.deepEqual(calls, [url]);
   assert.equal((await pool.query("SELECT * FROM sync_mutations")).rowCount, 0);

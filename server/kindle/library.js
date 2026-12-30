@@ -13,6 +13,12 @@ const PAGE_SIZE = 5;
 
 export { publicBookmarkUrl as webUrl } from "../../src/lib/library-fields.js";
 
+export async function loadLibrary(database, subject, query) {
+  const { rows: [row] } = await database.query(
+    "SELECT state, sequence FROM sync_states WHERE subject = $1", [subject]);
+  return { row, model: browse(row?.state || { novels: {} }, query) };
+}
+
 export function browse(state, query) {
   const { works } = buildLibraryView(materializeNovels(state));
   const status = Object.hasOwn(STATUSES, query.status) ? query.status : "all";

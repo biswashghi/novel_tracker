@@ -105,12 +105,32 @@ diff -u <(printf '%s\n' validate lock prepare recovery deploy health configure r
     'NOVEL_API_IMAGE old-api' 'NOVEL_KEYCLOAK_IMAGE old-keycloak') "$TRACE_FILE"
 )
 
-# The immutable API image must pass an offline chapter extraction before
-# deployment, then render from the internal network on the VPS.
-grep -Fq 'COPY --from=lightpanda /bin/lightpanda /usr/local/bin/lightpanda' "$ROOT_DIR/server/Dockerfile"
-grep -Fq 'node server/kindle/renderer.js --check' "$ROOT_DIR/.github/workflows/deploy.yml"
-grep -Fq 'KINDLE_READER_ENABLED: "1"' "$ROOT_DIR/compose.production.yml"
-grep -Fq 'compose exec -T renderer busybox wget' "$ROOT_DIR/scripts/remote/deploy-production.sh"
+# Reject an unhealthy worker or an API that isn't serving the reader.
+(
+  # shellcheck source=scripts/remote/deploy-production.sh
+  source "$ROOT_DIR/scripts/remote/deploy-production.sh"
+  sudo() { return 0; }
+  sleep() { :; }
+  compose() { [[ "$1" != exec || "$renderer" == healthy ]]; }
+  renderer=unavailable
+  if wait_for_health; then exit 1; fi
+  renderer=healthy
+  wait_for_health
+
+  VERIFY_PUBLIC_DEPLOYMENT=1
+  RELEASE_SHA=abc
+  curl() {
+    case "${!#}" in
+      */ready) echo '{"commit":"abc"}' ;;
+      */kindle) printf 'HTTP/2 200\r\nX-Kindle-Engine: %s\r\n\r\n' "$engine" ;;
+      *) return 0 ;;
+    esac
+  }
+  engine=lightpanda-disabled
+  if verify_public; then exit 1; fi
+  engine=lightpanda
+  verify_public
+)
 
 # Apple provider bootstrap is part of the immutable API image and the remote
 # deployment installs, runs, and schedules it. These assertions keep a future

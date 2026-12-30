@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { readFile } from "node:fs/promises";
 import { siteForUrl, siteParserFiles } from "../../src/sites/index.js";
 import { spawn } from "node:child_process";
-import { chapterUrl } from "./chapter.js";
+import { chapterUrl, hasProse } from "./chapter.js";
 
 export function allowRequest(site, chapter, request, type) {
   const url = new URL(request.url);
@@ -14,7 +14,7 @@ export function allowRequest(site, chapter, request, type) {
 }
 
 // Runs in the anonymous source page. Return text only, never its HTML.
-export function readProse(selector) {
+function readProse(selector, valid) {
   const parser = globalThis.NovelTrackerPageMetadata;
   const root = parser.readerRoot(document, new URL(location.href));
   if (root === document) return null;
@@ -22,8 +22,7 @@ export function readProse(selector) {
     !el.closest('[hidden], [aria-hidden="true"], aside, form, [inert]');
   const paragraphs = Array.from(root.querySelectorAll(selector)).filter((el) => visible(el) && !el.closest("nav"))
     .map((el) => el.innerText.trim()).filter(Boolean);
-  const length = paragraphs.reduce((size, p) => size + p.length, 0);
-  if (paragraphs.length < 3 || paragraphs.length > 3000 || length < 400 || length > 150000) return null;
+  if (!valid(paragraphs)) return null;
   const meta = parser.extractPageMetadata();
   if (meta.isChapterPage === false || meta.autoProgressReady === false) return null;
   const next = Array.from(document.links).find((a) => visible(a) &&
@@ -96,7 +95,11 @@ async function withLightpanda(run) {
   }
 }
 
-const extract = (selector) => `(${readProse.toString()})(${JSON.stringify(selector)})`;
+// The page runs in a different process. Serialize the same self-contained
+// prose validator used by the renderer and API at their trust boundaries.
+export function extractionScript(selector) {
+  return `(${readProse})(${JSON.stringify(selector)}, ${hasProse})`;
+}
 
 export async function checkLightpanda() {
   await withLightpanda(async (_send, evaluate) => {
@@ -106,8 +109,10 @@ export async function checkLightpanda() {
         readerRoot: (root) => root.querySelector("article"),
         extractPageMetadata: () => ({ lastReadChapterLabel: "Chapter 1" })
       }; true`);
-    const result = await evaluate(extract("p"));
-    if (result?.paragraphs.length !== 3 || result.label !== "Chapter 1") throw new Error("Lightpanda check failed");
+    const result = await evaluate(extractionScript("p"));
+    if (result?.paragraphs.length !== 3 || result.paragraphs.some(text => text !== line.trim())) {
+      throw new Error("Lightpanda failed to extract the visible chapter text");
+    }
   });
 }
 
@@ -161,8 +166,9 @@ export async function renderChapter(chapter) {
     await send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
     await send("Page.addScriptToEvaluateOnNewDocument", { source: files.join("\n;\n") });
     await send("Page.navigate", { url: chapter });
+    const script = extractionScript(site.kindleReader.paragraphs);
     for (let attempt = 0; attempt < 48 && !failed; ++attempt) {
-      const result = await evaluate(`location.href === ${JSON.stringify(chapter)} && ${extract(site.kindleReader.paragraphs)}`);
+      const result = await evaluate(`location.href === ${JSON.stringify(chapter)} && ${script}`);
       if (result) return result;
       await delay(300);
     }

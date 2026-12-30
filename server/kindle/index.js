@@ -1,6 +1,6 @@
 import { registerReader } from "./reader.js";
 import { kindleSessions } from "./session.js";
-import { addChapterCounts, browse, editDraft, saveEdit } from "./library.js";
+import { addChapterCounts, loadLibrary, editDraft, saveEdit } from "./library.js";
 import { details, page, pairing, shelf, welcome } from "./views.js";
 
 export async function registerKindle(app, { database, sites, renderChapter, ...auth }) {
@@ -76,10 +76,9 @@ export async function registerKindle(app, { database, sites, renderChapter, ...a
     return reply.redirect("/kindle", 303);
   });
 
-  const forget = renderChapter && registerReader(app, route, database, renderChapter);
+  if (renderChapter) registerReader(app, route, database, renderChapter);
   app.post("/kindle/logout", route, async (req, reply) => {
     await sessions.end(reply, req.kindle, req.body.all === "1");
-    forget?.(req.kindle);
     return reply.redirect("/kindle", 303);
   });
 
@@ -88,8 +87,7 @@ export async function registerKindle(app, { database, sites, renderChapter, ...a
     const session = req.kindle;
     if (!session) return welcome();
     if (session.grant) return pairing(session);
-    const { rows: [row] } = await database.query("SELECT state, sequence FROM sync_states WHERE subject = $1", [session.subject]);
-    const model = browse(row?.state || { novels: {} }, req.query);
+    const { row, model } = await loadLibrary(database, session.subject, req.query);
     if (req.query.book && !model.book) {
       return reply.code(404).send(page('<h1>Book unavailable</h1><a href="/kindle">Back to library</a>', session));
     }

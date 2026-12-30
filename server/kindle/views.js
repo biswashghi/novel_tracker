@@ -57,22 +57,24 @@ export function pairing(session, pending = false) {
     ${button("logout", "Cancel", session, "plain")}</section>`);
 }
 
-function external(url, text, style = "") {
+// Historical entries have no navigation token. Only offer direct links
+// there if the site itself works in the Kindle browser.
+function destination(url, session) {
   const safe = webUrl(url);
-  const site = siteForUrl(safe);
-  if (site?.kindleCompatible === false && !site.kindleReader) return escape(text);
-  return safe ? `<a class="${style}" rel="noreferrer" href="${escape(safe)}">${escape(text)}</a>` : "Link unavailable";
+  if (!safe) return { action: "invalid" };
+  if (siteForUrl(safe)?.kindleCompatible !== false) return { action: "open", url: safe };
+  return { action: session?.readerEnabled && chapterUrl(safe) ? "read" : "unsupported" };
 }
 
-function openButton(url, text, style, session, book, filters) {
-  if (siteForUrl(webUrl(url))?.kindleCompatible === false) {
-    if (session?.readerEnabled && chapterUrl(url)) {
-      return `<form method="post" action="${href(filters, "/kindle/read")}">
-        ${field("csrf", session.csrf)}${field("book", book)}<button class="${style}">Read</button></form>`;
-    }
-    return '<strong class="hint">Not supported</strong>';
+function readingLink(value, text, style = "", session, book, filters) {
+  const { action, url } = destination(value, session);
+  if (action === "invalid") return "Link unavailable";
+  if (action === "read") {
+    return `<form method="post" action="${href(filters, "/kindle/read")}">
+      ${field("csrf", session.csrf)}${field("book", book)}<button class="${style}">Read</button></form>`;
   }
-  return external(url, text, style);
+  if (action === "unsupported") return session ? '<strong class="hint">Not supported</strong>' : escape(text);
+  return `<a class="${style}" rel="noreferrer" href="${escape(url)}">${escape(text)}</a>`;
 }
 
 function fresh(work) {
@@ -89,7 +91,7 @@ function row(work, filters, firstActive, session) {
     ${status ? " · " + status : ""} ${fresh(work)}</span>
     <strong dir="auto">${escape(work.title)}</strong>
     <span class="chapter" dir="auto">${escape(label || "Saved page")}</span></a>
-    ${openButton(url, "Open ↗", resume ? "btn solid" : "btn", session, work.id, filters)}</li>`;
+    ${readingLink(url, "Open ↗", resume ? "btn solid" : "btn", session, work.id, filters)}</li>`;
 }
 
 export function shelf(model, session) {
@@ -98,8 +100,8 @@ export function shelf(model, session) {
   const filtered = q || status !== "all";
   const firstActive = items.find((work) => {
     if (work.status !== "active") return false;
-    const url = webUrl(resumePoint(work.continueFrom).url);
-    return url && (siteForUrl(url)?.kindleCompatible !== false || (session.readerEnabled && chapterUrl(url)));
+    const { action } = destination(resumePoint(work.continueFrom).url, session);
+    return action === "open" || action === "read";
   });
   const nav = (target, text) => target < 1 || target > pages ? "<span></span>" :
     `<a class="btn" href="${href({ ...filters, page: target })}">${text}</a>`;
@@ -135,9 +137,9 @@ export function details(model, session, row, query) {
     ${query.saved === "1" ? '<p class="notice">Saved to your library.</p>' : ""}
     <h1 dir="auto">${escape(book.title)}</h1>
     <p>${escape(current.sourceSite)} · ${escape(label || "Saved page")} ${fresh(book)}</p>
-    ${openButton(url, "Open saved page ↗", "btn solid", session, book.id, filters)}
+    ${readingLink(url, "Open saved page ↗", "btn solid", session, book.id, filters)}
     ${book.linked.length ? `<p>Other sources · ${book.group.filter((item) => item !== current)
-      .map((item) => external(resumePoint(item).url, item.sourceSite)).join(" · ")}</p>` : ""}
+      .map((item) => readingLink(resumePoint(item).url, item.sourceSite)).join(" · ")}</p>` : ""}
     ${book.notes ? `<p class="notes">${escape(book.notes)}</p>` : ""}
     <h2>Reading status</h2>
     <form method="post" action="${edit}">${hidden}${field("id", book.id)}${field("action", "status")}
@@ -152,7 +154,7 @@ export function details(model, session, row, query) {
     <h2>Reading history</h2>
     ${history.length ? `<ul>${history.slice(offset, offset + 10).map((event) =>
       `<li><div><span class="kicker">${escape(event.site)} · ${escape(event.readAt.slice(0, 10))}</span>
-      ${external(event.url, event.label || "Open chapter")}</div></li>`).join("")}</ul>` : "<p>No chapters recorded yet.</p>"}
+      ${readingLink(event.url, event.label || "Open chapter")}</div></li>`).join("")}</ul>` : "<p>No chapters recorded yet.</p>"}
     <nav>${offset ? `<a href="${href({ ...base, offset: offset - 10 })}">Newer</a>` : ""}
     ${offset + 10 < history.length ? `<a href="${href({ ...base, offset: offset + 10 })}">Older</a>` : ""}</nav>`, session);
 }

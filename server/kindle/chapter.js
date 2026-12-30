@@ -1,5 +1,8 @@
 import { siteForUrl } from "../../src/sites/index.js";
 
+export const MAX_RENDER_BYTES = 1_500_000;
+const PAGE_CHARACTERS = 780;
+
 // Only the canonical public path goes to the renderer. Never forward
 // fragments, query tokens or credentials from a synced bookmark.
 export function chapterUrl(value) {
@@ -34,9 +37,9 @@ export function paginate(paragraphs) {
     const chars = Array.from(text);
     let start = 0;
     while (start < chars.length) {
-      if (remaining < Math.min(chars.length - start, 780)) {
+      if (remaining < Math.min(chars.length - start, PAGE_CHARACTERS)) {
         pages.push([]);
-        remaining = 780;
+        remaining = PAGE_CHARACTERS;
       }
       let end = Math.min(start + remaining, chars.length);
       if (end < chars.length) {

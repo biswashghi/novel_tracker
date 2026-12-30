@@ -60,11 +60,11 @@ Only Konkon and BornToBeNovel offer **Read** for public text chapters. A blocked
 
 Production Compose runs the API, renderer and outbound proxy from the same API image. Its [Dockerfile](../server/Dockerfile) copies a digest-pinned Lightpanda 1.0.11 binary. The [renderer](../server/kindle/renderer.js) has no database credentials or route to the internet. Its [proxy](../server/kindle/egress.js) allows HTTPS only to registered public reader hosts. Only the validated URL goes to the renderer. An isolated process controls Lightpanda over loopback, then exits to release the source page, scripts and request buffers. Extraction failure leaves the bookmark untouched. There is no fallback engine.
 
-The deployment workflow runs a JavaScript and prose extraction check without network access. The renderer repeats it before reporting ready. To check a locally built Linux API image, run
+PR validation and deployment both run a JavaScript and prose extraction check without network access. The renderer repeats it before reporting ready. To check a locally built Linux API image, run
 
 ```sh
 docker build -f server/Dockerfile -t novel-tracker-api:local .
-docker run --rm --init --network none novel-tracker-api:local node server/kindle/renderer.js --check
+NOVEL_API_IMAGE=novel-tracker-api:local make check-kindle-renderer
 ```
 
 Production sets `KINDLE_READER_ENABLED=1` and waits for renderer readiness. The ordinary local library defaults to off. Enable the reader only alongside the two private services in [production Compose](../compose.production.yml).

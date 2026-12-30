@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { paginate } from "../../server/kindle/chapter.js";
-import { readProse } from "../../server/kindle/lightpanda.js";
+import { extractionScript } from "../../server/kindle/lightpanda.js";
+import { siteForUrl, siteParserFiles } from "../../src/sites/index.js";
+import { readerFixture } from "../sites/reader-fixture.js";
 import { readerPage } from "../../server/kindle/views.js";
 
 const paragraphs = [
@@ -21,24 +23,19 @@ async function openReader(browser, text = paragraphs) {
     source: "BornToBeNovel", book: "example", pages: paginate(text), filters: {}, next: "token"
   };
   const posts = [];
-  await page.route("https://reader.test/**", (route) => {
-    if (route.request().url() === "https://reader.test/kindle") {
-      return route.fulfill({ contentType: "text/html", body: '<form method="post" action="/kindle/read"><button>Read</button></form>' });
-    }
-    posts.push({ method: route.request().method(), fields: Object.fromEntries(new URLSearchParams(route.request().postData())) });
-    const fields = posts.at(-1).fields;
-    const current = fields.next === chapter.next ? {
-      ...chapter, next: null, label: "Chapter 7 · Across the Bay",
-      large: fields.size === "large", pages: [["The lamp had gone out."]]
-    } : chapter;
+  await page.route("**/*", route => {
+    const request = route.request();
+    const initial = request.url() === "https://reader.test/chapter";
+    if (!initial) posts.push({
+      path: new URL(request.url()).pathname, method: request.method(),
+      fields: Object.fromEntries(new URLSearchParams(request.postData()))
+    });
     return route.fulfill({
       contentType: "text/html; charset=utf-8",
-      headers: { "cache-control": "private, no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'" },
-      body: readerPage(current, { csrf: "sample" })
+      body: initial ? readerPage(chapter, { csrf: "sample" }) : ""
     });
   });
-  await page.goto("https://reader.test/kindle");
-  await page.getByRole("button", { name: "Read" }).click();
+  await page.goto("https://reader.test/chapter");
   await expect(page.locator("article:visible")).toContainText(text[0]);
   await page.context().setOffline(true);
   return { page, posts };
@@ -63,16 +60,13 @@ test("the Kindle turns pages and changes type offline, then submits only the nex
   await page.getByRole("link", { name: "Next →" }).click();
   await expect(current).toContainText(paragraphs.at(-1));
   await expect(page.locator(".reader header")).toBeInViewport();
-  expect(posts).toEqual([{ method: "POST", fields: {} }]);
+  expect(posts).toHaveLength(0);
   await page.context().setOffline(false);
   await page.getByRole("button", { name: "Next chapter & save" }).click();
-  await expect(page.locator(".reader .book")).toContainText("Chapter 7 · Across the Bay");
-  await expect(current).toHaveText("The lamp had gone out.");
-  await expect(page.getByText("A− Smaller")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Book details" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Next chapter & save" })).toHaveCount(0);
-  expect(posts).toHaveLength(2);
-  expect(posts[1]).toEqual({ method: "POST", fields: { csrf: "sample", next: "token", size: "large" } });
+  await page.waitForURL("https://reader.test/kindle/read**");
+  expect(posts).toEqual([{
+    path: "/kindle/read", method: "POST", fields: { csrf: "sample", next: "token", size: "large" }
+  }]);
   await page.close();
 });
 
@@ -87,23 +81,30 @@ test("a long chapter stays in reading order with one visible page and no more re
     await expect(page.locator("nav:visible")).toContainText(`${target} / ${count}`);
     await expect(page.locator("article:visible")).toHaveCount(1);
   }
-  expect(posts).toHaveLength(1);
+  expect(posts).toHaveLength(0);
   await page.close();
 });
 
-test("the source browser extracts visible reader paragraphs and ignores the rest of the page", async ({ page }) => {
-  await page.setContent(`<p>Site introduction</p><main><p hidden>Hidden</p><aside><p>Ad</p></aside>
-    ${paragraphs.map((text) => `<p>${text}</p>`).join("")}</main>
-    <nav><a href="https://example.test/book/2">Next</a></nav>`);
-  await page.evaluate(() => {
-    globalThis.NovelTrackerPageMetadata = {
-      readerRoot: (root) => root.querySelector("main") || root,
-      extractPageMetadata: () => ({ lastReadChapterLabel: "Chapter 1", novelHomeUrl: "https://example.test/book" })
-    };
+for (const host of ["borntobenovel.com", "konkon.ink"]) {
+  test(host + " extracts visible prose and the next link using its real parser", async ({ page }) => {
+    const site = siteForUrl("https://" + host);
+    const fixture = await readerFixture(site);
+    const content = `<p hidden>Hidden</p><aside><p>Ad</p></aside>${paragraphs.map(text => `<p>${text}</p>`).join("")}`;
+    const body = `<!doctype html><meta charset="utf-8"><p>Site introduction</p>${fixture.header.replaceAll("{n}", "1")}
+      ${fixture.reader.replace("{body}", content)}
+      <nav><a href="${fixture.chapter(2)}">Next</a></nav>`;
+    await page.route("**/*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body }));
+    await page.goto(fixture.chapter(1));
+    for (const path of siteParserFiles([site])) await page.addScriptTag({ path: "src/" + path });
+    const script = extractionScript(site.kindleReader.paragraphs);
+    const result = await page.evaluate(script);
+    expect(result.paragraphs).toEqual(paragraphs);
+    expect(result.next).toBe(fixture.chapter(2));
+    expect(result.home).toBe(fixture.homeUrl);
+    await page.evaluate(() => {
+      const root = globalThis.NovelTrackerPageMetadata.readerRoot(document, new URL(location.href));
+      root.replaceWith(...root.children);
+    });
+    expect(await page.evaluate(script)).toBeNull();
   });
-  const result = await page.evaluate(readProse, "p");
-  expect(result.paragraphs).toEqual(paragraphs);
-  expect(result.next).toBe("https://example.test/book/2");
-  await page.evaluate(() => document.querySelector("main").replaceWith(...document.querySelector("main").children));
-  expect(await page.evaluate(readProse, "p")).toBeNull();
-});
+}

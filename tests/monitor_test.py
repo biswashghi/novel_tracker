@@ -14,9 +14,24 @@ import monitor
 
 if "--compose" in sys.argv:
     sys.argv.remove("--compose")
-    PROBES = {key: service.get("healthcheck") for key, service in json.load(sys.stdin)["services"].items()}
+    COMPOSE = json.load(sys.stdin)
+    SERVICES = COMPOSE["services"]
+    PROBES = {key: service.get("healthcheck") for key, service in SERVICES.items()}
 
     class ProbeTest(unittest.TestCase):
+        def test_reader_isolation(self):
+            api = SERVICES["api"]
+            self.assertEqual(api["environment"]["KINDLE_READER_ENABLED"], "1")
+            self.assertEqual(api["depends_on"]["renderer"]["condition"], "service_healthy")
+            self.assertTrue(COMPOSE["networks"]["reader"]["internal"])
+            self.assertEqual(set(SERVICES["renderer"]["networks"]), {"reader"})
+            for name in ("renderer", "egress"):
+                service = SERVICES[name]
+                self.assertEqual(service["image"], api["image"])
+                self.assertFalse(service.get("ports"))
+                self.assertNotIn("private", service["networks"])
+                self.assertNotIn("DATABASE_URL", service.get("environment", {}))
+
         def test_production_probes(self):
             for service, command in (("postgres", ["CMD", "pg_isready"]), ("api", ["CMD", "busybox", "wget"])):
                 with self.subTest(service=service):

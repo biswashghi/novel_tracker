@@ -203,7 +203,7 @@ verify_public() {
     readiness="$(curl -fsS --retry 6 --retry-delay 5 "https://${API_DOMAIN}/ready")" &&
       grep -Fq "\"commit\":\"${RELEASE_SHA}\"" <<<"$readiness" &&
       curl -fsS --retry 3 -D - -o /dev/null "https://${API_DOMAIN}/kindle" |
-        grep -i '^x-kindle-engine: lightpanda' >/dev/null &&
+        grep -i '^x-kindle-engine:[[:space:]]*lightpanda[[:space:]]*$' >/dev/null &&
       curl -fsS --retry 6 --retry-delay 5 \
         "https://${AUTH_DOMAIN}/realms/novel-tracker/.well-known/openid-configuration" >/dev/null
   fi
