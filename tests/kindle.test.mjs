@@ -37,8 +37,8 @@ test("server-rendered Kindle login rotates sessions, checks grants and scopes ac
     .setIssuer(issuer).setAudience(clientId).setExpirationTime("5m").sign(privateKey);
   const state = createSyncState();
   add(state, "private book", {
-    novelHomeUrl: "https://chikari.moe/novels/demo",
-    event: { id: "start", url: "https://chikari.moe/novels/demo/1", label: "Chapter 1" }
+    novelHomeUrl: "https://borntobenovel.com/novel/demo",
+    event: { id: "start", url: "https://borntobenovel.com/novel/demo/chapters/ch-1", label: "Chapter 1" }
   });
   let polls = 0;
   const app = Fastify();
@@ -286,8 +286,8 @@ databaseTest("remembered Kindles renew online, survive restarts and expire or re
   let subject = "alice";
   const state = createSyncState();
   add(state, "private book", {
-    novelHomeUrl: "https://chikari.moe/novels/demo",
-    event: { id: "start", url: "https://chikari.moe/novels/demo/1", label: "Chapter 1" }
+    novelHomeUrl: "https://borntobenovel.com/novel/demo",
+    event: { id: "start", url: "https://borntobenovel.com/novel/demo/chapters/ch-1", label: "Chapter 1" }
   });
   await database.query("INSERT INTO sync_states (subject, state) VALUES ('alice', $1)", [state]);
 

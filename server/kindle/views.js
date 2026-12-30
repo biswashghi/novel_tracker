@@ -59,6 +59,8 @@ export function pairing(session, pending = false) {
 
 function external(url, text, style = "") {
   const safe = webUrl(url);
+  const site = siteForUrl(safe);
+  if (site?.kindleCompatible === false && !site.kindleReader) return escape(text);
   return safe ? `<a class="${style}" rel="noreferrer" href="${escape(safe)}">${escape(text)}</a>` : "Link unavailable";
 }
 
@@ -68,7 +70,7 @@ function openButton(url, text, style, session, book, filters) {
       return `<form method="post" action="${href(filters, "/kindle/read")}">
         ${field("csrf", session.csrf)}${field("book", book)}<button class="${style}">Read</button></form>`;
     }
-    return '<strong class="hint">Not compatible</strong>';
+    return '<strong class="hint">Not supported</strong>';
   }
   return external(url, text, style);
 }
@@ -94,7 +96,11 @@ export function shelf(model, session) {
   const { filters, items, total, count, pages } = model;
   const { q, status, sort, page: number } = filters;
   const filtered = q || status !== "all";
-  const firstActive = items.find((work) => work.status === "active");
+  const firstActive = items.find((work) => {
+    if (work.status !== "active") return false;
+    const url = webUrl(resumePoint(work.continueFrom).url);
+    return url && (siteForUrl(url)?.kindleCompatible !== false || (session.readerEnabled && chapterUrl(url)));
+  });
   const nav = (target, text) => target < 1 || target > pages ? "<span></span>" :
     `<a class="btn" href="${href({ ...filters, page: target })}">${text}</a>`;
   return page(`<div class="line"><h1>Library <small>${filtered ? count + " of " : ""}${total}</small></h1>

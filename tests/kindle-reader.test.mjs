@@ -2,25 +2,25 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
 import { chapterUrl, chapterWork, hasProse, nextChapter, paginate } from "../server/kindle/chapter.js";
-import { allowRequest, buttonDestination, renderChapter } from "../server/kindle/lightpanda.js";
+import { allowRequest, renderChapter } from "../server/kindle/lightpanda.js";
 import { registerReader } from "../server/kindle/reader.js";
 import { browse } from "../server/kindle/library.js";
 import { details, shelf } from "../server/kindle/views.js";
-import { siteForUrl } from "../src/sites/index.js";
+import { SITES, siteForUrl } from "../src/sites/index.js";
 import { createSyncState, createLocalMutation, applyMutationInPlace } from "../src/lib/sync-core.js";
 import { databaseTest } from "./fixtures/database.js";
 
-const home = "https://chikari.moe/novels/test";
-const url = home + "/1";
-const next = home + "/2";
+const home = "https://borntobenovel.com/novel/test";
+const url = home + "/chapters/ch-1";
+const next = home + "/chapters/ch-2";
 const paragraphs = ["<script>alert(1)</script>", "Once upon a time. ".repeat(32).trim(), "Water & stone. ".repeat(35).trim()];
 const prose = () => ({ paragraphs: [...paragraphs], home, next, label: "Chapter <1>" });
 
 for (const link of [
-  home, "http://chikari.moe/novels/test/1", "https://chikari.moe/series/test/1",
-  "https://chikari.moe:444/novels/test/1", "https://user@chikari.moe/novels/test/1",
-  "https://chikari.moe/novels/test%2Fbad/1", "https://bad.chikari.moe/novels/test/1",
-  "https://chikari.moe.other.test/novels/test/1", "https://127.0.0.1/novels/test/1"
+  home, "http://borntobenovel.com/novel/test/chapters/ch-1", "https://borntobenovel.com/series/test/1",
+  "https://borntobenovel.com:444/novel/test/chapters/ch-1", "https://user@borntobenovel.com/novel/test/chapters/ch-1",
+  "https://borntobenovel.com/novel/test%2Fbad/chapters/ch-1", "https://bad.borntobenovel.com/novel/test/chapters/ch-1",
+  "https://borntobenovel.com.other.test/novel/test/chapters/ch-1", "https://127.0.0.1/novel/test/chapters/ch-1"
 ]) {
   test("reader refuses " + link, async () => {
     assert.equal(chapterUrl(link), "");
@@ -32,18 +32,18 @@ test("the renderer sees only a chapter path and cannot follow a different book o
   assert.equal(chapterUrl(url + "?token=private#fragment"), url);
   const work = chapterWork(url, "");
   assert.equal(nextChapter(url, work, next), next);
-  assert.equal(nextChapter(url, work, "https://chikari.moe/novels/other/2"), "");
+  assert.equal(nextChapter(url, work, "https://borntobenovel.com/novel/other/chapters/ch-2"), "");
   assert.equal(nextChapter(url, work, "https://konkon.ink/read/chapter/7/text"), "");
   assert.equal(nextChapter(url, work, url), "");
 });
 
 for (const [target, type, method, allowed] of [
   [url, "document", "GET", true], [next, "document", "GET", false],
-  ["https://chikari.moe/s/g", "fetch", "POST", true], [url, "xhr", "POST", false],
-  ["https://chikari.moe/image", "image", "GET", false],
+  ["https://borntobenovel.com/s/g", "fetch", "POST", false], [url, "xhr", "POST", false],
+  ["https://borntobenovel.com/image", "image", "GET", false],
   ["https://localhost/admin", "fetch", "GET", false],
-  ["https://chikari.moe.other.test/app.js", "script", "GET", false],
-  ["https://chikari.moe/app.js", "script", "GET", true]
+  ["https://borntobenovel.com.other.test/app.js", "script", "GET", false],
+  ["https://borntobenovel.com/app.js", "script", "GET", true]
 ]) {
   test(`anonymous renderer request policy for ${method} ${type} ${target}`, () => {
     assert.equal(allowRequest(siteForUrl(url), url, { url: target, method }, type), allowed);
@@ -73,11 +73,43 @@ test("eligible saved chapters offer the reader on both shelf and details only wh
   const state = library();
   const model = browse(state, { book: "book" });
   const session = { readerEnabled: true, csrf: "token" };
-  assert.match(shelf(model, {}), /Not compatible/);
+  assert.match(shelf(model, {}), /Not supported/);
   assert.match(shelf(model, session), />Read<\/button>/);
   assert.match(details(model, session, { state, sequence: 0 }, {}), />Read<\/button>/);
-  assert.match(shelf(browse(library("https://chikari.moe/series/test/1"), {}), session), /Not compatible/);
+  assert.match(shelf(browse(library("https://borntobenovel.com/series/test/1"), {}), session), /Not supported/);
 });
+
+test("only Konkon and BornToBeNovel use the Kindle reader", () => {
+  assert.deepEqual(SITES.filter(site => site.kindleReader).map(site => site.id).sort(), ["borntobenovel", "konkon"]);
+  for (const link of [url, "https://konkon.ink/read/chapter/234/first"]) {
+    const state = library(link);
+    const model = browse(state, { book: "book" });
+    const session = { readerEnabled: true, csrf: "token" };
+    for (const html of [shelf(model, session), details(model, session, { state }, {})]) {
+      assert.match(html, />Read<\/button>/);
+      assert.doesNotMatch(html, /Not supported/);
+    }
+  }
+});
+
+for (const link of ["https://chikari.moe/novels/test/1", "https://chikari.moe/series/test/1",
+  "https://wtr-lab.com/en/novel/123/test-book/chapter-2"]) {
+  test("unsupported Kindle bookmark stays editable without offering a reader for " + link, async (t) => {
+    const state = library(link);
+    const model = browse(state, { book: "book" });
+    const session = { readerEnabled: true, csrf: "token" };
+    const detail = details(model, session, { state }, {});
+    for (const html of [shelf(model, session), detail]) {
+      assert.match(html, />Not supported</);
+      assert.doesNotMatch(html, />Read<\/button>|Continue reading|href="https:|action="\/kindle\/read/);
+    }
+    assert.ok(detail.includes('value="' + link + '"'));
+    assert.equal(chapterUrl(link), "");
+    assert.equal(await renderChapter(link), null);
+    const { post } = setup(t, async () => assert.fail("unexpected render"), snapshot(state));
+    assert.equal((await post({ book: "book" })).statusCode, 400);
+  });
+}
 
 function snapshot(state) {
   return { query: async () => ({ rows: [{ state, sequence: 0 }] }) };
@@ -110,7 +142,7 @@ test("Read returns every escaped page once and retains only next-chapter metadat
   assert.equal(opened.statusCode, 200);
   assert.equal(opened.headers.location, undefined);
   assert.match(opened.body, /&lt;script&gt;/);
-  assert.doesNotMatch(opened.body, /<script|href="[^"]*kindle\/read|https:\/\/chikari/);
+  assert.doesNotMatch(opened.body, /<script|href="[^"]*kindle\/read|https:\/\/borntobenovel/);
   assert.equal(opened.body.match(/Water &amp; stone/g).length, 35);
   assert.match(opened.body, /href="#p2"/);
   assert.match(opened.body, /href="#p1"/);
@@ -201,21 +233,8 @@ databaseTest("a bookmark moved by another device cancels Next before requesting 
   await pool.query("INSERT INTO sync_states(subject, state) VALUES ('alice', $1)", [library()]);
   const { post } = setup(t, async (link) => { calls.push(link); return prose(); }, pool);
   const id = await openChapter(post);
-  await pool.query("UPDATE sync_states SET state = $1, sequence = sequence + 1 WHERE subject='alice'", [library(home + "/3")]);
+  await pool.query("UPDATE sync_states SET state = $1, sequence = sequence + 1 WHERE subject='alice'", [library(home + "/chapters/ch-3")]);
   assert.equal((await post({ next: id })).statusCode, 409);
   assert.deepEqual(calls, [url]);
   assert.equal((await pool.query("SELECT * FROM sync_mutations")).rowCount, 0);
-});
-
-test("button navigation uses the observed same-book destination and rejects unexpected chapter changes", async () => {
-  const current = "https://wtr-lab.com/en/novel/123/book/chapter-2";
-  const destination = current.replace("chapter-2", "chapter-3");
-  const resolve = (href) => buttonDestination(siteForUrl(current), current,
-    async (expression) => expression === "location.href" ? href : "chapter-3");
-  assert.equal(await resolve(destination + "?key=ignored#p1"), destination);
-  for (const invalid of [
-    destination.replace("/123/", "/321/"), destination.replace("wtr-lab.com", "example.com"),
-    destination.replace("chapter-3", "chapter-4"), current.replace("chapter-2", "chapter-1"),
-    current + "#section", "https://wtr-lab.com/login"
-  ]) assert.equal(await resolve(invalid), undefined);
 });

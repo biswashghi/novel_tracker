@@ -41,11 +41,11 @@ test("Kindle pairs without JavaScript and sends a manual bookmark back through s
     // stored source name did not change. Exercise the built API image.
     const chikari = "https://chikari.moe/novels/" + id + "/3";
     await saveKindleBookmark(kindle, "Chapter 3", chikari);
-    await expect(kindle.getByText("Not compatible", { exact: true })).toBeVisible();
+    await expect(kindle.getByText("Not supported", { exact: true })).toBeVisible();
     await expect(kindle.getByText("Open saved page")).toHaveCount(0);
     await expect(kindle.getByLabel("Chapter URL")).toHaveValue(chikari);
     await kindle.getByRole("link", { name: "← Library", exact: true }).click();
-    await expect(kindle.locator("li").filter({ hasText: id })).toContainText("Not compatible");
+    await expect(kindle.locator("li").filter({ hasText: id })).toContainText("Not supported");
     await expect(kindle.getByText("Open ↗")).toHaveCount(0);
     await kindle.getByText("Sign out", { exact: true }).click();
     await expect(kindle.getByText("Sign in with phone")).toBeVisible();

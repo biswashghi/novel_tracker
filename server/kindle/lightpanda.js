@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { readFile } from "node:fs/promises";
 import { siteForUrl, siteParserFiles } from "../../src/sites/index.js";
 import { spawn } from "node:child_process";
-import { chapterUrl, chapterWork, nextChapter } from "./chapter.js";
+import { chapterUrl } from "./chapter.js";
 
 export function allowRequest(site, chapter, request, type) {
   const url = new URL(request.url);
@@ -10,8 +10,7 @@ export function allowRequest(site, chapter, request, type) {
   if (url.protocol !== "https:" || url.port || url.username || url.password ||
       (!site.hosts.includes(url.hostname) && url.hostname !== site.kindleReader.apiHost)) return false;
   if (!["script", "stylesheet", "xhr", "fetch"].includes(type)) return false;
-  return request.method === "GET" || (request.method === "POST" &&
-    url.origin === new URL(chapter).origin && url.pathname === site.kindleReader.post);
+  return request.method === "GET";
 }
 
 // Runs in the anonymous source page. Return text only, never its HTML.
@@ -120,7 +119,7 @@ async function fetchResource(request) {
     if (/^(accept|content-type|origin|referer|user-agent|accept-language)$/i.test(name)) headers.set(name, value);
   }
   const res = await fetch(request.url, {
-    method: request.method, headers, body: request.postData, redirect: "error", signal: AbortSignal.timeout(8000)
+    headers, redirect: "error", signal: AbortSignal.timeout(8000)
   });
   if (!res.ok || !res.body) throw new Error("Source unavailable");
   const chunks = [];
@@ -134,21 +133,6 @@ async function fetchResource(request) {
     !["content-encoding", "content-length", "transfer-encoding", "set-cookie"].includes(name))
     .map(([name, value]) => ({ name, value }));
   return { responseCode: res.status, responseHeaders, body: Buffer.concat(chunks).toString("base64") };
-}
-
-// A button can update the URL asynchronously. Use the actual destination
-// only if it matches both the site's expected chapter ID and the same work.
-export async function buttonDestination(site, chapter, evaluate) {
-  const expected = await evaluate(`location.href === ${JSON.stringify(chapter)} && (${site.kindleReader.clickNext.toString()})()`);
-  if (!expected) return;
-  for (let attempt = 0; attempt < 15; attempt++) {
-    const href = await evaluate("location.href");
-    if (href && href !== chapter) {
-      const next = nextChapter(chapter, chapterWork(chapter), href);
-      return next && site.identity.chapter(next) === expected ? next : undefined;
-    }
-    await delay(100);
-  }
 }
 
 export async function renderChapter(chapter) {
@@ -179,13 +163,7 @@ export async function renderChapter(chapter) {
     await send("Page.navigate", { url: chapter });
     for (let attempt = 0; attempt < 48 && !failed; ++attempt) {
       const result = await evaluate(`location.href === ${JSON.stringify(chapter)} && ${extract(site.kindleReader.paragraphs)}`);
-      if (result) {
-        if (!result.next && site.kindleReader.clickNext) {
-          // Navigation is optional. Never discard a readable chapter if it fails.
-          result.next = await buttonDestination(site, chapter, evaluate).catch(() => undefined);
-        }
-        return result;
-      }
+      if (result) return result;
       await delay(300);
     }
     return null;

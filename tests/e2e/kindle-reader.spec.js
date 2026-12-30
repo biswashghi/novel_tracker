@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { paginate } from "../../server/kindle/chapter.js";
-import wtr from "../../src/sites/wtrlab/site.js";
-import { buttonDestination, readProse } from "../../server/kindle/lightpanda.js";
+import { readProse } from "../../server/kindle/lightpanda.js";
 import { readerPage } from "../../server/kindle/views.js";
 
 const paragraphs = [
@@ -19,7 +18,7 @@ async function openReader(browser, text = paragraphs) {
   const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 600, height: 800 } });
   const chapter = {
     title: "The Cartographer’s Daughter", label: "Chapter 6 · The Missing Island",
-    source: "Chikari", book: "example", pages: paginate(text), filters: {}, next: "token"
+    source: "BornToBeNovel", book: "example", pages: paginate(text), filters: {}, next: "token"
   };
   const posts = [];
   await page.route("https://reader.test/**", (route) => {
@@ -107,31 +106,4 @@ test("the source browser extracts visible reader paragraphs and ignores the rest
   expect(result.next).toBe("https://example.test/book/2");
   await page.evaluate(() => document.querySelector("main").replaceWith(...document.querySelector("main").children));
   expect(await page.evaluate(readProse, "p")).toBeNull();
-});
-
-test("WTR-LAB clicks one matching counter and ignores disabled, stale and unrelated Next buttons", async ({ page }) => {
-  const url = "https://wtr-lab.com/en/novel/123/test-book/chapter-2";
-  const toolbar = (count, attrs = "") => `<div><button>Prev</button><div class="chapter-status">
-      <small><span>Ch. ${count}</span></small><small class="percent"><span>0.7%</span></small></div>
-    <button type="button" ${attrs}>Next</button></div>`;
-  await page.route("https://wtr-lab.com/**", (route) => route.fulfill({
-    contentType: "text/html",
-    body: `<div id="tracker-2" class="chapter-tracker active"></div>
-      <button type="button">Next</button>
-      ${toolbar("2 / 20", "hidden")}${toolbar("2 / 20", "disabled")}${toolbar("2 / 20", 'aria-disabled="true"')}
-      ${toolbar("1 / 20")}${toolbar("2 / 2")}${toolbar("2 / 285", 'id="correct"')}${toolbar("2 / 2850")}
-      <script>
-        window.clicks = [];
-        document.addEventListener("click", (event) => {
-          window.clicks.push(event.target.id);
-          setTimeout(() => history.pushState({}, "", "chapter-3"), 30);
-        });
-      </script>`
-  }));
-  await page.goto(url);
-  const evaluate = (expression) => page.evaluate(expression);
-  expect(await buttonDestination(wtr, url, evaluate)).toBe(url.replace("chapter-2", "chapter-3"));
-  expect(await page.evaluate(() => window.clicks)).toEqual(["correct"]);
-  expect(await buttonDestination(wtr, page.url(), evaluate)).toBeUndefined();
-  expect(await page.evaluate(() => window.clicks)).toEqual(["correct"]);
 });

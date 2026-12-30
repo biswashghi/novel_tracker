@@ -19,7 +19,7 @@ This is an online library. It does not download books, install an extension or t
 
 ## Reader compatibility
 
-By default, for a confirmed incompatible destination, the shelf and saved-page buttons show **Not compatible**. The saved URL, history, status and bookmark editor stay available. This follows the destination host, including an edited link or a linked book's current source.
+Chikari and WTR-LAB show **Not supported** on the shelf and book details. The saved URL, history, status and bookmark editor stay available. This follows the destination host, including an edited link or a linked book's current source.
 
 On a push to main that changes site adapters, the live site workflow compares the previous and current `SITES` registries. Each new ID gets one `npm run scan:kindle -- <site-id>` run and its own HTML and JSON artifact. Editing or reordering existing sites, scheduled checks and manual workflow dispatches do not start scans. If a job fails, rerun it from the same push. Completed report artifacts for that run prevent duplicate scans. The runner uses sandboxed Chrome Stable. If the previous registry is unavailable, the comparison fails without scanning all sites.
 
@@ -29,10 +29,10 @@ Review the report before changing an adapter. The browser replay estimates suppo
 
 When enabled, **Read** opens an eligible saved chapter in the library. The Kindle receives the whole chapter in a single HTML document. Once it has loaded, **Prev**, **Next** and the text-size control work without Wi-Fi or JavaScript. CSS shows one section at a time. Long sections can scroll so a larger font or smaller screen never cuts off the end of a paragraph.
 
-The reader supports public text chapters on Chikari, Konkon, BornToBeNovel and WTR-LAB. Image-only Chikari series still show **Not compatible**. A blocked, login-only, unusually short or unrecognized chapter can fail to load. The reader does not sign in to a source site.
+Only Konkon and BornToBeNovel offer **Read** for public text chapters. A blocked, login-only, unusually short or unrecognized chapter can fail to load. The reader does not sign in to a source site.
 
 - Opening a chapter or turning a page leaves the synced bookmark alone. The current page and font size live in the open browser document. This is temporary reading access. Closing the tab, reloading or losing the page during sleep may require reconnecting. Opening the book again from the library loads the saved chapter from the beginning.
-- **Next chapter & save** appears on the last page when the source supplies a usable link. It needs a connection and an active session. It loads the destination, checks the work and saves a synchronized chapter bookmark. A failed load or a conflicting bookmark change leaves the library untouched. On WTR-LAB, Lightpanda captures the current text first, then clicks the source's **Next** button in its anonymous page. The reader accepts the resulting URL only if it identifies the following chapter of the same book. This check leaves your synced bookmark unchanged.
+- **Next chapter & save** appears on the last page when the source supplies a usable link. It needs a connection and an active session. It loads the destination, checks the work and saves a synchronized chapter bookmark. A failed load or a conflicting bookmark change leaves the library untouched.
 - The API opens the public chapter path in a fresh anonymous Lightpanda process. It omits the bookmark's query and fragment. Source sites see the server request. No Kindle credentials, library details or source cookies are supplied. Browser responses and extracted chapter text never enter the sync database.
 - The isolated renderer handles one chapter at a time. The server retains only the latest navigation token and associated bookmark information in the existing Kindle session. Signing out or replacing the chapter invalidates the previous token. A restart clears the next link. With a remembered session you can reopen the chapter from the library without pairing again. Close the reader when sharing a device, since signing out elsewhere cannot erase an already delivered page.
 

@@ -7,8 +7,7 @@ export function chapterUrl(value) {
   if (!site?.kindleReader || !site.identity.chapter(value)) return "";
   const url = new URL(value);
   if (url.protocol !== "https:" || url.username || url.password || url.port ||
-      !site.hosts.includes(url.hostname) || !/^\/[\w./-]+$/.test(url.pathname) ||
-      (site.kindleReader.path && !site.kindleReader.path.test(url.pathname))) return "";
+      !site.hosts.includes(url.hostname) || !/^\/[\w./-]+$/.test(url.pathname)) return "";
   return url.origin + url.pathname;
 }
 
