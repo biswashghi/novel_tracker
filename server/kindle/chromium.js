@@ -34,13 +34,13 @@ export function readProse(selector) {
 
 // The lightweight production API image does not ship a browser. Check
 // prerequisites before offering Read on an explicitly enabled instance.
-export async function createChapterRenderer() {
+export async function createChapterRenderer(proxy) {
   const { chromium } = await import("playwright");
   await access(chromium.executablePath());
-  return (chapter) => renderChapter(chapter, chromium);
+  return (chapter) => renderChapter(chapter, chromium, proxy);
 }
 
-export async function renderChapter(chapter, chromium) {
+export async function renderChapter(chapter, chromium, proxy) {
   if (!chapter || chapterUrl(chapter) !== chapter) return null;
   const site = siteForUrl(chapter);
   const files = await Promise.all(siteParserFiles([site]).map((file) =>
@@ -48,7 +48,7 @@ export async function renderChapter(chapter, chromium) {
   const browser = await chromium.launch({ chromiumSandbox: true, env: {}, timeout: 7000 });
   const timer = setTimeout(() => browser.close().catch(() => {}), 20000);
   try {
-    const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
+    const context = await browser.newContext({ proxy, serviceWorkers: "block", acceptDownloads: false });
     const page = await context.newPage();
     let requests = 0;
     const assets = new Map();
