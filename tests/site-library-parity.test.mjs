@@ -1,6 +1,7 @@
+import { readerFixture } from "./sites/reader-fixture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SITES, siteForUrl } from "../src/sites/index.js";
+import { SITES } from "../src/sites/index.js";
 import { continueReading } from "../src/lib/continue-reading.js";
 import { buildLibraryView } from "../src/lib/library-view.js";
 import { normalizeUrl } from "../src/lib/novel-matching.js";
@@ -49,14 +50,12 @@ for (const [url, sourceSite, expected] of [
 
 
 for (const site of SITES) {
+  const { post, chapter, homeUrl, indexUrl } = await readerFixture(site);
   test(site.id + " keeps the reader fixture's chapter across library surfaces", async () => {
-    const { home, path, prefix = "", post, index = home } = (await import(`./sites/${site.id}/reader.js`)).default;
-    const origin = "https://" + prefix + site.hosts[0];
-    const url = origin + path.replaceAll("{n}", "1");
-    assert.equal(siteForUrl(url), site);
+    const url = chapter(1);
     assert.equal(normalizeUrl(url.includes("#") ? url : url + "#paragraph"), url);
     const { state, add } = fixtureLibrary();
-    add("first", { novelHomeUrl: post ? url : origin + home, event: { id: "start", url, label: "Chapter 1" } });
+    add("first", { novelHomeUrl: post ? url : homeUrl, event: { id: "start", url, label: "Chapter 1" } });
     const [widget] = continueReading(materializeNovels(state));
     const model = browse(state, {});
     assert.equal(widget.url, url);
@@ -75,7 +74,7 @@ for (const site of SITES) {
     // A legacy index checkpoint must not replace the last real chapter.
     // Standalone posts are their own bookmarks and have no work index.
     if (!post) add("first", {
-      event: { id: "index", url: origin + index, label: "Index" }
+      event: { id: "index", url: indexUrl, label: "Index" }
     }, "checkpoint.record");
     add("primary", { event: undefined, title: "Linked title", novelHomeUrl: "https://example.test/book" });
     add("first", { aliasOf: "primary" }, "novel.patch");
@@ -94,16 +93,14 @@ for (const site of SITES) {
   if (!site.newChapters) continue;
   test(site.id + " uses identical public metadata for Kindle and widget counts", async () => {
     const source = site.newChapters;
-    const { home, prefix = "", path } = (await import(`./sites/${site.id}/reader.js`)).default;
-    const origin = "https://" + prefix + site.hosts[0];
-    const novelHomeUrl = origin + home;
-    const id = source.workId({ novelHomeUrl, lastReadChapterUrl: origin + path.replaceAll("{n}", "1") });
+    const novelHomeUrl = homeUrl;
+    const id = source.workId({ novelHomeUrl, lastReadChapterUrl: chapter(1) });
     const body = (await import(`./sites/${site.id}/source.js`)).default;
     const chapters = source.parse(body, source.publicUrl(id));
     assert.ok(chapters.length);
     // Latest-only public feeds need a separate reader bookmark.
     const first = chapters.length > 1 ? chapters[0] : {
-      url: origin + path.replaceAll("{n}", "1"), label: "Chapter 1"
+      url: chapter(1), label: "Chapter 1"
     };
     const entry = snapshot(chapters);
     const { state, add } = fixtureLibrary();

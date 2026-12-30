@@ -1,3 +1,4 @@
+import { checkReader } from "../check-reader.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRoot, extractPageMetadataFromRoot } from "../parser-harness.js";
@@ -16,11 +17,7 @@ test("Honeyfeed identifies the selected chapter and excludes its index", () => {
       h1: "Chapter 1"
     }
   });
-  const page = extractPageMetadataFromRoot(root, url);
-  assert.equal(page.title, "Test Book");
-  assert.equal(page.novelHomeUrl, home);
-  assert.equal(page.lastReadChapterLabel, "Chapter 1");
-  assert.equal(extractPageMetadataFromRoot(root, home).isChapterPage, false);
+  checkReader(root, url, home);
 });
 
 test("recommendations cannot decide the Honeyfeed bookmark", () => {

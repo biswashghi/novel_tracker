@@ -1,3 +1,5 @@
+import { checkChapterSource } from "../check-chapter-source.js";
+import { checkReader } from "../check-reader.js";
 import { findExistingNovelForSave } from "../../../src/lib/novel-matching.js";
 import site from "../../../src/sites/wanderinginn/site.js";
 import { chapters } from "../../../src/sites/wanderinginn/chapters.js";
@@ -15,11 +17,7 @@ test("The Wandering Inn identifies the selected chapter and excludes its index",
       ".elementor-widget-theme-post-content": {}
     }
   });
-  const page = extractPageMetadataFromRoot(root, url);
-  assert.equal(page.title, "The Wandering Inn");
-  assert.equal(page.novelHomeUrl, home);
-  assert.equal(page.lastReadChapterLabel, "Chapter 1");
-  assert.equal(extractPageMetadataFromRoot(root, home).isChapterPage, false);
+  checkReader(root, url, home, { title: "The Wandering Inn" });
 });
 
 test("dated news cannot replace the serial or schedule catalog checks", () => {
@@ -39,6 +37,6 @@ test("dated news cannot replace the serial or schedule catalog checks", () => {
   assert.ok(site.newChapters.workId(book));
 });
 
-test("one unreadable web row invalidates the whole index", () => {
-  assert.deepEqual(chapters.parse(source.replace("Chapter 2", "<span>Changed</span>")), []);
-});
+checkChapterSource("The Wandering Inn", chapters, source, undefined, [
+  ["an unreadable web row", html => html.replace("Chapter 2", "<span>Changed</span>")]
+]);

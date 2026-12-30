@@ -1,8 +1,9 @@
+import { checkChapterSource } from "../check-chapter-source.js";
+import { checkReader } from "../check-reader.js";
 import { chapters } from "../../../src/sites/konkon/chapters.js";
 import source, { bookPage } from "./source.js";
 import test from "node:test";
-import assert from "node:assert/strict";
-import { createRoot, extractPageMetadataFromRoot } from "../parser-harness.js";
+import { createRoot } from "../parser-harness.js";
 
 test("Konkon identifies the selected chapter and excludes its index", () => {
   const home = "https://konkon.ink/read/test-book";
@@ -14,15 +15,9 @@ test("Konkon identifies the selected chapter and excludes its index", () => {
       "h1.sr-only": "Chapter 1"
     }
   });
-  const page = extractPageMetadataFromRoot(root, url);
-  assert.equal(page.title, "Test Book");
-  assert.equal(page.novelHomeUrl, home);
-  assert.equal(page.lastReadChapterLabel, "Chapter 1");
-  assert.equal(extractPageMetadataFromRoot(root, home).isChapterPage, false);
+  checkReader(root, url, home);
 });
 
-test("konkon rejects a paginated chapter list", () => {
-  const url = chapters.buildUrl("test-book");
-  assert.equal(chapters.parse(source, url).length, 2);
-  assert.deepEqual(chapters.parse(bookPage(2), url), []);
-});
+checkChapterSource("Konkon", chapters, source, "test-book", [
+  ["a paginated chapter list", () => bookPage(2)]
+]);

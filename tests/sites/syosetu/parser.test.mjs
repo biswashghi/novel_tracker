@@ -1,8 +1,9 @@
+import { checkChapterSource } from "../check-chapter-source.js";
+import { checkReader } from "../check-reader.js";
 import { chapters } from "../../../src/sites/syosetu/chapters.js";
 import source from "./source.js";
 import test from "node:test";
-import assert from "node:assert/strict";
-import { createRoot, extractPageMetadataFromRoot } from "../parser-harness.js";
+import { createRoot } from "../parser-harness.js";
 
 test("Syosetu identifies the selected chapter and excludes its index", () => {
   const home = "https://ncode.syosetu.com/n9669bk/";
@@ -14,15 +15,9 @@ test("Syosetu identifies the selected chapter and excludes its index", () => {
       "h1.p-novel__title": "Chapter 1"
     }
   });
-  const page = extractPageMetadataFromRoot(root, url);
-  assert.equal(page.title, "Test Book");
-  assert.equal(page.novelHomeUrl, home);
-  assert.equal(page.lastReadChapterLabel, "Chapter 1");
-  assert.equal(extractPageMetadataFromRoot(root, home).isChapterPage, false);
+  checkReader(root, url, home);
 });
 
-test("syosetu rejects a response for a different novel", () => {
-  const url = chapters.buildUrl("n9669bk");
-  assert.equal(chapters.parse(source, url).length, 2);
-  assert.deepEqual(chapters.parse(source.replace("N9669BK", "N9668BK"), url), []);
-});
+checkChapterSource("Syosetu", chapters, source, "n9669bk", [
+  ["another novel", body => body.replace("N9669BK", "N9668BK")]
+]);

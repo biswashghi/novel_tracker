@@ -1,8 +1,9 @@
+import { checkChapterSource } from "../check-chapter-source.js";
+import { checkReader } from "../check-reader.js";
 import { chapters } from "../../../src/sites/kakuyomu/chapters.js";
 import source from "./source.js";
 import test from "node:test";
-import assert from "node:assert/strict";
-import { createRoot, extractPageMetadataFromRoot } from "../parser-harness.js";
+import { createRoot } from "../parser-harness.js";
 
 test("Kakuyomu identifies the selected chapter and excludes its index", () => {
   const home = "https://kakuyomu.jp/works/123";
@@ -14,15 +15,9 @@ test("Kakuyomu identifies the selected chapter and excludes its index", () => {
       "#worksEpisodesEpisodeHeader-workInfo h2": "Chapter 1"
     }
   });
-  const page = extractPageMetadataFromRoot(root, url);
-  assert.equal(page.title, "Test Book");
-  assert.equal(page.novelHomeUrl, home);
-  assert.equal(page.lastReadChapterLabel, "Chapter 1");
-  assert.equal(extractPageMetadataFromRoot(root, home).isChapterPage, false);
+  checkReader(root, url, home);
 });
 
-test("kakuyomu rejects an incomplete table of contents", () => {
-  const url = chapters.buildUrl("123");
-  assert.equal(chapters.parse(source, url).length, 2);
-  assert.deepEqual(chapters.parse(source.replace('"publicEpisodeCount":2', '"publicEpisodeCount":3'), url), []);
-});
+checkChapterSource("Kakuyomu", chapters, source, "123", [
+  ["an incomplete index", body => body.replace('"publicEpisodeCount":2', '"publicEpisodeCount":3')]
+]);

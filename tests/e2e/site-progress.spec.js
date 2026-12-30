@@ -1,3 +1,4 @@
+import { readerFixture } from "../sites/reader-fixture.js";
 import { test, expect, extensionUrl, stubActiveTab } from "./fixtures/extension.js";
 import { SITES } from "../../src/sites/index.js";
 
@@ -13,11 +14,9 @@ function delayed(heading) {
 }
 
 for (const site of SITES) {
-  const fixture = (await import(`../sites/${site.id}/reader.js`)).default;
+  const fixture = await readerFixture(site);
   test(`${site.name} keeps the right bookmark across chapter and index visits`, async ({ context, serviceWorker, extensionId }) => {
-    const { home, path, header, index = home, post, prefix = "" } = fixture;
-    const origin = "https://" + prefix + site.hosts[0];
-    const chapter = (n) => origin + path.replaceAll("{n}", n);
+    const { header, post, origin, chapter, homeUrl, indexUrl } = fixture;
     await context.route(origin + "/**", async (route) => {
       const url = route.request().url();
       const n = url === chapter(1).split("#")[0] ? 1 : url === chapter(2).split("#")[0] ? 2 : 0;
@@ -50,12 +49,12 @@ for (const site of SITES) {
     const library = () => popup.evaluate(async () => (await import("./lib/storage.js")).getNovels());
     await reader.goto(chapter(2));
     await expect.poll(async () => (await library())[0]?.lastReadChapterUrl, { timeout: 5000 }).toBe(chapter(2));
-    await reader.goto(origin + index);
+    await reader.goto(indexUrl);
     await reader.waitForTimeout(900); // let the content script's debounce and storage write settle
     const novels = await library();
     expect(novels).toHaveLength(1);
     expect(novels[0]).toMatchObject({
-      novelHomeUrl: post ? chapter(2) : origin + home,
+      novelHomeUrl: post ? chapter(2) : homeUrl,
       lastReadChapterUrl: chapter(2), lastReadChapterLabel: "Chapter 2",
       lastReadOrdinal: { chapter: 2 }, coverImageUrl: ""
     });
