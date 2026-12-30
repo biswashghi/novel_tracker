@@ -367,6 +367,39 @@ test("a restore invalidates an editor even if the bookmark did not move", async 
   assert.equal((await getNovels())[0].notes, "");
 });
 
+test("a Safari title edit queues one patch when storage shares empty arrays", async (t) => {
+  const store = new Map();
+  const original = globalThis.browser;
+  globalThis.browser = { storage: browserStorage(store) };
+  t.after(() => { globalThis.browser = original; });
+  const book = await upsertNovel(localNovel);
+  const index = store.get("novel-tracker:library");
+  // Safari can decode multiple empty lists as references to the same array.
+  const empty = [];
+  index.pendingMutations = index.rejectedChanges = index.recoveryChanges = empty;
+  await updateNovel(book.id, { title: "River Edition" });
+  const state = await getSyncState();
+  assert.equal((await getNovels())[0].title, "River Edition");
+  assert.deepEqual(state.pendingMutations.map(({ type, payload }) => [type, payload]), [
+    ["novel.patch", { title: "River Edition" }]
+  ]);
+  assert.deepEqual(state.rejectedChanges, []);
+  assert.deepEqual(state.recoveryChanges, []);
+});
+
+test("previously persisted Safari queue duplicates leave pending work and genuine rejections intact", async () => {
+  const book = await upsertNovel(localNovel);
+  const state = await getSyncState();
+  const [pending] = state.pendingMutations;
+  const rejected = { mutation: { ...pending, mutationId: "rejected" }, reason: "payload-too-large" };
+  state.rejectedChanges = [structuredClone(pending), rejected];
+  await saveSyncState(state);
+  const read = await getSyncState();
+  assert.deepEqual(read.pendingMutations, [pending]);
+  assert.deepEqual(read.rejectedChanges, [rejected]);
+  assert.equal((await getNovels())[0].id, book.id);
+});
+
 test("a stalled first reader cannot publish an empty index after another reader migrates", async (t) => {
   const store = new Map([["novel-tracker:novels", [{ ...localNovel, id: "legacy" }]]]);
   const paused = Promise.withResolvers();

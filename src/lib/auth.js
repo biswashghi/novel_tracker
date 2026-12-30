@@ -1,3 +1,4 @@
+import { createSerialQueue } from "./serial-queue.js";
 import { libraryOwnership } from "./library-store.js";
 import { containingAppPlatform, getExtensionApi, getStorageLocal } from "./extension-api.js";
 import { getAuthPlatform } from "./auth-platform.js";
@@ -170,6 +171,16 @@ async function appOwnsSession(platform) {
   }
 }
 
+// The library view and its first sync can both adopt the same Keychain login.
+// Read inside the queue so each caller sees the session ID written by the last
+// one, while still checking for account changes on every request.
+const sessionReads = createSerialQueue();
+
+function readCurrentAuth(platform = getAuthPlatform()) {
+  if (platform.kind !== "safari-native") return readAuth();
+  return sessionReads(async () => syncSafariSession(await readAuth(), platform));
+}
+
 /**
  * On Safari the containing app and the extension share one session through
  * the keychain. The extension keeps its own copy so it can sync while the
@@ -179,9 +190,7 @@ async function appOwnsSession(platform) {
  * when the extension has none, and on iOS drop ours when the app's is gone
  * or belongs to another account.
  */
-async function syncSafariSession(auth, platform = getAuthPlatform()) {
-  if (platform.kind !== "safari-native") return auth;
-
+async function syncSafariSession(auth, platform) {
   // A pre-upgrade extension may already have adopted the app account
   // without linking its local library. Verify that record before using it.
   if (auth.active && !auth.sessionId) {
@@ -259,7 +268,7 @@ async function persistSafariSession(session, platform) {
 }
 
 export async function getAccountStatus() {
-  return publicAccount(await syncSafariSession(await readAuth()));
+  return publicAccount(await readCurrentAuth());
 }
 
 export async function signIn({ provider: providerId = "", hasLocalData = false } = {}) {
@@ -268,7 +277,7 @@ export async function signIn({ provider: providerId = "", hasLocalData = false }
   if (platform.kind === "safari-native") {
     const shared = await platform.sharedSession();
     if (shared?.accessToken) {
-      const auth = await syncSafariSession(await readAuth(), platform);
+      const auth = await readCurrentAuth(platform);
       return publicAccount(auth);
     }
   }
@@ -383,13 +392,13 @@ function checkAccount(auth, expected) {
 }
 
 export async function assertCurrentAccount(account) {
-  checkAccount(await syncSafariSession(await readAuth()), account);
+  checkAccount(await readCurrentAuth(), account);
 }
 
 /** `forceRefresh` is for a token the API refused before its stated expiry. */
 export async function getAccessToken({ forceRefresh = false, account } = {}) {
   const platform = getAuthPlatform();
-  const auth = await syncSafariSession(await readAuth(), platform);
+  const auth = await readCurrentAuth(platform);
   checkAccount(auth, account);
   if (!auth.active?.accessToken) return "";
   if (!forceRefresh && auth.active.expiresAt > Date.now() + TOKEN_EXPIRY_SKEW_MS) return auth.active.accessToken;
@@ -415,7 +424,7 @@ export async function getAccessToken({ forceRefresh = false, account } = {}) {
 
 async function refreshTokens(session, platform, sessionId) {
   async function currentSession() {
-    const auth = await syncSafariSession(await readAuth(), platform);
+    const auth = await readCurrentAuth(platform);
     return auth.sessionId === sessionId && sameSession(auth.active, session) ? auth : null;
   }
   try {

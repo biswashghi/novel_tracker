@@ -106,6 +106,23 @@ test("the extension adopts the session the app signed in with", async () => {
   assert.equal(account.subject, "apple-reader");
 });
 
+test("the first library read and startup sync adopt one native session", async () => {
+  keychain = session("apple-reader");
+  const [sync, library] = await Promise.all([auth.getAccountStatus(), auth.getAccountStatus()]);
+  assert.ok(sync.sessionId);
+  assert.equal(library.sessionId, sync.sessionId);
+  await auth.assertCurrentAccount(sync);
+  assert.equal(await auth.getAccessToken({ account: sync }), keychain.accessToken);
+});
+
+test("a native account switch still invalidates the startup sync", async () => {
+  keychain = session("first-reader");
+  const current = await auth.getAccountStatus();
+  keychain = session("second-reader");
+  await assert.rejects(auth.assertCurrentAccount(current), /Account changed/);
+  assert.equal((await auth.getAccountStatus()).subject, "second-reader");
+});
+
 test("signing out in the app signs the extension out too", async () => {
   keychain = session("apple-reader");
   assert.equal((await auth.getAccountStatus()).signedIn, true);
