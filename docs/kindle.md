@@ -32,6 +32,29 @@ The reader supports public text chapters on Chikari, Konkon, BornToBeNovel and W
 - The API opens the public chapter path in a fresh anonymous sandboxed Chromium instance. It omits the bookmark's query and fragment. Source sites see the server request. No Kindle credentials, library details or source cookies are supplied. Browser responses and extracted chapter text never enter the sync database.
 - The API keeps one chapter in memory per session for up to 30 minutes, with a limit of 64 chapters and two concurrent renders per instance. Signing out, opening another chapter, eviction or restarting the API clears the cached page.
 
+### Where the reader gets its data
+
+![The Kindle route reads the same account as the installed clients and keeps the current chapter in Fastify memory.](kindle-reader-architecture.svg)
+
+| Data | Where it lives | What Kindle uses |
+| --- | --- | --- |
+| Account library | Browser storage or the Apple app’s SQLite database, synced to PostgreSQL `sync_states.state` | The [library view](../server/kindle/library.js) selects a subset. Cover URLs, tags, ratings and older history can exist even when absent from the shelf. |
+| Public chapter index | PostgreSQL `chapter_catalog.snapshot` for supported, recently checked works | [Chapter counts](../server/chapter-catalog.js) use public identifiers. The [snapshot](../src/lib/chapter-catalog.js) has up to 5,000 keys and the 20 most recent entries with links, labels and publication dates. It has no chapter body. |
+| Compatibility observations | [Scanner](../scripts/scan-kindle.mjs) report artifacts and a reviewed compatibility flag in the site adapter | The shelf checks the flag. Scans do not supply saved text to the reader. |
+| Original page and scripts | Temporary [Chromium session](../server/kindle/chromium.js) on a cache miss | The existing site registry, parser files and `readerRoot` locate the text. The browser closes after extraction. |
+| Extracted text, including unread pages | [Reader cache](../server/kindle/reader.js) in the Fastify process, keyed by the signed-in session | The whole chapter is paginated in memory. A page turn reads just the requested page. The page number, size preference and candidate next link stay with the cache. |
+| Saved chapter | The existing [bookmark editor](../server/kindle/library.js) and [sync writer](../server/sync-push.js) update the account state and mutation log | Explicit successful advance records the chapter URL and label with the checkpoint. A later sync brings that change to installed devices. Chapter text and page number stay out of the mutation. |
+
+A first **Read** submits the book ID and CSRF token. Fastify resolves the bookmark from the authenticated account and returns a redirect to an opaque chapter ID. Reopening the same cached chapter reuses its pages. An expired chapter must be loaded again from the library.
+
+**Next chapter & save** uses the validated next link from the cache. It checks the stored bookmark, loads the destination and verifies the work before calling `saveEdit`. The write checks the library identity and sequence inside the transaction. Page turns and failed chapter loads do not create checkpoints.
+
+### Reuse before production
+
+Keep authentication, book selection and writes in Fastify. Isolate browser execution behind the existing `renderChapter` function boundary. Only the validated public URL needs to enter the renderer. Return plain paragraphs, the work URL, chapter label and candidate next link. The renderer needs no user record, session cookie or database access.
+
+The scanner and reader already load the site registry and page parsers. Their checks for blocked pages and visible content are separate. Share those checks before rollout, keeping each consumer’s decision separate. An inconclusive scan leaves **Open** available, while a reader needs actual prose before it can show or save a chapter.
+
 ### Local development
 
 Use a host checkout with development dependencies, a disposable database and the local Keycloak realm. Set `DATABASE_URL`, `KEYCLOAK_ISSUER` and `KEYCLOAK_AUDIENCE` for that environment. Use a database reachable from the host. The default Compose database is private to its network.
