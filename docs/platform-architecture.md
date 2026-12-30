@@ -1,17 +1,22 @@
 # Platform architecture
 
-Novel Tracker keeps reading behavior independent of the browser that hosts it.
+The browser extension, Apple app and [Kindle web library](kindle.md) share
+library rules. Where those rules run determines which copy of the library a
+reader sees and when an edit reaches other devices.
 
 ## System map
 
-Novel Tracker runs in the browser extension, the Apple app and the cloud.
-On Apple devices the app and Safari extension share a Keychain access group.
+![The extension and Apple app sync local copies through the versioned API. The Kindle browser sends forms to Fastify, which reads and updates the same account in PostgreSQL.](system-map.svg)
 
-![System map: the browser extension on top, the shared keychain below it, the Apple app at the bottom, and the cloud beside them, with arrows for what each part passes on](system-map.svg)
-
-The extension and the app each hold their own copy of the library. They
-exchange library changes through the sync API. The Keychain also lets the
-widget show a recently tracked chapter while the app is waiting to sync.
+- **Extension** — Each browser profile can save and edit offline. Signing in
+  enables sync.
+- **Apple app** — The Library tab uses the extension’s code with a separate
+  SQLite database per account. Safari and the app sync as separate devices.
+  Their shared Keychain lets the widget show a recent chapter before sync.
+- **Kindle** — The e-ink browser displays HTML from
+  [`/kindle`](https://api.novel.bghimire.com/kindle). Fastify reads the
+  signed-in account on each library request. An edit needs a connection.
+  Other devices see it on their next sync.
 
 ### What the shared keychain holds
 
@@ -34,34 +39,32 @@ in the library copy on every platform.
 
 ## Code layers
 
-The browser and Apple app run separate copies of the same library and sync
-code. Each copy has its own queue and local store. The [engineering diagrams](engineering-diagrams.md)
-trace the messages, storage keys and network requests for each workflow.
+The arrows show which code each runtime uses. Blue boxes show code used by both
+the installed clients and Fastify. The shared modules operate on plain
+objects and leave storage, authentication, HTTP and rendering to their callers.
 
 ```mermaid
 flowchart TB
-  Tab["Reading tab<br/>Site parser and content script"] -->|Progress| Browser
-  Popup["Popup and library page"] -->|Commands| Browser
-  App["Apple Library tab<br/>options.js in WKWebView"] --> Bridge["app-bridge.js"]
-  Bridge -->|In-page commands| Embedded
-  Browser["Browser background.js"] -->|storage.local| Profile[("Browser profile")]
-  Embedded["Embedded background.js"] -->|Bridge to LibraryHost| SQLite[("SQLite per account")]
-  Browser --> Shared
-  Embedded --> Shared
-  Shared["Shared implementation per client<br/>storage.js and sync-service.js"]
-  Shared --> Core["sync-core.js<br/>Identity, fields and dated reads"]
-  Shared --> Client["sync-client.js and auth.js<br/>Platform HTTP adapter"]
-  Client -->|Bearer token| API["Fastify API<br/>Sync, lookup and deletion"]
-  Client -->|OAuth| Auth["Keycloak"]
-  API -->|Canonical merge| Core
-  API --> DB[("PostgreSQL")]
-  API -->|Signing keys| Auth
+  Browser["Extension<br/>Popup, library, background"] --> Local
+  App["Apple Library tab<br/>WKWebView<br/>app-bridge.js"] --> Local
+  Local["Local library and sync<br/>options.js · storage.js<br/>sync-service.js"]
+  Kindle["Kindle browser<br/>HTML links and forms"] -->|HTTPS| Web["Fastify · server/kindle<br/>Routes, sessions and HTML"]
+  Local -->|storage.local| Disk[("Browser profile or<br/>LibraryHost + SQLite")]
+  Local --> Rules
+  Web --> Rules
+  Web -->|SQL and transactions| PG[("PostgreSQL")]
+  Rules["Shared modules in src/lib"]
+  Rules --> Read["library-view.js<br/>library-query.js<br/>Group, filter and sort"]
+  Rules --> Edit["library-fields.js<br/>library-edits.js<br/>Validate and plan edits"]
+  Rules --> Sync["sync-core.js<br/>Materialize records<br/>Create mutations"]
   classDef common fill:#e9f0fb,stroke:#5375a4,color:#16395f
-  class Shared,Core,Client common
+  class Rules,Read,Edit,Sync common
 ```
 
-The shared domain receives plain JavaScript objects. Platform adapters can
-change independently of the merge rules and persisted data model.
+The grouped view is temporary. Linked sources retain their individual IDs,
+bookmarks and histories. The [library view diagram](engineering-diagrams.md#6-library-view)
+shows which records each screen selects. The [edit paths](engineering-diagrams.md#17-library-edits)
+show where a proposed change becomes a timestamped mutation.
 
 ## Shared domain
 
@@ -73,6 +76,19 @@ They operate on plain data and can be used unchanged by every client.
 The extension uses `src/lib/auth.js` for PKCE, callback validation, token
 exchange, refresh and account switching. The Apple app starts sign-in through
 `AppAccount.swift` and shares the resulting session through the Keychain.
+
+### Kindle web library
+
+[Phone approval](engineering-diagrams.md#16-kindle-pairing) establishes a
+server-side session. The browser only needs a cookie, links and forms.
+Fastify runs the shared JavaScript and renders the shelf and book details.
+Opening a chapter leaves the library for the original site. The Kindle
+browser has no extension to track reading there.
+
+The Kindle routes read the account’s canonical state and existing chapter
+snapshots. Saves check the form against the locked account state before
+using the [same mutation writer as sync](engineering-diagrams.md#11-server-writes).
+There is no Kindle replica, offline queue or separate library schema.
 
 ## Novel states
 
