@@ -105,6 +105,33 @@ diff -u <(printf '%s\n' validate lock prepare recovery deploy health configure r
     'NOVEL_API_IMAGE old-api' 'NOVEL_KEYCLOAK_IMAGE old-keycloak') "$TRACE_FILE"
 )
 
+# Reject an unhealthy worker or an API that isn't serving the reader.
+(
+  # shellcheck source=scripts/remote/deploy-production.sh
+  source "$ROOT_DIR/scripts/remote/deploy-production.sh"
+  sudo() { return 0; }
+  sleep() { :; }
+  compose() { [[ "$1" != exec || "$renderer" == healthy ]]; }
+  renderer=unavailable
+  if wait_for_health; then exit 1; fi
+  renderer=healthy
+  wait_for_health
+
+  VERIFY_PUBLIC_DEPLOYMENT=1
+  RELEASE_SHA=abc
+  curl() {
+    case "${!#}" in
+      */ready) echo '{"commit":"abc"}' ;;
+      */kindle) printf 'HTTP/2 200\r\nX-Kindle-Engine: %s\r\n\r\n' "$engine" ;;
+      *) return 0 ;;
+    esac
+  }
+  engine=lightpanda-disabled
+  if verify_public; then exit 1; fi
+  engine=lightpanda
+  verify_public
+)
+
 # Apple provider bootstrap is part of the immutable API image and the remote
 # deployment installs, runs, and schedules it. These assertions keep a future
 # deployment refactor from silently dropping one side of that contract.

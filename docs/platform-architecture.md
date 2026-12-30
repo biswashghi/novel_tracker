@@ -82,8 +82,12 @@ exchange, refresh and account switching. The Apple app starts sign-in through
 [Phone approval](engineering-diagrams.md#16-kindle-pairing) establishes a
 server-side session. The browser only needs a cookie, links and forms.
 Fastify runs the shared JavaScript and renders the shelf and book details.
-Opening a chapter leaves the library for the original site. The Kindle
-browser has no extension to track reading there.
+**Open** visits the original site, where the Kindle has no extension to
+track reading. **Read** uses the [isolated Lightpanda renderer](kindle.md#where-the-reader-gets-its-data)
+to deliver an entire chapter. Page turns stay local. Advancing to the next
+chapter requires a connection and saves the new bookmark on success.
+**Remember this Kindle** stores a hash of the session cookie, the account
+identifier and timestamps in PostgreSQL so sign-in survives API restarts.
 
 The Kindle routes read the account’s canonical state and existing chapter
 snapshots. Saves check the form against the locked account state before

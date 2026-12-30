@@ -4,6 +4,7 @@ export async function deleteSyncData(database, subject, { deleteIdentity } = {})
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [subject]);
     if (deleteIdentity) {
+      await client.query("DELETE FROM kindle_sessions WHERE subject = $1", [subject]);
       await client.query(
         `INSERT INTO account_deletions (subject_digest, expires_at)
          VALUES (sha256(convert_to($1, 'UTF8')), now() + interval '1 day')

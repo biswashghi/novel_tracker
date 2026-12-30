@@ -71,6 +71,7 @@ label { display: block; font-weight: bold }
 label input { display: block; width: 100%; margin: .25em 0 .8em; font-weight: normal }
 .notice { border-left: 5px solid; padding: .4em .7em; font-weight: bold }
 .intro, .empty { max-width: 26em; margin: 8% auto; text-align: center }
+.intro label input { display: inline-block; width: 1.3em; height: 1.3em; min-height: 0; vertical-align: middle; margin: .6em .25em }
 .intro button { margin-top: .5em; width: 100%; max-width: 18em }
 .qr { width: 235px; max-width: 90% }
 .code { display: block; font: bold 1.6em monospace; letter-spacing: .1em }
@@ -87,3 +88,22 @@ label input { display: block; width: 100%; margin: .25em 0 .8em; font-weight: no
 @media (min-width: 1000px) {
   body { font-size: 22px }
 }
+
+.reader header { border-width: 1px; min-height: 46px }
+/* Without fragment selectors, fall back to the full text in reading order. */
+.reader .jump { display: block }
+#p1:not(:target) ~ .sheet + .sheet, .jump:target ~ .sheet { display: none }
+.reader .resize { cursor: pointer; padding: .65em 0 }
+#larger { position: absolute; width: 1px; min-height: 0; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0) }
+#larger:focus ~ header .resize { outline: 2px solid }
+#larger:checked ~ header .resize span:first-child,
+#larger:not(:checked) ~ header .resize span:last-child { display: none }
+.reader .book { margin: .9em 0 }
+.reader .book strong { white-space: normal }
+.reader article { font: 1.22em/1.5 Georgia, serif }
+#larger:checked ~ .sheet article { font-size: 1.55em }
+.reader article p { margin: .55em 0; white-space: pre-line }
+.reader nav { border-top: 1px solid; padding-top: .8em; flex-wrap: wrap }
+.reader nav span { font-size: .9em; margin: .5em 0 }
+.reader nav .btn { min-width: 5.6em; text-align: center }
+.reader nav button { white-space: normal }

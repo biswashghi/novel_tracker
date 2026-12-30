@@ -46,6 +46,12 @@ local-down:
 local-reset:
 	$(LOCAL_COMPOSE) down --volumes --remove-orphans
 
+.PHONY: check-kindle-renderer
+check-kindle-renderer:
+	docker run --rm --init --network none --read-only --memory 256m \
+	  --tmpfs /tmp:size=16m,noexec,nosuid,nodev --cap-drop ALL --security-opt no-new-privileges \
+	  "$(NOVEL_API_IMAGE)" node server/kindle/renderer.js --check
+
 # The full ephemeral stack (API image + Postgres + Keycloak): API contract
 # tests, then the browser E2E suite against the same stack. STAGING_E2E=0
 # stops after the API tests, which is all the API deploy pipeline needs.

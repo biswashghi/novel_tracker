@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 824" role="img" aria-labelledby="title description">
+  <title id="title">Kindle reader architecture</title>
+  <desc id="description">The installed clients and the Kindle web library share the same PostgreSQL account. Fastify loads a public chapter with the existing site parser in isolated Lightpanda and sends one HTML document to the Kindle. The open document contains the full chapter. CSS turns pages and changes type size offline. The server retains navigation metadata only. Only an explicit successful advance writes a checkpoint.</desc>
+  <defs>
+    <marker id="ntArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1 8 5 1 9" fill="none" stroke="#557089" stroke-width="1.5" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .ntMap { --paper:#fff; --ink:#132f48; --copy:#314e65; --muted:#46617a; --reused:#eff5ff; --blue:#366aa3; --new:#ecf9f5; --teal:#086d61; --store:#fff6e3; --gold:#946219; --line:#c6d3df; --edge:#47627b }
+      .ntMap text { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; font-size:17px; fill:var(--copy); text-anchor:middle }
+      .ntMap .heading { font-size:32px; font-weight:700; fill:var(--ink); text-anchor:start }
+      .ntMap .caption { font-size:18px; text-anchor:start }
+      .ntMap .name { font-size:21px; font-weight:650; fill:var(--ink) }
+      .ntMap .key { font-size:15px; font-weight:600; text-anchor:start }
+      .ntMap .code { font-family:ui-monospace,Menlo,monospace; font-size:16px }
+      .ntMap .label { font-size:16px; font-weight:500; fill:var(--muted) }
+      .ntMap .reuse { fill:var(--reused); stroke:var(--blue) }
+      .ntMap .store { fill:var(--store); stroke:var(--gold) }
+      .ntMap .new { fill:var(--new); stroke:var(--teal) }
+      .ntMap .route { fill:none; stroke:var(--edge); stroke-width:2; marker-end:url(#ntArrow); marker-start:url(#ntArrow); stroke-linejoin:round }
+      .ntMap .node { stroke-width:1.4 }
+      .ntMap .smallhead { font-size:15px; font-weight:700; letter-spacing:1.5px; text-anchor:start; fill:var(--muted) }
+    </style>
+  </defs>
+  <g class="ntMap">
+    <rect width="1080" height="824" fill="var(--paper)"/>
+    <text class="heading" x="30" y="47">Kindle reader architecture</text>
+    <g transform="translate(635 29)">
+      <rect class="reuse" width="15" height="15" rx="3"/><text class="key" x="23" y="13">Reused</text>
+      <rect class="new" x="114" width="15" height="15" rx="3"/><text class="key" x="137" y="13">Kindle reader</text>
+      <rect class="store" x="300" width="15" height="15" rx="3"/><text class="key" x="323" y="13">Data location</text>
+    </g>
+    <text class="caption" x="30" y="83">Fastify sends the whole chapter once. The Kindle turns pages and changes text size locally.</text>
+    <g class="flow" data-active="save">
+      <rect class="node reuse" x="30" y="117" width="276" height="119" rx="12"/>
+      <text class="name" x="168" y="151">Extension &amp; Apple app</text>
+      <text x="168" y="182">Browser storage or SQLite</text><text x="168" y="208">Local library and edits</text>
+      <path class="route" d="M318 177H390"/><text class="label" x="354" y="162">Sync</text>
+      <rect class="node reuse" x="402" y="117" width="276" height="119" rx="12"/>
+      <text class="name" x="540" y="151">Fastify sync API</text>
+      <text class="code" x="540" y="182">/v1</text><text x="540" y="208">Shared mutation writer</text>
+      <path class="route" d="M690 177H762"/><text class="label" x="726" y="162">Edits</text>
+    </g>
+    <g class="flow" data-active="read save">
+      <rect class="node store" x="774" y="117" width="276" height="119" rx="12"/>
+      <text class="name" x="912" y="151">PostgreSQL</text>
+      <text class="code" x="912" y="182">sync_states.state</text><text class="code" x="912" y="208">kindle_sessions</text>
+      <path class="route" d="M912 248V316"/>
+      <text class="label" x="839" y="278">Saved URL</text><text class="label" x="980" y="298">Checkpoint</text>
+      <rect class="node reuse" x="774" y="328" width="276" height="130" rx="12"/>
+      <text class="name" x="912" y="363">Library rules</text>
+      <text class="code" x="912" y="396">browse · resumePoint</text><text class="code" x="912" y="426">saveEdit · sync-push</text>
+      <path class="route" d="M690 393H762"/><text class="label" x="726" y="377">Book</text>
+    </g>
+    <g>
+      <rect class="node store" x="30" y="328" width="276" height="130" rx="12"/>
+      <text class="name" x="168" y="363">Kindle browser</text>
+      <text x="168" y="396">Full chapter in open tab</text><text x="168" y="426">Offline page turns · CSS</text>
+    </g>
+    <g class="flow" data-active="read save">
+      <path class="route" d="M318 393H390"/><text class="label" x="354" y="377">POST</text>
+      <text class="label" x="354" y="419">HTML</text>
+      <rect class="node new" x="402" y="328" width="276" height="130" rx="12"/>
+      <text class="name" x="540" y="363">Fastify reader</text>
+      <text class="code" x="540" y="396">/kindle/read</text><text x="540" y="426">Sign-in and pagination</text>
+    </g>
+    <g class="flow" data-active="read save">
+      <path class="route" d="M475 470V547"/><text class="label" x="377" y="506">URL / plain text</text>
+      <rect class="node reuse" x="30" y="559" width="276" height="130" rx="12"/>
+      <text class="name" x="168" y="595">Public source site</text>
+      <text x="168" y="628">Original chapter page</text><text x="168" y="658">Anonymous visit</text>
+      <path class="route" d="M318 625H390"/><text class="label" x="354" y="609">HTTPS</text>
+      <rect class="node new" x="402" y="559" width="276" height="130" rx="12"/>
+      <text class="name" x="540" y="595">Isolated Lightpanda</text>
+      <text x="540" y="628">Reuses the site parser</text><text x="540" y="658">Closes after extraction</text>
+    </g>
+    <g class="flow" data-active="read save">
+      <path class="route" d="M608 470V509H912V547"/>
+      <text class="label" x="761" y="496">Next chapter only</text>
+      <rect class="node store" x="774" y="559" width="276" height="130" rx="12"/>
+      <text class="name" x="912" y="595">Fastify memory</text>
+      <text x="912" y="628">Token, IDs and URLs</text><text x="912" y="658">No retained chapter text</text>
+    </g>
+    <path d="M30 726H1050" stroke="var(--line)"/>
+    <text class="smallhead" x="30" y="762">WHAT GETS SAVED</text>
+    <text class="caption" x="30" y="796">Next chapter &amp; save records the new chapter URL and label. Neither the sync log nor the catalog stores chapter text.</text>
+  </g>
+</svg>

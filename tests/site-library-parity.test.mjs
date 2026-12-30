@@ -22,7 +22,7 @@ test("the four confirmed Kindle exclusions remain registered", () => {
 function checkReaderButtons(list, detail, url, expected) {
   const link = 'href="' + url.replaceAll("&", "&amp;") + '"';
   for (const [html, label] of [[list, "Open ↗"], [detail, "Open saved page ↗"]]) {
-    assert.equal(html.includes("Not compatible"), expected === "blocked", url);
+    assert.equal(html.includes("Not supported"), expected === "blocked", url);
     if (expected === "invalid") assert.match(html, /Link unavailable/, url);
     assert.equal(html.includes(">" + label + "</a>"), expected === "open", url);
     if (expected === "open") assert.ok(html.includes(link + ">" + label), url);

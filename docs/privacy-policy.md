@@ -54,13 +54,24 @@ deleting the account from the app removes both. Removing the app from an iPhone
 or iPad also removes the library copy. As the extension does in a browser, the app contacts supported
 reading sites directly for covers and new chapters, without cookies.
 
-The optional Kindle web library uses a browser cookie to keep you signed in
-for up to eight hours. The server keeps the session in memory. Signing out on
-the Kindle ends that session. Searches and book selections go to the server
-and may appear in the Kindle browser's history. The server can show counts
-from public chapter lists already in its cache. Browsing the library does
-not request covers or trigger checks on reading sites. Opening a chapter
-visits the original site. Bookmark and status changes sync to your account.
+The optional Kindle web library uses a browser cookie to keep you signed in.
+By default, the server keeps the session in memory for up to eight hours.
+If you choose **Remember this Kindle**, the server stores a hash of the
+cookie, your account identifier and the session's creation and expiry times
+in its database. This sign-in expires after 30 days of inactivity or 90 days
+from sign-in, whichever comes first. You can sign out on this device or
+revoke all remembered Kindle sessions from the library.
+
+Searches and book selections go to the server and may appear in the Kindle
+browser's history. The shelf uses cached public chapter counts. **Open**
+takes you directly to the original site. **Read** asks Novel Tracker's
+server to load the public chapter from the reading site without sending
+your account details or browser cookies. The server sends the chapter to
+your Kindle without saving its text in the database. Page turns within
+that chapter stay on the device. The server temporarily keeps the next
+chapter link and bookmark details in memory. **Next chapter & save**
+loads the next chapter and syncs the new bookmark if successful.
+Bookmark and status edits also sync to your account.
 
 On iPhone and iPad, choosing **Novel Tracker** in the share menu reads the
 page's address and, in Safari, its title, chapter and cover link, only when the

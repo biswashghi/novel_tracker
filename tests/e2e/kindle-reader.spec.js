@@ -1,0 +1,110 @@
+import { expect, test } from "@playwright/test";
+import { paginate } from "../../server/kindle/chapter.js";
+import { extractionScript } from "../../server/kindle/lightpanda.js";
+import { siteForUrl, siteParserFiles } from "../../src/sites/index.js";
+import { readerFixture } from "../sites/reader-fixture.js";
+import { readerPage } from "../../server/kindle/views.js";
+
+const paragraphs = [
+  "By the time Mara reached the lighthouse, the tide had taken the road. A line of fence posts ran out into the bay and disappeared beneath a flock of sleeping gulls.",
+  "She put the brass key in the lock. Before she could turn it, someone opened the door from inside.",
+  "“You’re early,” said a boy in a coat two sizes too big for him.",
+  "“The ferry leaves at six.”",
+  "He looked past her at the empty water. “It used to.”",
+  "On the wall behind him hung a map of the coast. Mara knew every inlet on that shore. She had drawn the map herself, one long winter when the lamps were low and the wind rattled the panes.",
+  "But there, in a neat hand, someone had marked an island where she had left nothing but blue.",
+  "The boy handed her a pencil and stepped aside. “You’d better come up and see for yourself.”"
+];
+
+async function openReader(browser, text = paragraphs) {
+  const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 600, height: 800 } });
+  const chapter = {
+    title: "The Cartographer’s Daughter", label: "Chapter 6 · The Missing Island",
+    source: "BornToBeNovel", book: "example", pages: paginate(text), filters: {}, next: "token"
+  };
+  const posts = [];
+  await page.route("**/*", route => {
+    const request = route.request();
+    const initial = request.url() === "https://reader.test/chapter";
+    if (!initial) posts.push({
+      path: new URL(request.url()).pathname, method: request.method(),
+      fields: Object.fromEntries(new URLSearchParams(request.postData()))
+    });
+    return route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: initial ? readerPage(chapter, { csrf: "sample" }) : ""
+    });
+  });
+  await page.goto("https://reader.test/chapter");
+  await expect(page.locator("article:visible")).toContainText(text[0]);
+  await page.context().setOffline(true);
+  return { page, posts };
+}
+
+test("the Kindle turns pages and changes type offline, then submits only the next-chapter form", async ({ browser }) => {
+  const { page, posts } = await openReader(browser);
+  const current = page.locator("article:visible");
+  const size = () => current.evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  const normal = await size();
+  await expect(page.locator("nav:visible")).toContainText("1 / 2");
+  await expect(page.locator("article")).toHaveCount(2);
+  await page.getByRole("link", { name: "Next →" }).click();
+  await page.getByText("A+ Larger").click();
+  expect(await size()).toBeGreaterThan(normal);
+  await expect(current).toContainText(paragraphs.at(-1));
+  await page.setViewportSize({ width: 360, height: 520 });
+  expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole("link", { name: "← Prev" }).click();
+  await expect(current).toContainText(paragraphs[0]);
+  await expect(page.getByText("A− Smaller")).toBeVisible();
+  await page.getByRole("link", { name: "Next →" }).click();
+  await expect(current).toContainText(paragraphs.at(-1));
+  await expect(page.locator(".reader header")).toBeInViewport();
+  expect(posts).toHaveLength(0);
+  await page.context().setOffline(false);
+  await page.getByRole("button", { name: "Next chapter & save" }).click();
+  await page.waitForURL("https://reader.test/kindle/read**");
+  expect(posts).toEqual([{
+    path: "/kindle/read", method: "POST", fields: { csrf: "sample", next: "token", size: "large" }
+  }]);
+  await page.close();
+});
+
+test("a long chapter stays in reading order with one visible page and no more requests", async ({ browser }) => {
+  const text = Array.from({ length: 260 }, (_, i) => `${i + 1}. ${paragraphs[0]}`);
+  const { page, posts } = await openReader(browser, text);
+  expect(await page.locator("article p").allTextContents()).toEqual(text);
+  const count = await page.locator("article").count();
+  expect(count).toBeGreaterThan(50);
+  for (const [name, target] of [["Next →", 2], ["Next →", 3], ["← Prev", 2], ["← Prev", 1]]) {
+    await page.getByRole("link", { name }).click();
+    await expect(page.locator("nav:visible")).toContainText(`${target} / ${count}`);
+    await expect(page.locator("article:visible")).toHaveCount(1);
+  }
+  expect(posts).toHaveLength(0);
+  await page.close();
+});
+
+for (const host of ["borntobenovel.com", "konkon.ink"]) {
+  test(host + " extracts visible prose and the next link using its real parser", async ({ page }) => {
+    const site = siteForUrl("https://" + host);
+    const fixture = await readerFixture(site);
+    const content = `<p hidden>Hidden</p><aside><p>Ad</p></aside>${paragraphs.map(text => `<p>${text}</p>`).join("")}`;
+    const body = `<!doctype html><meta charset="utf-8"><p>Site introduction</p>${fixture.header.replaceAll("{n}", "1")}
+      ${fixture.reader.replace("{body}", content)}
+      <nav><a href="${fixture.chapter(2)}">Next</a></nav>`;
+    await page.route("**/*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body }));
+    await page.goto(fixture.chapter(1));
+    for (const path of siteParserFiles([site])) await page.addScriptTag({ path: "src/" + path });
+    const script = extractionScript(site.kindleReader.paragraphs);
+    const result = await page.evaluate(script);
+    expect(result.paragraphs).toEqual(paragraphs);
+    expect(result.next).toBe(fixture.chapter(2));
+    expect(result.home).toBe(fixture.homeUrl);
+    await page.evaluate(() => {
+      const root = globalThis.NovelTrackerPageMetadata.readerRoot(document, new URL(location.href));
+      root.replaceWith(...root.children);
+    });
+    expect(await page.evaluate(script)).toBeNull();
+  });
+}

@@ -161,13 +161,14 @@ deploy_release() {
 wait_for_health() {
   local attempt
   for attempt in $(seq 1 60); do
-    if sudo docker exec shared-caddy wget -qO- "http://novel-api:3000/ready" </dev/null >/dev/null &&
+    if compose exec -T renderer busybox wget -qO- http://127.0.0.1:3090/ready </dev/null >/dev/null &&
+      sudo docker exec shared-caddy wget -qO- "http://novel-api:3000/ready" </dev/null >/dev/null &&
       sudo docker exec shared-caddy wget -qO- \
         "http://novel-auth:8080/realms/novel-tracker/.well-known/openid-configuration" </dev/null >/dev/null; then
       return 0
     fi
     if [[ "$attempt" -eq 60 ]]; then
-      compose logs --tail=100 postgres keycloak api >&2 || true
+      compose logs --tail=100 postgres keycloak api renderer egress >&2 || true
       return 1
     fi
     sleep 2
@@ -201,6 +202,8 @@ verify_public() {
   if [[ "$VERIFY_PUBLIC_DEPLOYMENT" == "1" ]]; then
     readiness="$(curl -fsS --retry 6 --retry-delay 5 "https://${API_DOMAIN}/ready")" &&
       grep -Fq "\"commit\":\"${RELEASE_SHA}\"" <<<"$readiness" &&
+      curl -fsS --retry 3 -D - -o /dev/null "https://${API_DOMAIN}/kindle" |
+        grep -i '^x-kindle-engine:[[:space:]]*lightpanda[[:space:]]*$' >/dev/null &&
       curl -fsS --retry 6 --retry-delay 5 \
         "https://${AUTH_DOMAIN}/realms/novel-tracker/.well-known/openid-configuration" >/dev/null
   fi

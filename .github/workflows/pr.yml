@@ -175,7 +175,9 @@ jobs:
           NOVEL_API_IMAGE: novel-tracker-api:pr-${{ github.sha }}
           STAGING_NO_BUILD: "1"
           STAGING_PROJECT: novel-tracker-pr-${{ github.run_id }}
-        run: make staging-test
+        run: |
+          make check-kindle-renderer
+          make staging-test
 
       - name: Upload integration diagnostics
         if: failure()

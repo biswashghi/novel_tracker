@@ -4,6 +4,7 @@ import { MAX_BOOKMARK_TEXT, MAX_BOOKMARK_URL, STATUS_LABELS } from "../../src/li
 import { readingHistory } from "../../src/lib/library-view.js";
 import { resumePoint } from "../../src/sites/identity.js";
 import { siteForUrl } from "../../src/sites/index.js";
+import { chapterUrl } from "./chapter.js";
 import { SORTS, STATUSES, webUrl } from "./library.js";
 
 const css = readFileSync(new URL("kindle.css", import.meta.url), "utf8");
@@ -17,13 +18,13 @@ const select = (name, label, entries, current) =>
 const button = (path, text, session, style = "") => `<form method="post" action="/kindle/${path}">
   ${session ? field("csrf", session.csrf) : ""}<button class="${style}">${text}</button></form>`;
 
-export function page(body, session) {
+export function page(body, session, reader = false, extraCss = "") {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Novel Tracker · Library</title><style>${css}</style></head>
-<body><header><a class="brand" href="/kindle"><svg width="25" height="29" viewBox="0 0 25 29" aria-hidden="true">
+<title>Novel Tracker · ${reader ? "Reader" : "Library"}</title><style>${css}${extraCss}</style></head>
+<body>${reader ? "" : `<header><a class="brand" href="/kindle"><svg width="25" height="29" viewBox="0 0 25 29" aria-hidden="true">
 <path d="M2 1h21v27L12.5 21 2 28z"/><path stroke="white" stroke-width="2" d="M7 8h11M7 13h7"/></svg>Novel Tracker</a>
-${session?.subject ? button("logout", "Sign out", session, "plain") : ""}</header>
+${session?.subject ? button("logout", "Sign out", session, "plain") : ""}</header>`}
 <main>${body}</main></body></html>`;
 }
 
@@ -31,7 +32,11 @@ export function welcome(message = "") {
   return page(`<section class="intro"><h1>Your library on Kindle</h1>
     <p>Pick up at your last saved chapter. Sign in on your phone using the same account you use for Novel Tracker.</p>
     ${message ? `<p class="notice">${escape(message)}</p>` : ""}
-    ${button("start", "Sign in with phone", null, "solid")}
+    <form method="post" action="/kindle/start">
+      <label><input type="checkbox" name="remember" value="1"> Remember this Kindle</label>
+      <p class="hint">Stay signed in for 30 days after each visit, up to 90 days. Leave unchecked for 8 hours.</p>
+      <button class="solid">Sign in with phone</button>
+    </form>
     <p class="hint">Bookmark this page in your Kindle browser for next time.</p></section>`);
 }
 
@@ -52,16 +57,24 @@ export function pairing(session, pending = false) {
     ${button("logout", "Cancel", session, "plain")}</section>`);
 }
 
-function external(url, text, style = "") {
+// Historical entries have no navigation token. Only offer direct links
+// there if the site itself works in the Kindle browser.
+function destination(url, session) {
   const safe = webUrl(url);
-  return safe ? `<a class="${style}" rel="noreferrer" href="${escape(safe)}">${escape(text)}</a>` : "Link unavailable";
+  if (!safe) return { action: "invalid" };
+  if (siteForUrl(safe)?.kindleCompatible !== false) return { action: "open", url: safe };
+  return { action: session?.readerEnabled && chapterUrl(safe) ? "read" : "unsupported" };
 }
 
-function openButton(url, text, style) {
-  if (siteForUrl(webUrl(url))?.kindleCompatible === false) {
-    return '<strong class="hint">Not compatible</strong>';
+function readingLink(value, text, style = "", session, book, filters) {
+  const { action, url } = destination(value, session);
+  if (action === "invalid") return "Link unavailable";
+  if (action === "read") {
+    return `<form method="post" action="${href(filters, "/kindle/read")}">
+      ${field("csrf", session.csrf)}${field("book", book)}<button class="${style}">Read</button></form>`;
   }
-  return external(url, text, style);
+  if (action === "unsupported") return session ? '<strong class="hint">Not supported</strong>' : escape(text);
+  return `<a class="${style}" rel="noreferrer" href="${escape(url)}">${escape(text)}</a>`;
 }
 
 function fresh(work) {
@@ -69,7 +82,7 @@ function fresh(work) {
   return `<b class="new">${work.fresh.count == null ? "New" : work.fresh.count + " new"}</b>`;
 }
 
-function row(work, filters, firstActive) {
+function row(work, filters, firstActive, session) {
   const { label, url } = resumePoint(work.continueFrom);
   const resume = work === firstActive && filters.page === 1 && filters.sort === "updated";
   const status = work.status !== "active" && Object.hasOwn(STATUSES, work.status) ? STATUSES[work.status] : "";
@@ -78,14 +91,18 @@ function row(work, filters, firstActive) {
     ${status ? " · " + status : ""} ${fresh(work)}</span>
     <strong dir="auto">${escape(work.title)}</strong>
     <span class="chapter" dir="auto">${escape(label || "Saved page")}</span></a>
-    ${openButton(url, "Open ↗", resume ? "btn solid" : "btn")}</li>`;
+    ${readingLink(url, "Open ↗", resume ? "btn solid" : "btn", session, work.id, filters)}</li>`;
 }
 
 export function shelf(model, session) {
   const { filters, items, total, count, pages } = model;
   const { q, status, sort, page: number } = filters;
   const filtered = q || status !== "all";
-  const firstActive = items.find((work) => work.status === "active");
+  const firstActive = items.find((work) => {
+    if (work.status !== "active") return false;
+    const { action } = destination(resumePoint(work.continueFrom).url, session);
+    return action === "open" || action === "read";
+  });
   const nav = (target, text) => target < 1 || target > pages ? "<span></span>" :
     `<a class="btn" href="${href({ ...filters, page: target })}">${text}</a>`;
   return page(`<div class="line"><h1>Library <small>${filtered ? count + " of " : ""}${total}</small></h1>
@@ -96,11 +113,15 @@ export function shelf(model, session) {
     ${select("sort", "Sort books", SORTS, sort)}
     <button class="solid">Search</button></form>
     ${filtered ? '<p><a href="/kindle">Clear filters</a></p>' : ""}
-    ${items.length ? `<ul>${items.map((work) => row(work, filters, firstActive)).join("")}</ul>` :
+    ${items.length ? `<ul>${items.map((work) => row(work, filters, firstActive, session)).join("")}</ul>` :
       `<p class="empty">${total ? "No matching books. Try another title or change the filters." :
         "No synced books yet. Save a chapter and sync with this account in Novel Tracker, then tap Refresh."}</p>`}
     ${pages > 1 ? `<nav>${nav(number - 1, "← Prev")}<span>${number} / ${pages}</span>${nav(number + 1, "Next →")}</nav>` : ""}
-    ${items.length ? '<footer>Tap a title for history and edits. Open takes you to the original site.</footer>' : ""}`, session);
+    ${items.length ? '<footer>Tap a title for history and edits. Open takes you to the original site.</footer>' : ""}
+    <footer><form method="post" action="/kindle/logout">
+      ${field("csrf", session.csrf)}${field("all", "1")}
+      <button class="plain">Sign out here and on all remembered Kindles</button>
+    </form></footer>`, session);
 }
 
 export function details(model, session, row, query) {
@@ -116,9 +137,9 @@ export function details(model, session, row, query) {
     ${query.saved === "1" ? '<p class="notice">Saved to your library.</p>' : ""}
     <h1 dir="auto">${escape(book.title)}</h1>
     <p>${escape(current.sourceSite)} · ${escape(label || "Saved page")} ${fresh(book)}</p>
-    ${openButton(url, "Open saved page ↗", "btn solid")}
+    ${readingLink(url, "Open saved page ↗", "btn solid", session, book.id, filters)}
     ${book.linked.length ? `<p>Other sources · ${book.group.filter((item) => item !== current)
-      .map((item) => external(resumePoint(item).url, item.sourceSite)).join(" · ")}</p>` : ""}
+      .map((item) => readingLink(resumePoint(item).url, item.sourceSite)).join(" · ")}</p>` : ""}
     ${book.notes ? `<p class="notes">${escape(book.notes)}</p>` : ""}
     <h2>Reading status</h2>
     <form method="post" action="${edit}">${hidden}${field("id", book.id)}${field("action", "status")}
@@ -133,7 +154,39 @@ export function details(model, session, row, query) {
     <h2>Reading history</h2>
     ${history.length ? `<ul>${history.slice(offset, offset + 10).map((event) =>
       `<li><div><span class="kicker">${escape(event.site)} · ${escape(event.readAt.slice(0, 10))}</span>
-      ${external(event.url, event.label || "Open chapter")}</div></li>`).join("")}</ul>` : "<p>No chapters recorded yet.</p>"}
+      ${readingLink(event.url, event.label || "Open chapter")}</div></li>`).join("")}</ul>` : "<p>No chapters recorded yet.</p>"}
     <nav>${offset ? `<a href="${href({ ...base, offset: offset - 10 })}">Newer</a>` : ""}
     ${offset + 10 < history.length ? `<a href="${href({ ...base, offset: offset + 10 })}">Older</a>` : ""}</nav>`, session);
+}
+
+export function readerPage(chapter, session) {
+  const { title, label, source, book, filters, pages, next, large } = chapter;
+  const detailsLink = href({ ...filters, book });
+  const end = next
+    ? `<form id="advance" action="${href(filters, "/kindle/read")}" method="post">
+      ${field("csrf", session.csrf)}${field("next", next)}<button class="solid">Next chapter &amp; save</button></form>`
+    : `<a class="btn" href="${detailsLink}">Book details</a>`;
+
+  // Fragment targets sit above the controls so every turn returns to the
+  // top, even after scrolling a long page. Only numeric indexes enter CSS.
+  const targets = pages.map((_, i) => `<span class="jump" id="p${i + 1}"></span>`).join("");
+  const rules = pages.map((_, i) => `#p${i + 1}:target ~ #sheet${i + 1}{display:block}`).join("\n");
+  const sheets = pages.map((paragraphs, i) => {
+    const last = i + 1 === pages.length;
+    return `<section class="sheet" id="sheet${i + 1}">
+      <article>${paragraphs.map((text) => `<p dir="auto">${escape(text)}</p>`).join("")}</article>
+      ${last && !next ? '<footer>End of chapter · No next link available</footer>' : ""}
+      <nav>${i ? `<a class="btn" href="#p${i}">← Prev</a>` : "<span></span>"}
+        <span>${i + 1} / ${pages.length}</span>
+        ${last ? end : `<a class="btn solid" href="#p${i + 2}">Next →</a>`}</nav>
+    </section>`;
+  }).join("");
+  return page(`<section class="reader">${targets}
+    <input type="checkbox" id="larger" name="size" value="large"${next ? ' form="advance"' : ""}${large ? " checked" : ""}>
+    <header><a href="${href(filters)}">← Library</a>
+      <label class="resize" for="larger"><span>A+ Larger</span><span>A− Smaller</span></label></header>
+    <a class="book" href="${detailsLink}"><span class="kicker" dir="auto">${escape(source)} · ${escape(title)}</span>
+    <strong dir="auto">${escape(label)}</strong></a>
+    ${sheets}
+  </section>`, session, true, rules);
 }

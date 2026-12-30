@@ -125,6 +125,7 @@ jobs:
         run: |
           docker pull "$NOVEL_API_IMAGE"
           docker pull "$NOVEL_KEYCLOAK_IMAGE"
+          make check-kindle-renderer
           make api-test
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: failure()
