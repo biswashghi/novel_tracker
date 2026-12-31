@@ -1,0 +1,9 @@
+# The issuer keeps only the public verification key. Import approval is
+# deliberately absent on a normal serving container.
+services:
+  auth:
+    volumes:
+      - ./pilot/browser/handoff.mjs:/srv/pilot/handoff.mjs:ro
+      - ./pilot/browser/bridge.mjs:/srv/pilot/bridge.mjs:ro
+      - ./pilot/browser/sync-rollout.mjs:/server/sync-rollout.mjs:ro
+      - ./pilot/browser/import.mjs:/srv/pilot/import-identities.mjs:ro

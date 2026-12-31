@@ -1,0 +1,13 @@
+# Last API overlay, following the existing signer and credential mounts.
+services:
+  api:
+    environment:
+      NT_OWNER_SYNC: read-write
+      NT_MIGRATION: approved-v1
+      NT_SYNC_INVITES: enabled
+    volumes:
+      - /opt/novel-better-auth/pilot/browser/index.js:/app/server/index.js:ro
+      - /opt/novel-better-auth/pilot/browser/sync-access.js:/app/server/sync-access.js:ro
+      - /opt/novel-better-auth/pilot/browser/sync-offer.js:/app/server/sync-offer.js:ro
+      - /opt/novel-better-auth/pilot/browser/sync-rollout.mjs:/app/server/sync-rollout.mjs:ro
+      - /opt/novel-better-auth/pilot/browser/export.mjs:/app/deploy/better-auth/export.mjs:ro

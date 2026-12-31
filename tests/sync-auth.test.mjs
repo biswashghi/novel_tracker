@@ -20,7 +20,7 @@ test.afterEach(() => {
   delete globalThis.browser;
 });
 
-function setup({ provider = "google", claims, data, noOffer, noTicket, rejectGrant, makeStale, changed } = {}) {
+function setup({ platform = "chrome", provider = "google", claims, data, noOffer, noTicket, rejectGrant, makeStale, changed } = {}) {
   const store = new Map();
   globalThis.browser = { storage: browserStorage(store), identity: {} };
   const calls = [];
@@ -31,7 +31,7 @@ function setup({ provider = "google", claims, data, noOffer, noTicket, rejectGra
     calls.push(new URL(url).pathname);
     if (url.endsWith("/first")) return Response.json({}, { headers: noOffer ? {} : { [offer]: "owner-v1" } });
     assert.equal(headers.get("x-novel-tracker-client-version"), "1.8.2");
-    assert.equal(headers.get("x-novel-tracker-client-platform"), "chrome");
+    assert.equal(headers.get("x-novel-tracker-client-platform"), platform);
     assert.equal(headers.get("x-novel-tracker-api-version"), "1");
     if (url.includes("/v1/sync")) {
       const challenge = headers.get("x-novel-tracker-challenge");
@@ -63,7 +63,7 @@ function setup({ provider = "google", claims, data, noOffer, noTicket, rejectGra
     });
   };
   const pass = (changes = {}) => syncAuthorization({
-    account: { ...account, provider }, identity, legacy, guard: async () => {
+    account: { ...account, provider }, identity: { ...identity, platform }, legacy, guard: async () => {
       if (switched) throw Error("switched");
     }, readState: async () => changed || state, ...changes
   });
@@ -116,7 +116,7 @@ test("default and dirty profiles never request a grant", async () => {
   const pending = setup();
   await pending.attempt({ ...state, pendingMutations: [{}] });
   assert.deepEqual(pending.calls, ["/first"]);
-  assert.equal(pending.pass({ identity: { platform: "firefox" } }).getAccessToken, legacy);
+  assert.equal(pending.pass({ identity: { platform: "unknown" } }).getAccessToken, legacy);
   assert.equal(pending.pass({ account: { ...account, needsAccountConfirmation: true } }).getAccessToken, legacy);
 });
 
@@ -170,4 +170,79 @@ test("an old sign-in cannot authorize the next account", async () => {
   await attempt();
   const switched = pass({ account: { ...account, sessionId: "another", subject: "other" } });
   assert.equal(await switched.getAccessToken(), "keycloak");
+});
+
+for (const platform of ["firefox", "safari", "safari-ios-app"]) {
+  for (const provider of ["apple", "google"]) {
+    test(platform + " can upgrade " + provider + " and rotate without exposing native credentials to the library", async () => {
+      const { pass, attempt, store, calls } = setup({ provider, platform });
+      let slot;
+      const native = platform !== "firefox";
+      const key = "novel-tracker:auth";
+      if (native) {
+        store.set(key, { sessionId: account.sessionId, active: { subject: account.subject, provider,
+          accessToken: jwt({ sub: account.subject, sid: "old-session", iss: "old" }) } });
+        delete globalThis.browser.identity;
+        globalThis.browser.runtime = {
+          async sendNativeMessage(_, message) {
+            if (message.type === "novel-tracker.http.request") {
+              assert.ok(message.restricted);
+              const result = await globalThis.fetch(message.url, message);
+              return { status: result.status, headers: Object.fromEntries(result.headers), body: await result.text() };
+            }
+            assert.equal(message.type, "novel-tracker.sync-session");
+            assert.equal(message.expected.subject, account.subject);
+            assert.equal(message.binding.length, 43);
+            if (message.operation === "write") slot = structuredClone(message);
+            if (message.operation === "clear") slot = undefined;
+            return { ok: true, record: slot?.binding === message.binding ? slot.record : undefined };
+          }
+        };
+      }
+      await attempt();
+      const saved = native ? slot.record : store.get(SYNC_SESSION_KEY);
+      assert.equal(saved.refreshToken, "refresh-2");
+      if (native) assert.equal(store.has(SYNC_SESSION_KEY), false);
+      saved.expiresAt = 0;
+      assert.notEqual(await pass().getAccessToken(), saved.accessToken);
+      assert.equal(calls.at(-1), "/better-auth/extension/refresh");
+      if (native) {
+        const auth = store.get(key);
+        auth.sessionId = "reopened";
+        const fresh = () => pass({ account: { ...account, provider, sessionId: auth.sessionId } });
+        assert.equal(await fresh().getAccessToken(), slot.record.accessToken);
+        auth.active.accessToken = jwt({ sub: account.subject, sid: "different", iss: "old" });
+        assert.equal(await fresh().getAccessToken(), "keycloak");
+      }
+    });
+  }
+}
+
+test("no native keychain does not prevent legacy sync", async () => {
+  const { pass } = setup({ platform: "safari" });
+  assert.equal(await pass().getAccessToken(), "keycloak");
+});
+
+test("a rejected refresh clears only the expired grant and keeps the Keycloak session", async () => {
+  const { pass, attempt, store } = setup();
+  await attempt();
+  store.get(SYNC_SESSION_KEY).expiresAt = 0;
+  globalThis.fetch = async () => new Response("", { status: 403 });
+  assert.equal(await pass().getAccessToken(), "keycloak");
+  assert.equal(store.has(SYNC_SESSION_KEY), false);
+});
+
+test("an empty account can upgrade without creating a library, but a local-only book prevents that", async () => {
+  const blank = { ...state, libraryId: "", cursor: "0", novels: {} };
+  const { pass, attempt, calls } = setup({ changed: blank });
+  const send = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    const response = await send(url, options);
+    if (!url.includes("/v1/sync?")) return response;
+    return Response.json({ mutations: [], hasMore: false, cursor: "0" }, { headers: response.headers });
+  };
+  await attempt({ ...blank, novels: { local: {} } });
+  assert.deepEqual(calls, ["/first"]);
+  await attempt(blank);
+  assert.notEqual(await pass().getAccessToken(), "keycloak");
 });

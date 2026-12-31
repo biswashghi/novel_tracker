@@ -166,6 +166,9 @@ extension LibraryHost {
     /// The messages SafariWebExtensionHandler answers for the extension.
     private func answerNative(_ message: [String: Any], reply: @escaping (Any?, String?) -> Void) throws {
         switch message["type"] as? String {
+        case "novel-tracker.sync-session":
+            guard AppAccount.shared.subject == subject else { throw SharedSession.Changed() }
+            reply(try SyncCredentials.handle(message, slot: .app), nil)
         case "novel-tracker.auth.get":
             guard let session = try SharedSession.read(), session["subject"] as? String == subject else {
                 return reply(["session": NSNull()], nil)

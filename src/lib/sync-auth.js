@@ -1,12 +1,13 @@
 import { API_BASE_URL } from "./config.js";
 import { API_ROUTES, apiClientHeaders } from "./api-version.js";
-import { requireStorageLocal } from "./extension-api.js";
+import { syncSessionStore } from "./sync-session-store.js";
 import { platformFetch } from "./platform-http.js";
 import { decodeJwtPayload, needsRefresh, tokenDeadline, randomValue, sha256 } from "./session-policy.js";
 
 // Sync has its own credential. Account deletion, the catalog and interactive
 // sign-in keep their original issuer. Nothing in a response can select a URL.
-export const SYNC_SESSION_KEY = "novel-tracker:sync-session";
+export { SYNC_SESSION_KEY } from "./sync-session-store.js";
+const platforms = new Set(["chrome", "firefox", "safari", "safari-ios-app"]);
 const ISSUER = API_BASE_URL + "/better-auth";
 const CLIENT = "novel-tracker-owner";
 const REQUEST_TIMEOUT_MS = 8_000;
@@ -14,6 +15,8 @@ const OFFER = "x-novel-tracker-sync-auth";
 const PROTOCOL = "owner-v1";
 const CHALLENGE = "x-novel-tracker-challenge";
 const TICKET = "x-novel-tracker-ticket";
+
+class ExpiredSyncGrant extends Error {}
 
 function requireMatch(ok) {
   if (!ok) throw new Error("Sync session could not be verified");
@@ -26,6 +29,7 @@ async function post(action, fields, identity) {
     headers: { ...apiClientHeaders(identity), "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: CLIENT, ...fields }).toString()
   });
+  if (action === "refresh" && response.status === 403) throw new ExpiredSyncGrant();
   requireMatch(response.ok);
   return response.json();
 }
@@ -51,10 +55,6 @@ function candidate(tokens, account) {
   };
 }
 
-async function stored() {
-  return (await requireStorageLocal().get(SYNC_SESSION_KEY))[SYNC_SESSION_KEY];
-}
-
 function revoke(record, identity) {
   if (record?.issuer === ISSUER && record.refreshToken) {
     return post("end", { refresh_token: record.refreshToken }, identity).catch(() => {});
@@ -63,21 +63,23 @@ function revoke(record, identity) {
 
 export async function clearSyncSession(sessionId, identity) {
   if (!sessionId) return;
-  const record = await stored();
+  const store = syncSessionStore(identity.platform, sessionId);
+  const record = await store.read();
   if (record?.sessionId !== sessionId) return;
-  await requireStorageLocal().remove(SYNC_SESSION_KEY);
+  await store.clear();
   await revoke(record, identity);
 }
 
 function clean(state, account) {
-  return state.syncAccountSubject === account.subject && state.libraryId && state.cursor &&
+  const empty = state.cursor === "0" && !state.libraryId && state.novels && !Object.keys(state.novels).length;
+  return state.syncAccountSubject === account.subject && (state.libraryId || empty) && state.cursor &&
     !state.pendingMutations.length && !state.rejectedChanges?.length;
 }
 
 // A single instance belongs to one serialized sync pass. No offer means no
 // exchange request. Failed exchanges leave the existing login untouched.
 export function syncAuthorization({ account, identity, legacy, guard, readState }) {
-  const supported = identity.platform === "chrome" && account.sessionId &&
+  const supported = platforms.has(identity.platform) && account.sessionId &&
     !account.needsAccountConfirmation && ["google", "apple"].includes(account.provider);
   if (!supported) return { getAccessToken: legacy, fetchImpl: platformFetch };
 
@@ -85,6 +87,7 @@ export function syncAuthorization({ account, identity, legacy, guard, readState 
   const phase = { legacy: "legacy", invited: "invited", active: "active", fallback: "fallback" };
   let current = phase.legacy;
   const headers = apiClientHeaders(identity);
+  const store = syncSessionStore(identity.platform, account.sessionId);
 
   async function rotate(record) {
     const tokens = await post("refresh", { refresh_token: record.refreshToken }, identity);
@@ -94,7 +97,7 @@ export function syncAuthorization({ account, identity, legacy, guard, readState 
 
   async function save(record) {
     await guard();
-    await requireStorageLocal().set({ [SYNC_SESSION_KEY]: record });
+    await store.write(record);
     await guard();
   }
 
@@ -108,7 +111,7 @@ export function syncAuthorization({ account, identity, legacy, guard, readState 
       return legacy();
     }
     if (current === phase.fallback) return legacy(options);
-    let record = await stored();
+    let record = await store.read().catch(() => undefined);
     if (!matches(record, account)) return legacy(options);
     try {
       if (needsRefresh(record)) {
@@ -116,7 +119,14 @@ export function syncAuthorization({ account, identity, legacy, guard, readState 
         await save(record);
       }
       checkClaims(record.accessToken, account);
-    } catch {
+    } catch (error) {
+      // A definitive refusal lets the next clean legacy pass request a new
+      // grant. Outages leave the stored refresh token available for retry.
+      if (error instanceof ExpiredSyncGrant) {
+        await guard();
+        const latest = await store.read().catch(() => null);
+        if (latest?.refreshToken === record.refreshToken) await store.clear().catch(() => {});
+      }
       current = phase.fallback;
       return legacy(options);
     }
@@ -139,7 +149,7 @@ export function syncAuthorization({ account, identity, legacy, guard, readState 
     });
     requireMatch(response.ok);
     const result = await response.json();
-    requireMatch(result.libraryId === state.libraryId && result.cursor === state.cursor &&
+    requireMatch((result.libraryId ?? "") === (state.libraryId ?? "") && result.cursor === state.cursor &&
       !result.snapshot && !result.hasMore && result.mutations?.length === 0);
     return response;
   }
@@ -160,7 +170,7 @@ export function syncAuthorization({ account, identity, legacy, guard, readState 
       const now = await readState();
       requireMatch(clean(now, account) && now.libraryId === state.libraryId && now.cursor === state.cursor);
       await save(pending);
-      const committed = await stored();
+      const committed = await store.read();
       requireMatch(matches(committed, account) && committed.accessToken === pending.accessToken);
       pending = null;
       await probe(committed.accessToken, state, { [OFFER]: "committed" });

@@ -1,0 +1,1 @@
+This update adds support for a gradual sync sign-in upgrade. Your current account and library stay in place while Novel Tracker verifies the new session.

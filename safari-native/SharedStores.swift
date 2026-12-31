@@ -134,10 +134,53 @@ enum SharedSession {
     static func clear() throws {
         LastTrackedStore.clear()
         try SharedKeychain.delete(service: service, account: account)
+        SyncCredentials.clearAll()
     }
 
     struct Invalid: LocalizedError {
         var errorDescription: String? { "The shared authentication session is invalid" }
+    }
+}
+
+/// A secondary sync login belongs to one Keycloak session. Each process
+/// rotates its own credentials without touching the shared sign-in.
+enum SyncCredentials {
+    enum Slot: String, CaseIterable { case app, webExtension }
+    private static let service = "app.noveltracker.sync"
+    private static let fields = Set(["issuer", "sessionId", "subject", "provider", "accessToken", "refreshToken", "expiresAt"])
+
+    static func handle(_ message: [String: Any], slot: Slot) throws -> [String: Any] {
+        guard let expected = message["expected"] as? [String: Any],
+              let subject = expected["subject"] as? String, !subject.isEmpty,
+              let binding = message["binding"] as? String, binding.utf8.count == 43,
+              SharedSession.matches(try SharedSession.read(), expected: expected)
+        else { throw SharedSession.Changed() }
+
+        let account = slot.rawValue
+        switch message["operation"] as? String {
+        case "write":
+            guard let record = message["record"] as? [String: Any], Set(record.keys) == fields,
+                  record["subject"] as? String == subject, record["provider"] as? String == expected["provider"] as? String,
+                  record["issuer"] as? String == "https://api.novel.bghimire.com/better-auth",
+                  record["accessToken"] is String, record["refreshToken"] is String, record["expiresAt"] is NSNumber
+            else { throw SharedSession.Invalid() }
+            let data = try JSONSerialization.data(withJSONObject: ["binding": binding, "record": record] as [String: Any])
+            try SharedKeychain.write(data, service: service, account: account)
+        case "read", "clear":
+            guard let data = try SharedKeychain.read(service: service, account: account),
+                  let item = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  item["binding"] as? String == binding, let record = item["record"] as? [String: Any],
+                  record["subject"] as? String == subject else { return ["ok": true] }
+            if message["operation"] as? String == "read" { return ["ok": true, "record": record] }
+            try SharedKeychain.delete(service: service, account: account)
+        default:
+            throw SharedSession.Invalid()
+        }
+        return ["ok": true]
+    }
+
+    static func clearAll() {
+        for slot in Slot.allCases { try? SharedKeychain.delete(service: service, account: slot.rawValue) }
     }
 }
 

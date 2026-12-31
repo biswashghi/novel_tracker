@@ -7,7 +7,9 @@ import Fastify from "fastify";
 import { ApiLogController, requestMetrics } from "./request-metrics.js";
 import { registerUpload } from "./sync-upload.js";
 import { readFile } from "node:fs/promises";
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { createRemoteJWKSet } from "jose";
+import { syncVerifier } from "./sync-access.js";
+import { enrollment, readConfiguration } from "./sync-offer.js";
 import pg from "pg";
 import { TOMBSTONE_RETENTION_MS } from "../src/lib/sync-core.js";
 import { MAX_MUTATION_JSON_BYTES, MAX_MUTATIONS_PER_BATCH, purgeLockedTombstones } from "./sync-push.js";
@@ -122,6 +124,19 @@ app.addHook("onResponse", async (request, reply) => {
   }
 });
 
+const rollout = readConfiguration();
+const verifyAccess = syncVerifier({ database, jwks, issuer, audience }, rollout);
+if (rollout) {
+  const offer = await enrollment(database, rollout, issuer);
+  app.addHook("onSend", async (request, reply, body) => {
+    if (reply.statusCode === 200) {
+      try { await offer(request, reply); }
+      catch { request.log.warn("Optional sync offer unavailable"); }
+    }
+    return body;
+  });
+}
+
 app.addHook("preHandler", async (request, reply) => {
   if (request.url === "/health" || request.url === "/ready") return;
   // Only the explicitly registered HTML routes use web sessions. API routes
@@ -130,7 +145,8 @@ app.addHook("preHandler", async (request, reply) => {
   const token = request.headers.authorization?.replace(/^Bearer\s+/i, "");
   if (!token || !jwks) return reply.code(401).send({ error: "unauthorized" });
   try {
-    const { payload } = await jwtVerify(token, jwks, { issuer, audience });
+    const { payload } = await verifyAccess(token, request);
+    if (rollout) request.verifiedSync = payload;
     request.userSubject = payload.sub;
     // `provider` is a Keycloak mapper over the `identity_provider` session note
     // (scripts/configure-keycloak.sh). Account deletion needs it to decide

@@ -9,6 +9,7 @@ function nativeResponse(result) {
   return {
     ok: result.status >= 200 && result.status < 300,
     status: result.status,
+    headers: new Headers(result.headers || {}),
     text: async () => result.body,
     json: async () => JSON.parse(result.body)
   };
@@ -21,6 +22,7 @@ export async function platformFetch(url, options = {}) {
     return nativeResponse(await sendNativeMessage(api.runtime, {
       type: "novel-tracker.http.request",
       url: String(url),
+      restricted: options.redirect === "error",
       method: String(options.method || "GET").toUpperCase(),
       headers,
       body: typeof options.body === "string" ? options.body : ""

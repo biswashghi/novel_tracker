@@ -414,11 +414,17 @@ export async function signOut(account) {
   const auth = await readAuth();
   checkAccount(auth, account);
   const active = auth.active;
+  // Read the secondary credential while the native login is still verifiable.
+  const clearing = clearSyncSession(auth.sessionId, getApiClientIdentity()).catch(() => {});
+  if (active && platform.kind === "safari-native") {
+    await clearing;
+    checkAccount(await readAuth(), publicAccount(auth));
+  }
   auth.active = null;
   auth.pending = null;
   await writeAuth(auth);
   if (active && platform.kind === "safari-native") await platform.clearSharedSession(active);
   endServerSession(active?.refreshToken);
-  await clearSyncSession(auth.sessionId, getApiClientIdentity()).catch(() => {});
+  await clearing;
   return publicAccount(auth);
 }

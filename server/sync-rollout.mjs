@@ -1,0 +1,54 @@
+import { createHash } from "node:crypto";
+
+// Explicit version matrix. Never treat a malformed or prerelease version as a release.
+const releases = new Map([
+  ["1.8.2", new Set(["chrome"])],
+  ["1.8.3", new Set(["chrome", "firefox", "safari", "safari-ios-app"])],
+]);
+export const supportsHandoff = (version, platform) => releases.get(version)?.has(platform) === true;
+export const digest = (value) => createHash("sha256").update(value).digest("hex");
+const validDigest = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+export const providerSupported = (provider) => ["google", "apple"].includes(provider);
+
+export function bindingFor({ subject, provider, upstream }) {
+  if (!providerSupported(provider) || ![subject, upstream].every((s) => typeof s === "string" && s.trim())) {
+    throw Error("Missing provider identity");
+  }
+  // Same canonical tuple as PostgreSQL jsonb_build_array(...)::text.
+  const tuple = [provider, subject, upstream].map((item) => JSON.stringify(item)).join(", ");
+  return { provider, subjectHash: digest(subject), pin: digest("[" + tuple + "]") };
+}
+
+// A deployment chooses an explicit set, never "everyone matching this email".
+// The original Chrome pilot remains readable without changing its secrets.
+export function approvedBindings(config) {
+  const approved = new Map();
+  const pins = new Set();
+  let entries;
+  if (config?.mode === "owner-v1") {
+    entries = ["google", "apple"].map((provider) => ({
+      provider,
+      subjectHash: config.subjects?.[provider],
+      pin: config.pins?.[provider],
+    }));
+  } else if (config?.mode === "approved-v1") {
+    entries = config.bindings;
+  } else if (!config) {
+    entries = [];
+  }
+  if (!Array.isArray(entries)) throw Error("Invalid rollout mode");
+  for (const binding of entries) {
+    const { provider, subjectHash, pin } = binding;
+    if (
+      !providerSupported(provider) ||
+      !validDigest(pin) ||
+      !validDigest(subjectHash) ||
+      approved.has(subjectHash) ||
+      pins.has(pin)
+    )
+      throw Error("Invalid or duplicate binding");
+    approved.set(subjectHash, Object.freeze({ provider, pin }));
+    pins.add(pin);
+  }
+  return (subject) => (typeof subject === "string" && subject ? approved.get(digest(subject)) : undefined);
+}

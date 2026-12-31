@@ -18,6 +18,9 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling, ASW
         switch messageType {
         case "novel-tracker.oauth.authorize": authorize(message, context: context)
         case "novel-tracker.http.request": performHTTPRequest(message, context: context)
+        case "novel-tracker.sync-session":
+            do { complete(context, payload: try SyncCredentials.handle(message, slot: .webExtension)) }
+            catch { complete(context, error: error.localizedDescription) }
         case "novel-tracker.auth.get": readSession(context)
         case "novel-tracker.auth.store": storeSession(message, context: context)
         case "novel-tracker.auth.clear": clearSession(message, context: context)
