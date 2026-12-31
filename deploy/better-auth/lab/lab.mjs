@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { createRemoteJWKSet, generateKeyPair, jwtVerify, exportPKCS8, exportSPKI } from "jose";
 import pg from "pg";
+import { checkDuplicate } from "./duplicate.mjs";
 import { exerciseDirectory } from "./directory.mjs";
 import { testProviders, loginFixture } from "./login.mjs";
 import { loginRoute } from "../login.mjs";
@@ -280,6 +281,7 @@ try {
   for (const phase of ["seed", "pilot", "upgrade", "restart"]) {
     stage = phase;
     if (phase === "pilot") {
+      await checkDuplicate(admin,db,entries[0]);
       const archive = execFileSync("git", ["archive", "366f683", "src", "scripts", "package.json"],
         { cwd: repo, maxBuffer: 64 * 1024 * 1024 });
       execFileSync("tar", ["-xf", "-"], { cwd: root, input: archive });

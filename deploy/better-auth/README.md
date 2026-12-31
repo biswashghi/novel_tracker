@@ -77,6 +77,8 @@ The default API has no migration configuration. There is no wildcard enrollment.
 
 Run the export inside the API service with the existing database connection. Use `node /app/deploy/better-auth/export.mjs --counts` for an aggregate preflight. The query requires an enabled, verified account with one unique Google or Apple link and no active deletion marker. It excludes ambiguous verified emails, service accounts and unlinked records. Review exceptions separately. Never join or merge libraries by email.
 
+When exactly two records share a normalized address, the verified owner with one unique provider link can pass if the other registration is enabled, unverified and empty. The second record must have no provider or federation link, credential, required action, session, library, mutation, receipt, mapping, purge marker, deletion or pending retirement. It stays excluded and its address stays reserved. The exporter never deletes, renames or links a legacy record. Any competing evidence blocks the exception. Re-run the export immediately before import and review changes to the approved plan.
+
 The following operations are separate from deploying the pilot.
 
 1. Review the eligible set. The exporter's `--bindings` output contains subject, provider tuple and profile hashes. Keep this manifest private. A later import must match exactly. Email or creation time drift requires a fresh review.
