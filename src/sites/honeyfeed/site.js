@@ -8,7 +8,7 @@ const identity = {
 
 export default defineSite({
   id: "honeyfeed",
-  kindleReader: true,
+  kindleReader: { enabled: false },
   name: "Honeyfeed",
   hosts: ["www.honeyfeed.fm"],
   subdomains: false,

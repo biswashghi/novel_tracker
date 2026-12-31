@@ -15,17 +15,21 @@ export function allowRequest(site, chapter, request, type) {
 // Runs in the anonymous source page. Return text only, never its HTML.
 function readProse(selector, valid) {
   const parser = globalThis.NovelTrackerPageMetadata;
-  const root = parser.readerRoot(document, new URL(location.href));
+  const url = new URL(location.href);
+  const root = parser.readerRoot(document, url);
   if (root === document) return null;
   const visible = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
     !el.closest('[hidden], [aria-hidden="true"], aside, form, [inert]');
-  const paragraphs = Array.from(root.querySelectorAll(selector)).filter((el) => visible(el) && !el.closest("nav"))
+  // A multi-chapter document must scope both prose and navigation to the saved post.
+  const content = parser.parserFor(url).parser?.readerContent?.(root, visible);
+  const paragraphs = content ? content.paragraphs : Array.from(root.querySelectorAll(selector))
+    .filter((el) => visible(el) && !el.closest("nav"))
     .map((el) => el.innerText.trim()).filter(Boolean);
   if (!valid(paragraphs)) return null;
   const meta = parser.extractPageMetadata();
   if (meta.isChapterPage === false || meta.autoProgressReady === false) return null;
   const forward = /^(?:[›»→\s]*next\b|次の(?:話|ページ|エピソード)|次へ)/i;
-  const next = Array.from(document.links).find((a) => visible(a) &&
+  const next = content ? content.next : Array.from(document.links).find((a) => visible(a) &&
     (a.relList.contains("next") || forward.test(a.innerText.trim()) || forward.test(a.getAttribute("aria-label"))));
   return { paragraphs, home: meta.novelHomeUrl, label: meta.lastReadChapterLabel, next: next?.href };
 }
@@ -106,6 +110,7 @@ export async function checkLightpanda() {
     const line = "A lamp stood on the windowsill. ".repeat(6);
     await evaluate(`document.open(); document.write('<html><body><article><p>${line}</p><p>${line}</p><p>${line}</p><p hidden>Private</p></article></body></html>'); document.close();
       globalThis.NovelTrackerPageMetadata = {
+        parserFor: () => ({}),
         readerRoot: (root) => root.querySelector("article"),
         extractPageMetadata: () => ({ lastReadChapterLabel: "Chapter 1" })
       }; true`);

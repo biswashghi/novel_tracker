@@ -1,4 +1,5 @@
 export default {
+  kindle: "browser",
   home: "/novels/32247",
   path: "/chapters/10{n}",
   delayed: true,
