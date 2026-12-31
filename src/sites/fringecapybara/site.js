@@ -7,6 +7,7 @@ const homeWork = pathId(/^\/((?![a-z0-9-]+-toc\/?$)[a-z0-9-]+)\/?$/i);
 
 export default defineSite({
   id: "fringecapybara",
+  kindleReader: true,
   name: "Fringe Capybara",
   hosts: ["fringecapybara.com", "www.fringecapybara.com"],
   subdomains: false,

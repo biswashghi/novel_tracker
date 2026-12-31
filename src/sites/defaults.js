@@ -25,6 +25,14 @@ export function defineSite({ identity, policy, newChapters, ...site }) {
     identity: Object.freeze(identity),
     backend
   };
+  // Server-side requests use exact, explicitly approved hosts, even when
+  // the installed extension also matches subdomains.
+  if (site.kindleReader) {
+    const { extraHosts = [], ...options } = site.kindleReader;
+    adapter.kindleReader = Object.freeze({
+      paragraphs: "p", ...options, hosts: Object.freeze([...site.hosts, ...extraHosts])
+    });
+  }
   if (newChapters) {
     adapter.newChapters = Object.freeze({
       site: site.id,

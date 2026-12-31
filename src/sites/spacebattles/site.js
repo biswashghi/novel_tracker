@@ -4,6 +4,7 @@ import { chapters } from "./chapters.js";
 
 export default defineSite({
   id: "spacebattles",
+  kindleReader: true,
   name: "SpaceBattles",
   hosts: ["forums.spacebattles.com"],
   subdomains: false,

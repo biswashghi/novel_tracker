@@ -4,6 +4,7 @@ import { chapters } from "./chapters.js";
 
 export default defineSite({
   id: "sufficientvelocity",
+  kindleReader: true,
   name: "Sufficient Velocity",
   hosts: ["forums.sufficientvelocity.com"],
   subdomains: false,

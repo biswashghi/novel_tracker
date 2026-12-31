@@ -7,6 +7,7 @@ const homeWork = pathId(/^\/([a-z0-9-]+)\/?$/i);
 
 export default defineSite({
   id: "peachesatdusk",
+  kindleReader: true,
   name: "Peaches at Dusk",
   hosts: ["peachesatdusk.com"],
   subdomains: false,

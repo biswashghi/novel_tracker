@@ -13,6 +13,7 @@ const identity = {
 
 export default defineSite({
   id: "royalroad",
+  kindleReader: { extraHosts: ["www.royalroad.com"] },
   name: "Royal Road",
   homeCover: {
     path: /^\/fiction\/\d+\/[^\/]+\/?$/,

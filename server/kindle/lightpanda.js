@@ -6,9 +6,9 @@ import { chapterUrl, hasProse } from "./chapter.js";
 
 export function allowRequest(site, chapter, request, type) {
   const url = new URL(request.url);
-  if (type === "document") return request.method === "GET" && url.href === chapter;
+  if (type === "document") return request.method === "GET" && url.href === chapter.split("#")[0];
   if (url.protocol !== "https:" || url.port || url.username || url.password ||
-      (!site.hosts.includes(url.hostname) && url.hostname !== site.kindleReader.apiHost)) return false;
+      (!site.kindleReader.hosts.includes(url.hostname) && url.hostname !== site.kindleReader.apiHost)) return false;
   if (!["script", "stylesheet", "xhr", "fetch"].includes(type)) return false;
   return request.method === "GET";
 }
@@ -25,8 +25,9 @@ function readProse(selector, valid) {
   if (!valid(paragraphs)) return null;
   const meta = parser.extractPageMetadata();
   if (meta.isChapterPage === false || meta.autoProgressReady === false) return null;
+  const forward = /^(?:[›»→\s]*next\b|次の(?:話|ページ|エピソード)|次へ)/i;
   const next = Array.from(document.links).find((a) => visible(a) &&
-    (a.rel === "next" || /^next\b/i.test(a.innerText.trim()) || /^next\b/i.test(a.getAttribute("aria-label"))));
+    (a.relList.contains("next") || forward.test(a.innerText.trim()) || forward.test(a.getAttribute("aria-label"))));
   return { paragraphs, home: meta.novelHomeUrl, label: meta.lastReadChapterLabel, next: next?.href };
 }
 

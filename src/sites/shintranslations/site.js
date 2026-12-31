@@ -13,6 +13,7 @@ const identity = {
 
 export default defineSite({
   id: "shintranslations",
+  kindleReader: true,
   name: "Shin Translations",
   hosts: ["shintranslations.com"],
   identity,

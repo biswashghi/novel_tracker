@@ -7,7 +7,7 @@ import { BlockList, connect } from "node:net";
 import { SITES } from "../../src/sites/index.js";
 
 const hosts = new Set(SITES.filter(site => site.kindleReader)
-  .flatMap(site => [...site.hosts, site.kindleReader.apiHost].filter(Boolean)));
+  .flatMap(site => [...site.kindleReader.hosts, site.kindleReader.apiHost].filter(Boolean)));
 const excluded = new BlockList();
 for (const [ip, mask] of [
   ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8],

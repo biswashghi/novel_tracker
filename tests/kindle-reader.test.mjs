@@ -7,8 +7,9 @@ import { renderChapter as requestChapter } from "../server/kindle/client.js";
 import { registerReader } from "../server/kindle/reader.js";
 import { browse } from "../server/kindle/library.js";
 import { details, shelf } from "../server/kindle/views.js";
-import { SITES, siteForUrl } from "../src/sites/index.js";
+import { siteForUrl } from "../src/sites/index.js";
 import { fixtureLibrary } from "./fixtures/library-parity.js";
+import { SITE_LAYOUT_FIXTURES } from "./e2e/live/site-layouts.fixtures.js";
 import { databaseTest } from "./fixtures/database.js";
 
 const home = "https://borntobenovel.com/novel/test";
@@ -31,6 +32,19 @@ test("the renderer sees only a chapter path and cannot follow a different book o
   assert.equal(nextChapter(url, work, "https://borntobenovel.com/novel/other/chapters/ch-2"), "");
   assert.equal(nextChapter(url, work, "https://konkon.ink/read/chapter/7/text"), "");
   assert.equal(nextChapter(url, work, url), "");
+});
+
+test("reading keeps only chapter-specific anchors and allows exact reader hosts", () => {
+  const page = "https://forums.spacebattles.com/threads/book.123/page-2";
+  const post = page + "#post-456";
+  assert.equal(chapterUrl(page + "?secret=1#post-456"), post);
+  assert.equal(chapterUrl(page + "#post-456-secret"), "");
+  assert.ok(allowRequest(siteForUrl(post), post, { method: "GET", url: page }, "document"));
+  assert.equal(nextChapter(post, "123", page + "#post-457"), page + "#post-457");
+  const mobile = "https://m.webnovel.com/book/demo_123/first_456";
+  assert.equal(chapterUrl(mobile + "?pageIndex=1#fragment"), mobile);
+  assert.equal(chapterUrl(mobile.replace("m.", "other.")), "");
+  assert.equal(chapterUrl("https://archiveofourown.org/works/123"), "https://archiveofourown.org/works/123");
 });
 
 test("the renderer limits document, asset and API requests to each adapter", () => {
@@ -76,16 +90,31 @@ function library(link = url, { state, add } = fixtureLibrary()) {
   return state;
 }
 
-test("only Konkon and BornToBeNovel use the Kindle reader", () => {
-  assert.deepEqual(SITES.filter(site => site.kindleReader).map(site => site.id).sort(), ["borntobenovel", "konkon"]);
+test("saved text chapters use Read while original-only and incompatible sites keep their actions", () => {
+  for (const { novels } of SITE_LAYOUT_FIXTURES) {
+    for (const { url: link } of novels) {
+      const { id } = siteForUrl(link);
+      const excluded = ["chikari", "wtrlab", "webtoons"].includes(id);
+      const state = library(link);
+      const model = browse(state, { book: "book" });
+      const session = { readerEnabled: true, csrf: "token" };
+      for (const html of [shelf(model, session), details(model, session, { state }, {})]) {
+        assert.equal(html.includes(">Read</button>"), !excluded, link);
+        assert.equal(html.includes("Open original"), !excluded && !["konkon", "borntobenovel"].includes(id), link);
+        if (id === "webtoons") assert.match(html, /href="https:.*webtoons/);
+      }
+    }
+  }
+});
+
+test("the two reader-only sites never send Kindle users to an unusable original", () => {
   for (const link of [url, "https://konkon.ink/read/chapter/234/first"]) {
     const state = library(link);
     const model = browse(state, { book: "book" });
     assert.doesNotMatch(shelf(model, {}), /\/kindle\/read/);
     const session = { readerEnabled: true, csrf: "token" };
     for (const html of [shelf(model, session), details(model, session, { state }, {})]) {
-      assert.match(html, />Read<\/button>/);
-      assert.doesNotMatch(html, /Not supported/);
+      assert.doesNotMatch(html, /href="https:|Not supported/);
     }
   }
 });
@@ -221,4 +250,27 @@ databaseTest("a bookmark moved by another device cancels Next before requesting 
   assert.equal((await post({ next: id })).statusCode, 409);
   assert.deepEqual(calls, [url]);
   assert.equal((await pool.query("SELECT * FROM sync_mutations")).rowCount, 0);
+});
+
+test("a public creator post opens without treating the next post as part of the same book", async (t) => {
+  const postUrl = "https://www.patreon.com/posts/first-123";
+  const { post } = setup(t, async () => ({
+    ...prose(), home: postUrl, next: "https://www.patreon.com/posts/second-456"
+  }), snapshot(library(postUrl)));
+  const result = await post({ book: "book" });
+  assert.equal(result.statusCode, 200);
+  assert.match(result.body, /Once upon a time/);
+  assert.doesNotMatch(result.body, /Next chapter &amp; save/);
+});
+
+test("a failed load offers the original saved chapter without sending its query to the worker", async (t) => {
+  const chapter = "https://www.royalroad.com/fiction/123/test/chapter/456/arrival";
+  const saved = chapter + "?page=2&mode=dark";
+  const calls = [];
+  const { post } = setup(t, async link => { calls.push(link); return null; }, snapshot(library(saved)));
+  const result = await post({ book: "book", url: "https://other.test/1" });
+  assert.equal(result.statusCode, 422);
+  assert.deepEqual(calls, [chapter]);
+  assert.ok(result.body.includes(`href="${chapter}?page=2&amp;mode=dark">Open original`));
+  assert.doesNotMatch(result.body, /other\.test/);
 });

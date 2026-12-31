@@ -6,6 +6,7 @@ const homeWork = pathId(/^\/series\/([a-z0-9-]+)\/?$/i);
 
 export default defineSite({
   id: "fenrirealm",
+  kindleReader: true,
   name: "Fenrir Realm",
   hosts: ["fenrirealm.com"],
   subdomains: false,

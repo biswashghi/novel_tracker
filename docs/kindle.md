@@ -11,7 +11,7 @@ Without the checkbox your session lasts up to eight hours and ends on an API res
 
 Use **Sign out** for this device. To revoke a lost Kindle, sign in to the same account in another browser and use **Sign out here and on all remembered Kindles** at the bottom of the library. Revocation stops future access. Close any open chapter before sharing a device.
 
-Use **Search** to apply the text, status and sort controls together. Each page shows up to five books. **Refresh** checks for changes from your other devices. **Open** takes you to the saved chapter on the original site. Tap a title for the full chapter name, recent history, linked sources, notes and edit controls.
+Use **Search** to apply the text, status and sort controls together. Each page shows up to five books. **Refresh** checks for changes from your other devices. **Read** opens a supported text chapter in the Kindle layout. **Open original** or **Open** takes you to the saved page on the source site. Tap a title for the full chapter name, recent history, linked sources, notes and edit controls.
 
 Save both the chapter name and its URL to move a bookmark. Status changes apply to the primary book. Bookmark edits apply to the source listed beside the saved chapter. If another device synced a change while the form was open, reload and check your place before editing again.
 
@@ -29,11 +29,13 @@ Review the report before changing an adapter. The browser replay estimates suppo
 
 When enabled, **Read** opens an eligible saved chapter in the library. The Kindle receives the whole chapter in a single HTML document. Once it has loaded, **Prev**, **Next** and the text-size control work without Wi-Fi or JavaScript. CSS shows one section at a time. Long sections can scroll so a larger font or smaller screen never cuts off the end of a paragraph.
 
-Only Konkon and BornToBeNovel offer **Read** for public text chapters. A blocked, login-only, unusually short or unrecognized chapter can fail to load. The reader does not sign in to a source site.
+The reader tries public text chapters on 37 registered sites, including Royal Road and Webnovel. The site adapter identifies the chapter and selects its reading area. Only the saved chapter is displayed, even when the page contains multiple chapters. A blocked, login-only, unusually short or unrecognized chapter can fail to load. The reader does not sign in to a source site.
+
+Use **Open original** when the page needs sign-in or the reader cannot extract it. Konkon and BornToBeNovel only offer **Read** because their original pages are incompatible with the Kindle browser. WEBTOON uses **Open** for illustrated episodes. Public Patreon posts are read individually because adjacent posts can belong to unrelated works.
 
 - Opening a chapter or turning a page leaves the synced bookmark alone. The current page and font size live in the open browser document. This is temporary reading access. Closing the tab, reloading or losing the page during sleep may require reconnecting. Opening the book again from the library loads the saved chapter from the beginning.
 - **Next chapter & save** appears on the last page when the source supplies a usable link. It needs a connection and an active session. It loads the destination, checks the work and saves a synchronized chapter bookmark. A failed load or a conflicting bookmark change leaves the library untouched.
-- The API opens the public chapter path in a fresh anonymous Lightpanda process. It omits the bookmark's query and fragment. Source sites see the server request. No Kindle credentials, library details or source cookies are supplied. Browser responses and extracted chapter text never enter the sync database.
+- The API opens the public chapter path in a fresh anonymous Lightpanda process. It strips query strings and fragments, except for a validated numeric forum post anchor used locally to select the right post. Source sites see the server request. No Kindle credentials, library details or source cookies are supplied. Browser responses and extracted chapter text never enter the sync database.
 - The isolated renderer handles one chapter at a time. The server retains only the latest navigation token and associated bookmark information in the existing Kindle session. Signing out or replacing the chapter invalidates the previous token. A restart clears the next link. With a remembered session you can reopen the chapter from the library without pairing again. Close the reader when sharing a device, since signing out elsewhere cannot erase an already delivered page.
 
 ### Where the reader gets its data

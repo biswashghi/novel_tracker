@@ -1,17 +1,20 @@
+import { stripPageAnchor } from "../../src/sites/identity.js";
 import { siteForUrl } from "../../src/sites/index.js";
 
 export const MAX_RENDER_BYTES = 1_500_000;
 const PAGE_CHARACTERS = 780;
 
-// Only the canonical public path goes to the renderer. Never forward
-// fragments, query tokens or credentials from a synced bookmark.
+// Only numeric forum post anchors select a chapter within a shared page.
+// Never forward query tokens or credentials from a synced bookmark.
 export function chapterUrl(value) {
   const site = siteForUrl(value);
-  if (!site?.kindleReader || !site.identity.chapter(value)) return "";
+  if (!site?.kindleReader) return "";
   const url = new URL(value);
   if (url.protocol !== "https:" || url.username || url.password || url.port ||
-      !site.hosts.includes(url.hostname) || !/^\/[\w./-]+$/.test(url.pathname)) return "";
-  return url.origin + url.pathname;
+      !site.kindleReader.hosts.includes(url.hostname) || !/^\/[\w./-]+$/.test(url.pathname)) return "";
+  url.search = "";
+  stripPageAnchor(url);
+  return site.identity.chapter(url.href) || site.identity.oneShot?.(url.href) ? url.href : "";
 }
 
 export function chapterWork(url, home) {
@@ -22,7 +25,9 @@ export function chapterWork(url, home) {
 export function nextChapter(url, work, link) {
   const next = chapterUrl(link);
   const site = siteForUrl(url);
-  if (!work || siteForUrl(next) !== site || site.identity.chapter(next) === site.identity.chapter(url)) return "";
+  if (!work || !next || siteForUrl(next) !== site) return "";
+  const id = site.identity.chapter(next);
+  if (!id || id === site.identity.chapter(url)) return "";
   // For standalone chapter paths also verify the destination's parsed
   // novel home after loading, before serving it or saving a bookmark.
   const target = site.identity.work(next);

@@ -11,6 +11,7 @@ const identity = {
 
 export default defineSite({
   id: "wanderinginn",
+  kindleReader: true,
   name: "The Wandering Inn",
   hosts: ["wanderinginn.com"],
   subdomains: false,

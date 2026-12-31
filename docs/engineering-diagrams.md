@@ -82,7 +82,7 @@ One registry drives build permissions, parser selection, chapter discovery and K
 flowchart TB
     Site["site.js<br/>Hosts, identity and policy"] --> Registry["src/sites/index.js<br/>SITES"]
     Feed["Optional chapters.js<br/>Public source and parser"] --> Site
-    Registry -->|siteForUrl| Open["Kindle link<br/>Check kindleCompatible"]
+    Registry -->|siteForUrl| Open["Kindle link<br/>Check kindleReader and kindleCompatible"]
     Registry -->|withSiteEntries| Build["scripts/build.mjs"]
     Registry -->|siteForUrl| Manual["readTabMetadata<br/>Manual save"]
     Registry -->|All parsers| Share["scripts/share-page.mjs<br/>iOS share extension"]
@@ -98,7 +98,7 @@ flowchart TB
 
 A supported tab loads only its own parser and helpers. The iOS share target bundles all parsers and selects one at runtime. It can read Safari’s current page or try a supported link in a hidden web view. The popup and library derive Auto or Manual from the HTTPS URL and registry match. Site modules supply identity rules to the client and server. When both records resolve to work IDs on the same site, that comparison takes precedence. Otherwise identity checks consider conflicting home pages, URLs and title plus source. The local save path also tries a chapter pattern for likely chapters.
 
-Fastify checks the destination when rendering an **Open** link. For `kindleCompatible: false` the library shows **Read** on eligible chapters with a reader adapter and **Not supported** otherwise. Safe links remain available when compatibility is unknown, including blocked or timed-out checks. Invalid links display **Link unavailable**. Rendering a page never runs a compatibility scan.
+Fastify offers **Read** on eligible text chapters with an enabled reader adapter. It also offers **Open original** when the site can be opened directly. For `kindleCompatible: false` it hides the original link and shows **Not supported** if no reader is available. Safe links remain available when compatibility is unknown, including blocked or timed-out checks. Invalid links display **Link unavailable**. Rendering a page never runs a compatibility scan.
 
 **Trace** · [Kindle links](../server/kindle/views.js) · [Compatibility checks](../scripts/kindle-compatibility.mjs) · [Adapter guide](../src/sites/README.md) · [Registry](../src/sites/index.js) · [Injection](../src/lib/site-parser-files.js) · [Share bundle](../scripts/share-page.mjs) · [Tracking labels](../src/lib/tracking.js) · [Extractor](../src/lib/page-metadata.js) · [Matching](../src/lib/novel-matching.js) · [Registry tests](../tests/sites.test.mjs)
 

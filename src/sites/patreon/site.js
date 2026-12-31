@@ -8,6 +8,7 @@ const identity = {
 
 export default defineSite({
   id: "patreon",
+  kindleReader: { extraHosts: ["www.patreon.com"], standalone: true },
   name: "Patreon",
   hosts: ["patreon.com"],
   identity,

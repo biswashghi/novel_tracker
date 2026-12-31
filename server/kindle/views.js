@@ -62,8 +62,14 @@ export function pairing(session, pending = false) {
 function destination(url, session) {
   const safe = webUrl(url);
   if (!safe) return { action: "invalid" };
-  if (siteForUrl(safe)?.kindleCompatible !== false) return { action: "open", url: safe };
-  return { action: session?.readerEnabled && chapterUrl(safe) ? "read" : "unsupported" };
+  if (session?.readerEnabled && chapterUrl(safe)) return { action: "read", url: safe };
+  return siteForUrl(safe)?.kindleCompatible === false ? { action: "unsupported" } : { action: "open", url: safe };
+}
+
+export function originalLink(url) {
+  const { url: safe } = destination(url);
+  if (!safe) return "";
+  return `<a class="original" rel="noreferrer" href="${escape(safe)}">Open original ↗</a>`;
 }
 
 function readingLink(value, text, style = "", session, book, filters) {
@@ -71,7 +77,8 @@ function readingLink(value, text, style = "", session, book, filters) {
   if (action === "invalid") return "Link unavailable";
   if (action === "read") {
     return `<form method="post" action="${href(filters, "/kindle/read")}">
-      ${field("csrf", session.csrf)}${field("book", book)}<button class="${style}">Read</button></form>`;
+      ${field("csrf", session.csrf)}${field("book", book)}<button class="${style}">Read</button>
+      ${originalLink(url)}</form>`;
   }
   if (action === "unsupported") return session ? '<strong class="hint">Not supported</strong>' : escape(text);
   return `<a class="${style}" rel="noreferrer" href="${escape(url)}">${escape(text)}</a>`;

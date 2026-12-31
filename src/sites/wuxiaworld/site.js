@@ -9,6 +9,7 @@ const identity = {
 
 export default defineSite({
   id: "wuxiaworld",
+  kindleReader: { extraHosts: ["www.wuxiaworld.com"] },
   name: "Wuxiaworld",
   homeCover: {
     path: /^\/novel\/[^\/]+\/?$/,

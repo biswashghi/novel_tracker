@@ -9,6 +9,7 @@ const identity = {
 
 export default defineSite({
   id: "lightnovelstranslations",
+  kindleReader: true,
   name: "Light Novels Translations",
   homeCover: {
     path: /^\/novel\/[^\/]+\/?$/,

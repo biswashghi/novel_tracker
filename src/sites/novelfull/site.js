@@ -8,6 +8,7 @@ const homeWork = pathId(bookRoute);
 
 export default defineSite({
   id: "novelfull",
+  kindleReader: true,
   name: "NovelFull",
   hosts: ["novelfull.net"],
   subdomains: false,

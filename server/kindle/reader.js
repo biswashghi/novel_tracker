@@ -4,7 +4,7 @@ import { resumePoint } from "../../src/sites/identity.js";
 import { siteForUrl } from "../../src/sites/index.js";
 import { chapterUrl, chapterWork, hasProse, nextChapter, paginate } from "./chapter.js";
 import { loadLibrary, editDraft, saveEdit } from "./library.js";
-import { page, readerPage } from "./views.js";
+import { originalLink, page, readerPage } from "./views.js";
 
 const expired = "This chapter has expired. Open it again from your library.";
 const unavailable = "Couldn’t load a public chapter. It may require sign-in or be temporarily unavailable. Your bookmark hasn’t changed.";
@@ -15,8 +15,8 @@ export function registerReader(app, route, database, render) {
 
   app.post("/kindle/read", route, async (req, reply) => {
     const session = req.kindle;
-    const fail = (code, message) => reply.code(code).send(page(
-      `<p>${message}</p><a href="/kindle">Back to library</a>`, session));
+    const fail = (code, message, original = "") => reply.code(code).send(page(
+      `<p>${message}</p>${original}<a href="/kindle">Back to library</a>`, session));
     if (!session.subject) return fail(401, expired);
     const previous = session.advance;
     const advance = Boolean(req.body.next);
@@ -37,14 +37,19 @@ export function registerReader(app, route, database, render) {
       if (advance && (previous.url !== saved || previous.record !== record.id || previous.library !== row.state.deviceId)) return fail(409, conflict);
       const url = advance ? previous.next : saved;
       if (!url) return fail(400, unavailable);
+      const site = siteForUrl(url);
+      // Only offer the user's own saved page, never a source-supplied next
+      // link that hasn't passed destination checks.
+      const cannotLoad = () => fail(422, unavailable, originalLink(point.url));
       const data = await render(url).catch(() => null);
-      if (!hasProse(data?.paragraphs)) return fail(422, unavailable);
       if (session.cancelled || session.expires <= Date.now()) return fail(401, expired);
+      if (!hasProse(data?.paragraphs)) return cannotLoad();
       const work = chapterWork(url, data.home);
-      if (!work || (advance && previous.work !== work)) return fail(422, unavailable);
+      if (!work && !site.kindleReader.standalone) return cannotLoad();
+      if (advance && previous.work !== work) return cannotLoad();
       const label = String(data.label || (advance ? "" : point.label) || "").trim().slice(0, MAX_BOOKMARK_TEXT);
       const pages = paginate(data.paragraphs);
-      if (!label || !pages.length) return fail(422, unavailable);
+      if (!label || !pages.length) return cannotLoad();
 
       // Build the complete document before committing a checkpoint. Only
       // the validated destination and its bookmark context outlive the POST.
@@ -53,7 +58,7 @@ export function registerReader(app, route, database, render) {
         id: randomUUID(), library: row.state.deviceId, book: book.id, record: record.id, url, work, next
       } : null;
       const html = readerPage({
-        title: book.title, source: siteForUrl(url).name, book: book.id, filters, label, pages,
+        title: book.title, source: site.name, book: book.id, filters, label, pages,
         next: navigation?.id, large: req.body.size === "large"
       }, session);
       if (advance) {

@@ -7,6 +7,7 @@ const homeWork = pathId(/^\/novel\/([a-z0-9-]+)\/?$/i);
 
 export default defineSite({
   id: "jadefishing",
+  kindleReader: true,
   name: "Jadefish Translation",
   hosts: ["jadefishing.com"],
   subdomains: false,

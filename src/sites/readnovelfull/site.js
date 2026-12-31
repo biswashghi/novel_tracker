@@ -9,6 +9,7 @@ const identity = {
 
 export default defineSite({
   id: "readnovelfull",
+  kindleReader: true,
   name: "ReadNovelFull",
   homeCover: {
     path: /^\/[^\/]+\.html$/,

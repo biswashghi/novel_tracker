@@ -12,6 +12,7 @@ const identity = {
 
 export default defineSite({
   id: "scribblehub",
+  kindleReader: { extraHosts: ["www.scribblehub.com"] },
   name: "ScribbleHub",
   homeCover: {
     path: /^\/series\/\d+\/[^\/]+\/?$/,
