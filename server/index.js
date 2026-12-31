@@ -1,6 +1,6 @@
-import { digest } from "./sync-rollout.mjs";
+import { allImported, digest } from "./sync-rollout.mjs";
 import { issuer as betterIssuer } from "./handoff-policy.mjs";
-import { appleRevoker, startRetirements } from "./sync-retirement.js";
+import { appleRevoker, startRetirements, kindleIdentity } from "./sync-retirement.js";
 import { deleteSyncData } from "./delete-sync-data.js";
 import { renderChapter } from "./kindle/client.js";
 import { registerKindle } from "./kindle/index.js";
@@ -364,9 +364,11 @@ export async function startServer({
   if (rollout) await retirementWorker(app, database, rollout, packageJson.version);
 
   const catalog = catalogConfig(process.env);
-  if (issuer && jwks) {
+  const directory = rollout?.directory && allImported(rollout);
+  if (directory || (issuer && jwks)) {
     const { baseUrl, realm } = identityAdminConfig;
     app.register(registerKindle, {
+      identity: directory ? await kindleIdentity(rollout, packageJson.version) : null,
       renderChapter: process.env.KINDLE_READER_ENABLED === "1" ? renderChapter : null,
       database, sites: catalog.sites, issuer, jwks, identityBase: baseUrl && realm ? `${baseUrl}/realms/${realm}` : issuer
     });

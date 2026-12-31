@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { jwtVerify } from "jose";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { HANDOFF, SYNC_PROVIDERS, isVerifier } from "../../src/lib/sync-protocol.js";
-import { issuer, maxFormBytes, ticketSeconds } from "../../server/handoff-policy.mjs";
+import { issuer, kindleCallback, maxFormBytes, ticketSeconds } from "../../server/handoff-policy.mjs";
 import { identityDirectory } from "./directory.mjs";
 import { bindingFor, digest, supportsLogin } from "../../server/sync-rollout.mjs";
 import { check, consume } from "./grants.mjs";
@@ -72,9 +72,18 @@ export function interactiveLogin({ db, config, providers, secret, redirectAllowe
     return { request };
   }
 
+  // Only a signed request from the API can launch or redeem a Kindle flow.
+  // Its receipt is never exchangeable for an extension access or refresh token.
+  function validLaunch(flow) {
+    if (flow.platform === "kindle") {
+      return config.enrollment && config.directory && flow.redirect === kindleCallback && flow.revision === config.revision;
+    }
+    return enabled(flow.version, flow.platform) && redirectAllowed(flow.platform, flow.redirect);
+  }
+
   async function launch(search, reply) {
     const flow = await box.open("launch", search.get("request"));
-    check(enabled(flow.version, flow.platform) && redirectAllowed(flow.platform, flow.redirect));
+    check(validLaunch(flow));
     if (search.has("redirect_uri")) check(search.get("redirect_uri") === flow.redirect);
     const provider = providerFor(flow.provider);
     const challenge = { ...flow, verifier: random(), nonce: random(), csrf: random() };
@@ -104,14 +113,14 @@ export function interactiveLogin({ db, config, providers, secret, redirectAllowe
         ON CONFLICT(subject) DO UPDATE SET encrypted_token=EXCLUDED.encrypted_token`, [sub, encrypted]);
     }
     return box.seal("receipt", { sub, email, provider, pin, jti: randomUUID(), challenge: flow.challenge,
-      version: flow.version, platform: flow.platform, exp: now() + ticketSeconds }, ticketSeconds);
+      version: flow.version, platform: flow.platform, revision: flow.revision,
+      pairing: flow.platform === "kindle" ? flow.state : undefined, exp: now() + ticketSeconds }, ticketSeconds);
   }
 
   async function finish(provider, params, cookies, reply) {
     const prefix = cookieName(provider) + "=";
     const flow = await box.open("browser", cookies.split(/;\s*/).find(c => c.startsWith(prefix))?.slice(prefix.length));
-    check(flow.provider === provider && params.get("state") === flow.csrf &&
-      enabled(flow.version, flow.platform) && redirectAllowed(flow.platform, flow.redirect));
+    check(flow.provider === provider && params.get("state") === flow.csrf && validLaunch(flow));
     const target = new URL(flow.redirect);
     target.searchParams.set("state", flow.state);
     if (params.has("error")) target.searchParams.set("error", "cancelled");
@@ -124,14 +133,35 @@ export function interactiveLogin({ db, config, providers, secret, redirectAllowe
     return reply(target.href, cookie(provider, ""));
   }
 
-  async function redeem(form, { version, platform }, sessions) {
-    const proof = await box.open("receipt", form.get("code"));
-    const verifier = form.get("code_verifier");
-    check(enabled(version, platform) && version === proof.version && platform === proof.platform &&
+  async function consumeReceipt(code, verifier, version, platform, pairing) {
+    const proof = await box.open("receipt", code);
+    check(version === proof.version && platform === proof.platform &&
+      (platform !== "kindle" || (proof.revision === config.revision &&
+        proof.provider === pairing.provider && proof.pairing === pairing.sub)) &&
       isVerifier(verifier) && digest(verifier, "base64url") === proof.challenge &&
       (await directory.bySubject(proof.sub))?.pin === proof.pin);
     await consume(db, proof, upstream =>
       bindingFor({ subject: proof.sub, provider: proof.provider, upstream }).pin === proof.pin);
+    return proof;
+  }
+
+  async function kindle({ action, sub, provider, challenge, code, verifier }, version) {
+    check(isVerifier(sub) && providerFor(provider));
+    if (action === "start") {
+      check(isVerifier(challenge));
+      const request = await box.seal("launch", { provider, redirect: kindleCallback, state: sub,
+        challenge, platform: "kindle", version, revision: config.revision });
+      return { request };
+    }
+    check(action === "redeem");
+    const proof = await consumeReceipt(code, verifier, version, "kindle", { provider, sub });
+    return { subject: proof.sub, email: proof.email };
+  }
+
+  async function redeem(form, { version, platform }, sessions) {
+    check(enabled(version, platform));
+    const verifier = form.get("code_verifier");
+    const proof = await consumeReceipt(form.get("code"), verifier, version, platform);
     return { ...await sessions.open(proof, verifier), email: proof.email };
   }
 
@@ -151,7 +181,7 @@ export function interactiveLogin({ db, config, providers, secret, redirectAllowe
     }
     return { ok: true };
   }
-  return { start, launch, finish, redeem, revokeApple };
+  return { start, launch, finish, redeem, kindle, revokeApple };
 }
 
 export async function loginRoute(login, req, res) {

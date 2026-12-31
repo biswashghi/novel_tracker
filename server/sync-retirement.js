@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { importPKCS8, SignJWT } from "jose";
 import { apiClientHeaders } from "../src/lib/api-version.js";
 import { HANDOFF } from "../src/lib/sync-protocol.js";
-import { client, origin, retirementAudience, appleAudience, directoryAudience, directoryType, ticketSeconds } from "./handoff-policy.mjs";
+import { client, origin, retirementAudience, appleAudience, directoryAudience, directoryType, kindleAudience, kindleType, ticketSeconds } from "./handoff-policy.mjs";
 
 const pollMs = 15_000;
 const batchSize = 10;
@@ -19,7 +19,12 @@ export function directoryReader(config, version, send = fetch) {
   return identitySender(config, version, directoryAudience, directoryType, send);
 }
 
-async function identitySender(config, version, audience, typ, send) {
+export async function kindleIdentity(config, version, send = fetch) {
+  const call = await identitySender(config, version, kindleAudience, kindleType, send, "kindle");
+  return (subject, claims) => call(subject, { ...claims, revision: config.revision });
+}
+
+async function identitySender(config, version, audience, typ, send, platform = "integration") {
   const key = await importPKCS8(config.signer, "ES256");
   return async (subject, claims = {}) => {
     const ticket = await new SignJWT(claims)
@@ -28,7 +33,7 @@ async function identitySender(config, version, audience, typ, send) {
       .setJti(randomUUID()).setIssuedAt().setExpirationTime(ticketSeconds + "s").sign(key);
     const response = await send(audience, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(HANDOFF.requestMs),
-      headers: { ...apiClientHeaders({ version, platform: "integration" }),
+      headers: { ...apiClientHeaders({ version, platform }),
         "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ client_id: client, ticket }).toString()
     });
