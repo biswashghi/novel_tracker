@@ -1,4 +1,5 @@
 export default {
+  kindle: "browser",
   prefix: "www.",
   home: "/en/fantasy/test-book/list?title_no=95",
   path: "/en/fantasy/test-book/episode-{n}/viewer?title_no=95&episode_no={n}",

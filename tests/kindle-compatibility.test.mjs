@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { SITES } from "../src/sites/index.js";
 import { runInNewContext } from "node:vm";
 import { renderReport } from "../scripts/kindle-report.mjs";
-import { applyProfile, missing, syntax, restrictHtml, classify, overall, readerResult, reason } from "../scripts/kindle-compatibility.mjs";
+import { applyProfile, missing, syntax, restrictHtml, classify, browserResult, readerResult } from "../scripts/kindle-compatibility.mjs";
 
 test("detects unsupported syntax in real code, including unreachable code and modules", () => {
   assert.deepEqual(syntax("if(false) { a?.b ?? c; d ??= 1; e &&= 3; f ||= 4; }"), ["?.", "??", "??=", "&&=", "||="]);
@@ -59,8 +59,9 @@ for (const [name, row, expected] of [
 ]) {
   test("Paperwhite replay — " + name, () => {
     const sample = { operators: [], runtime: [], ...row };
-    assert.equal(classify(sample), expected);
-    assert.ok(reason(sample).length);
+    const { result, note } = classify(sample);
+    assert.equal(result, expected);
+    assert.ok(note.length);
   });
 }
 
@@ -69,7 +70,7 @@ test("site estimates distinguish conflicting samples from inconclusive visits", 
     [[], "Unverified"], [[blocked], "Unverified"], [[pass, blocked], "Likely readable"],
     [[pass, failure], "Mixed"], [[pass, unsure], "Mixed"], [[failure], "Likely incompatible"],
     [[unsure, blocked], "Check on Kindle"]
-  ]) assert.equal(overall(rows), expected, expected);
+  ]) assert.equal(browserResult(rows.map(row => classify({ operators: [], ...row }))), expected, expected);
 });
 
 
@@ -153,11 +154,11 @@ test("sandboxed Chrome produces a Kindle report for a local reader", {
   await mkdir("build", { recursive: true });
   const root = await mkdtemp("build/kindle-reader-");
   t.after(() => rm(root, { recursive: true, force: true }));
-  for (const dir of ["scripts", "src/sites", "tests/sites/local"]) await mkdir(join(root, dir), { recursive: true });
+  for (const dir of ["scripts", "server/kindle", "src/sites", "tests/sites/local"]) await mkdir(join(root, dir), { recursive: true });
   for (const file of ["scan-kindle.mjs", "kindle-compatibility.mjs", "kindle-report.mjs", "kindle-reader-scan.mjs"]) {
     await copyFile(new URL("../scripts/" + file, import.meta.url), join(root, "scripts", file));
   }
-  await copyFile("package.json", join(root, "package.json"));
+  for (const file of ["package.json", "server/kindle/parser.js"]) await copyFile(file, join(root, file));
   await writeFile(join(root, "src/sites/index.js"), `
     export const SITES = [{ id: "local", name: "Local reader", kindleReader: false }];
     export const siteForUrl = url => new URL(url).origin === "${origin}" ? SITES[0] : null;

@@ -20,6 +20,10 @@ export function sameSiteWork(left, right) {
   return a.id === b.id;
 }
 
+export function isChapterUrl(site, url) {
+  return Boolean(site.identity.chapter(url) || site.identity.oneShot?.(url));
+}
+
 // Generic heuristics are for unsupported hosts only. A rejected route on a
 // supported site must never become a chapter because of its title or slug.
 export function classifyPage(record) {
@@ -27,7 +31,7 @@ export function classifyPage(record) {
   const url = record?.lastReadChapterUrl;
   const site = siteForUrl(url);
   if (!site) return "unsupported";
-  if (site.identity.chapter(url) || site.identity.oneShot?.(url)) return "chapter";
+  if (isChapterUrl(site, url)) return "chapter";
   return url === record.novelHomeUrl ? "novel" : "unknown";
 }
 
@@ -53,7 +57,7 @@ export function urlKey(value) {
 // and an anchored forum post can both be chapters on the work's own page.
 export function isWorkNavigation(url, homeUrl) {
   const site = siteForUrl(url);
-  if (!site || site.identity.chapter(url) || site.identity.oneShot?.(url)) return false;
+  if (!site || isChapterUrl(site, url)) return false;
   if (urlKey(url) === urlKey(homeUrl)) return true;
   const id = site.identity.work(url);
   return Boolean(id) && siteForUrl(homeUrl) === site && site.identity.work(homeUrl) === id;

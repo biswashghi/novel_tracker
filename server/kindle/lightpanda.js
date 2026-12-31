@@ -1,16 +1,15 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { readFile } from "node:fs/promises";
-import { siteForUrl, siteParserFiles } from "../../src/sites/index.js";
+import { parserSource } from "./parser.js";
+import { siteForUrl } from "../../src/sites/index.js";
 import { spawn } from "node:child_process";
-import { chapterUrl, hasProse } from "./chapter.js";
+import { allowedReaderOrigin, chapterUrl, hasProse } from "./chapter.js";
 
 export function allowRequest(site, chapter, request, type) {
+  if (request.method !== "GET") return false;
   const url = new URL(request.url);
-  if (type === "document") return request.method === "GET" && url.href === chapter.split("#")[0];
-  if (url.protocol !== "https:" || url.port || url.username || url.password ||
-      (!site.kindleReader.hosts.includes(url.hostname) && url.hostname !== site.kindleReader.apiHost)) return false;
-  if (!["script", "stylesheet", "xhr", "fetch"].includes(type)) return false;
-  return request.method === "GET";
+  if (type === "document") return url.href === chapter.split("#")[0];
+  return ["script", "stylesheet", "xhr", "fetch"].includes(type) &&
+    allowedReaderOrigin(url, site.kindleReader.resourceHosts);
 }
 
 // Runs in the anonymous source page. Return text only, never its HTML.
@@ -144,8 +143,7 @@ async function fetchResource(request) {
 export async function renderChapter(chapter) {
   if (!chapter || chapterUrl(chapter) !== chapter) return null;
   const site = siteForUrl(chapter);
-  const files = await Promise.all(siteParserFiles([site]).map((file) =>
-    readFile(new URL("../../src/" + file, import.meta.url), "utf8")));
+  const source = await parserSource(site);
   return withLightpanda(async (send, evaluate, intercept) => {
     let requests = 0;
     let failed = false;
@@ -165,7 +163,7 @@ export async function renderChapter(chapter) {
       await send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
     });
     await send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
-    await send("Page.addScriptToEvaluateOnNewDocument", { source: files.join("\n;\n") });
+    await send("Page.addScriptToEvaluateOnNewDocument", { source });
     await send("Page.navigate", { url: chapter });
     const script = extractionScript(site.kindleReader.paragraphs);
     for (let attempt = 0; attempt < 48 && !failed; ++attempt) {

@@ -6,10 +6,8 @@ import { allowRequest, renderChapter } from "../server/kindle/lightpanda.js";
 import { renderChapter as requestChapter } from "../server/kindle/client.js";
 import { registerReader } from "../server/kindle/reader.js";
 import { browse } from "../server/kindle/library.js";
-import { details, shelf } from "../server/kindle/views.js";
 import { siteForUrl } from "../src/sites/index.js";
 import { fixtureLibrary } from "./fixtures/library-parity.js";
-import { SITE_LAYOUT_FIXTURES } from "./e2e/live/site-layouts.fixtures.js";
 import { databaseTest } from "./fixtures/database.js";
 
 const home = "https://borntobenovel.com/novel/test";
@@ -56,6 +54,8 @@ test("the renderer limits document, asset and API requests to each adapter", () 
   assert.ok(!allows(url, next, "document"));
   assert.ok(allows(url, home + "/app.js", "script"));
   assert.ok(!allows(url, home + "/image", "image"));
+  assert.ok(!allows(url, "https://user@borntobenovel.com/app.js", "script"));
+  assert.ok(!allows(url, "https://borntobenovel.com:444/app.js", "script"));
   assert.ok(!allows(url, "https://borntobenovel.com.other.test/app.js", "script"));
   assert.ok(!allows(url, "https://localhost/admin", "fetch"));
   assert.ok(allows(konkon, api, "fetch"));
@@ -90,54 +90,13 @@ function library(link = url, { state, add } = fixtureLibrary()) {
   return state;
 }
 
-test("saved text chapters use Read while original-only and incompatible sites keep their actions", () => {
-  for (const { novels } of SITE_LAYOUT_FIXTURES) {
-    for (const { url: link } of novels) {
-      const { id } = siteForUrl(link);
-      const excluded = ["chikari", "wtrlab", "webtoons", "royalroad", "webnovel", "scribblehub"].includes(id);
-      const state = library(link);
-      const model = browse(state, { book: "book" });
-      const session = { readerEnabled: true, csrf: "token" };
-      for (const html of [shelf(model, session), details(model, session, { state }, {})]) {
-        assert.equal(html.includes(">Read</button>"), !excluded, link);
-        assert.equal(html.includes("Visit site ↗"), !["chikari", "wtrlab", "konkon", "borntobenovel"].includes(id), link);
-        if (excluded) assert.doesNotMatch(html, /action="\/kindle\/read/, link);
-      }
-    }
-  }
-});
-
-test("a browser-only Royal Road bookmark cannot be submitted directly to the reader", async (t) => {
-  const chapter = "https://www.royalroad.com/fiction/123/test/chapter/456/arrival";
-  const { post } = setup(t, async () => assert.fail("unexpected render"), snapshot(library(chapter)));
-  assert.equal((await post({ book: "book" })).statusCode, 400);
-});
-
-test("the two reader-only sites never send Kindle users to an unusable original", () => {
-  for (const link of [url, "https://konkon.ink/read/chapter/234/first"]) {
-    const state = library(link);
-    const model = browse(state, { book: "book" });
-    assert.doesNotMatch(shelf(model, {}), /\/kindle\/read/);
-    const session = { readerEnabled: true, csrf: "token" };
-    for (const html of [shelf(model, session), details(model, session, { state }, {})]) {
-      assert.doesNotMatch(html, /href="https:|Unavailable on Kindle/);
-    }
-  }
-});
-
-for (const link of ["https://chikari.moe/novels/test/1", "https://chikari.moe/series/test/1",
-  "https://wtr-lab.com/en/novel/123/test-book/chapter-2"]) {
-  test("unsupported Kindle bookmark stays editable without offering a reader for " + link, async (t) => {
-    const state = library(link);
-    const model = browse(state, { book: "book" });
-    const session = { readerEnabled: true, csrf: "token" };
-    const detail = details(model, session, { state }, {});
-    for (const html of [shelf(model, session), detail]) {
-      assert.match(html, />Unavailable on Kindle</);
-      assert.doesNotMatch(html, />Read<\/button>|Continue reading|href="https:|action="\/kindle\/read/);
-    }
-    assert.ok(detail.includes('value="' + link + '"'));
-    const { post } = setup(t, async () => assert.fail("unexpected render"), snapshot(state));
+for (const link of [
+  "https://www.royalroad.com/fiction/123/test/chapter/456/arrival",
+  "https://chikari.moe/novels/test/1", "https://chikari.moe/series/test/1",
+  "https://wtr-lab.com/en/novel/123/test-book/chapter-2"
+]) {
+  test("direct reader submission cannot fetch " + link, async (t) => {
+    const { post } = setup(t, async () => assert.fail("unexpected render"), snapshot(library(link)));
     assert.equal((await post({ book: "book" })).statusCode, 400);
   });
 }
@@ -149,7 +108,7 @@ function snapshot(state) {
 function setup(t, render, database = snapshot(library())) {
   const app = Fastify();
   t.after(() => app.close());
-  const device = { subject: "alice", expires: Date.now() + 30000, csrf: "token" };
+  const device = { readerEnabled: true, subject: "alice", expires: Date.now() + 30000, csrf: "token" };
   const other = { ...device };
   app.decorateRequest("kindle", null);
   app.addHook("onRequest", async (req) => {

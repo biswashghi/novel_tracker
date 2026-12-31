@@ -1,27 +1,45 @@
-import { MAX_BOOKMARK_TEXT } from "../../src/lib/library-fields.js";
-import { stripPageAnchor } from "../../src/sites/identity.js";
+import { MAX_BOOKMARK_TEXT, publicBookmarkUrl } from "../../src/lib/library-fields.js";
+import { isChapterUrl, resumePoint, stripPageAnchor } from "../../src/sites/identity.js";
 import { siteForUrl } from "../../src/sites/index.js";
 
 export const MAX_RENDER_BYTES = 1_500_000;
 const PAGE_CHARACTERS = 780;
 
-// An adapter can be available to the isolated compatibility scan before
-// it is enabled for readers. Enforce the same decision on GET and POST.
-export function readerUrl(value) {
-  return siteForUrl(value)?.kindleReader?.enabled ? chapterUrl(value) : "";
+// Preserve the editable URL even when neither reading route is available.
+// Only the reader gets a stripped, allowlisted chapter URL.
+export function destination(value, readerEnabled = false) {
+  const url = publicBookmarkUrl(value);
+  const site = siteForUrl(url);
+  return {
+    url,
+    browserUrl: site?.kindleCompatible === false ? "" : url,
+    readerUrl: readerEnabled && site?.kindleReader?.enabled ? normalizeChapter(url, site) : ""
+  };
+}
+
+export function kindleBookmark(record, readerEnabled) {
+  const { url, label } = resumePoint(record);
+  return { label, ...destination(url, readerEnabled) };
+}
+
+// The isolated worker can also probe configured adapters pending review.
+export function chapterUrl(value) {
+  return normalizeChapter(value, siteForUrl(value));
+}
+
+export function allowedReaderOrigin(url, hosts) {
+  return url.protocol === "https:" && !url.port && !url.username && !url.password && hosts.includes(url.hostname);
 }
 
 // Only numeric forum post anchors select a chapter within a shared page.
 // Never forward query tokens or credentials from a synced bookmark.
-export function chapterUrl(value) {
-  const site = siteForUrl(value);
+function normalizeChapter(value, site) {
   if (!site?.kindleReader) return "";
   const url = new URL(value);
-  if (url.protocol !== "https:" || url.username || url.password || url.port ||
-      !site.kindleReader.hosts.includes(url.hostname) || !/^\/[\w./-]+$/.test(url.pathname)) return "";
+  if (!allowedReaderOrigin(url, site.kindleReader.hosts) || !/^\/[\w./-]+$/.test(url.pathname)) return "";
   url.search = "";
   stripPageAnchor(url);
-  return site.identity.chapter(url.href) || site.identity.oneShot?.(url.href) ? url.href : "";
+  return isChapterUrl(site, url.href) ? url.href : "";
 }
 
 export function chapterWork(url, home) {
@@ -42,13 +60,15 @@ export function nextChapter(url, work, link) {
 }
 
 // The live scan and the API must agree on what can actually be displayed.
-export function prepareChapter(url, data, fallbackLabel) {
+export async function loadChapter(url, render, fallbackLabel) {
+  const data = await render(url).catch(() => null);
   if (!hasProse(data?.paragraphs)) return null;
   const work = chapterWork(url, data.home);
-  if (!work && !siteForUrl(url).kindleReader.standalone) return null;
+  const site = siteForUrl(url);
+  if (!work && !site.kindleReader.standalone) return null;
   const label = String(data.label || fallbackLabel || "").trim().slice(0, MAX_BOOKMARK_TEXT);
   if (!label) return null;
-  return { work, label, pages: paginate(data.paragraphs) };
+  return { work, label, source: site.name, pages: paginate(data.paragraphs), next: nextChapter(url, work, data.next) };
 }
 
 export function paginate(paragraphs) {

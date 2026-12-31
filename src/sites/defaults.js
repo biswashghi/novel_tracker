@@ -28,9 +28,12 @@ export function defineSite({ identity, policy, newChapters, ...site }) {
   // Server-side requests use exact, explicitly approved hosts, even when
   // the installed extension also matches subdomains.
   if (site.kindleReader) {
-    const { extraHosts = [], ...options } = site.kindleReader;
+    const { extraHosts = [], apiHost, ...options } = site.kindleReader;
+    const hosts = Object.freeze([...site.hosts, ...extraHosts]);
     adapter.kindleReader = Object.freeze({
-      enabled: true, paragraphs: "p", ...options, hosts: Object.freeze([...site.hosts, ...extraHosts])
+      enabled: true, paragraphs: "p", ...options, hosts,
+      // An API host may supply assets or data, never a chapter document.
+      resourceHosts: apiHost ? Object.freeze([...hosts, apiHost]) : hosts
     });
   }
   if (newChapters) {

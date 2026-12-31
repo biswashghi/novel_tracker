@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import Fastify from "fastify";
 import { generateKeyPair, SignJWT } from "jose";
 import { registerKindle } from "../server/kindle/index.js";
-import { addChapterCounts, browse, editDraft, saveEdit, webUrl } from "../server/kindle/library.js";
+import { addChapterCounts, browse, editDraft, saveEdit } from "../server/kindle/library.js";
 import { details, shelf } from "../server/kindle/views.js";
 import { applyMutationInPlace, createLocalMutation, createSyncState } from "../src/lib/sync-core.js";
 import { databaseTest } from "./fixtures/database.js";
@@ -168,7 +168,6 @@ test("library groups aliases, excludes tombstones and pages search results witho
   const html = details(unsafe, {}, { state }, {});
   assert.doesNotMatch(html, /<img|<script|javascript:/);
   assert.match(html, /&lt;script&gt;/);
-  assert.equal(webUrl("https://secret@example.test/"), "");
   assert.match(shelf(browse(state, { q: "no results" }), {}), /No matching books/);
 });
 

@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { chapterWork, nextChapter, paginate } from "../../server/kindle/chapter.js";
 import { extractionScript } from "../../server/kindle/lightpanda.js";
-import { SITES, siteParserFiles } from "../../src/sites/index.js";
+import { parserSource } from "../../server/kindle/parser.js";
+import { SITES } from "../../src/sites/index.js";
 import { readerFixture } from "../sites/reader-fixture.js";
 import { readerPage } from "../../server/kindle/views.js";
 
@@ -96,7 +97,7 @@ for (const site of SITES.filter(site => site.kindleReader)) {
       <nav><a href="${fixture.chapter(2)}">Next</a></nav>`;
     await page.route("**/*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body }));
     await page.goto(fixture.chapter(1));
-    for (const path of siteParserFiles([site])) await page.addScriptTag({ path: "src/" + path });
+    await page.addScriptTag({ content: await parserSource(site) });
     const script = extractionScript(site.kindleReader.paragraphs);
     const result = await page.evaluate(script);
     expect(result?.paragraphs).toEqual(paragraphs);

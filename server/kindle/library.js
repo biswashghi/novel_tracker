@@ -11,8 +11,6 @@ export const SORTS = { updated: "Recently read", title: "Title A–Z", added: "R
 export const STATUSES = { all: "All statuses", ...STATUS_LABELS };
 const PAGE_SIZE = 5;
 
-export { publicBookmarkUrl as webUrl } from "../../src/lib/library-fields.js";
-
 export async function loadLibrary(database, subject, query) {
   const { rows: [row] } = await database.query(
     "SELECT state, sequence FROM sync_states WHERE subject = $1", [subject]);

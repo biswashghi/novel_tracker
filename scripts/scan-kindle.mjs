@@ -1,12 +1,13 @@
 // One anonymous browser visit and one isolated reader check per eligible chapter. Two
 // browser contexts can replay the same responses in memory with networking off.
 import { chromium } from "@playwright/test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
-import { SITES, siteForUrl, siteParserFiles } from "../src/sites/index.js";
+import { parserSource } from "../server/kindle/parser.js";
+import { SITES, siteForUrl } from "../src/sites/index.js";
 import { withReaderScan } from "./kindle-reader-scan.mjs";
 import { saveReport } from "./kindle-report.mjs";
-import { PROFILE, missing, applyProfile, syntax, restrictHtml, readable, comparable, classify, overall, readerResult, reason } from "./kindle-compatibility.mjs";
+import { PROFILE, missing, applyProfile, syntax, restrictHtml, readable, comparable, classify, browserResult, readerResult } from "./kindle-compatibility.mjs";
 
 const folder = new URL("../build/kindle-compatibility/", import.meta.url);
 const selected = process.argv.slice(2);
@@ -25,11 +26,6 @@ const runtimeNames = [...new Set(Object.values(missing).flat())];
 const ignore = new Set(["font", "media", "ping", "manifest", "eventsource"]);
 const partial = selected.length ? "subset" : "report";
 await mkdir(folder, { recursive: true });
-
-async function sourceFor(site) {
-  const files = siteParserFiles([site]);
-  return (await Promise.all(files.map(file => readFile(new URL("../src/" + file, import.meta.url), "utf8")))).join("\n;\n");
-}
 
 // Count visible reader content only. Avoid treating a title, a menu, a
 // spinner or an access screen as a chapter. Never write chapter text to disk.
@@ -211,7 +207,7 @@ async function visit(site, fixture, novel, parser) {
 const results = [];
 async function scan(site, probe) {
   const fixtures = (await import(`../tests/sites/${site.id}/live.js`)).default;
-  const parser = await sourceFor(site);
+  const parser = await parserSource(site);
   const rows = [];
   let rateLimited = false;
   for (const fixture of fixtures) {
@@ -221,8 +217,7 @@ async function scan(site, probe) {
       if (rateLimited) row = { url: novel.url, reason: "Stopped after HTTP 429" };
       else row = await visit(site, fixture, novel, parser);
       if (row.status === 429) rateLimited = true;
-      row.result = classify(row);
-      row.note = reason(row);
+      Object.assign(row, classify(row));
       // Do not turn a failed browser replay into a reader failure. Respect
       // rate limits even when the other check would normally be independent.
       row.reader = !site.kindleReader ? "Not configured" :
@@ -233,7 +228,7 @@ async function scan(site, probe) {
     }
   }
   const result = {
-    id: site.id, name: site.name, result: overall(rows), reader: readerResult(rows), rows
+    id: site.id, name: site.name, result: browserResult(rows), reader: readerResult(rows), rows
   };
   results.push(result);
   await writeFile(new URL(site.id + ".json", folder), JSON.stringify(result, null, 2) + "\n");

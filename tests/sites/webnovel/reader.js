@@ -1,4 +1,5 @@
 export default {
+  kindle: "browser",
   home: '/book/test-book_123',
   path: '/book/test-book_123/chapter-{n}_10{n}',
   header: '<a href="/book/test-book_123">Test Book</a>',

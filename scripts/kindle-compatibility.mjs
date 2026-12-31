@@ -76,14 +76,24 @@ export function comparable(sample, reference) {
 }
 
 export function classify(row) {
-  if (row.reason || !readable(row.live)) return "Unverified";
-  if (comparable(row.profile, row.live)) return "Likely readable";
-  if (!comparable(row.control, row.live) || row.profile?.blocked) return "Unverified";
-  return row.rejected > 0 || row.runtime.length ? "Likely incompatible" : "Check on Kindle";
+  const unavailable = note => ({ result: "Unverified", note });
+  if (row.reason) return unavailable(row.reason);
+  if (!readable(row.live)) return unavailable(row.live?.blocked || "No verified chapter in normal browser");
+  const signals = [...row.operators, ...row.runtime].join(", ");
+  if (comparable(row.profile, row.live)) {
+    const content = row.live.chars < 350 ? "Reader image loaded" : "Chapter text matched";
+    return { result: "Likely readable", note: signals ? content + " despite " + signals : content };
+  }
+  if (row.profile?.blocked) return unavailable(row.profile.blocked);
+  if (!comparable(row.control, row.live)) return unavailable("Unmodified replay also failed");
+  if (row.rejected > 0 || row.runtime.length) {
+    return { result: "Likely incompatible", note: "Reader lost in replay · " + signals };
+  }
+  return { result: "Check on Kindle", note: "Chapter changed without an identified blocker" };
 }
 
-export function overall(rows) {
-  const results = new Set(rows.map(classify));
+export function browserResult(rows) {
+  const results = new Set(rows.map(row => row.result));
   if (results.has("Likely readable")) {
     return results.has("Likely incompatible") || results.has("Check on Kindle") ? "Mixed" : "Likely readable";
   }
@@ -95,16 +105,4 @@ export function readerResult(rows) {
   const verdicts = new Set(rows.map(row => row.reader));
   if (verdicts.size === 1) return rows[0].reader;
   return verdicts.has("Readable") ? "Mixed" : "Unverified";
-}
-
-export function reason(row) {
-  if (row.reason) return row.reason;
-  if (!readable(row.live)) return row.live?.blocked || "No verified chapter in normal browser";
-  if (row.profile?.blocked) return row.profile.blocked;
-  if (classify(row) === "Unverified") return "Unmodified replay also failed";
-  if (classify(row) === "Check on Kindle") return "Chapter changed without an identified blocker";
-  const signals = [...row.operators, ...row.runtime];
-  if (classify(row) === "Likely incompatible") return "Reader lost in replay · " + signals.join(", ");
-  const content = row.live.chars < 350 ? "Reader image loaded" : "Chapter text matched";
-  return content + (signals.length ? " despite " + signals.join(", ") : "");
 }

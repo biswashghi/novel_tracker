@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { resumePoint } from "../../src/sites/identity.js";
-import { siteForUrl } from "../../src/sites/index.js";
-import { readerUrl, nextChapter, prepareChapter } from "./chapter.js";
+import { kindleBookmark, loadChapter } from "./chapter.js";
 import { loadLibrary, editDraft, saveEdit } from "./library.js";
 import { originalLink, page, readerPage } from "./views.js";
 
@@ -31,27 +29,24 @@ export function registerReader(app, route, database, render) {
       });
       if (!book) return fail(404, expired);
       const record = book.continueFrom;
-      const point = resumePoint(record);
-      const saved = readerUrl(point.url);
+      const { readerUrl: saved, browserUrl, label: savedLabel } = kindleBookmark(record, session.readerEnabled);
       if (advance && (previous.url !== saved || previous.record !== record.id || previous.library !== row.state.deviceId)) return fail(409, conflict);
       const url = advance ? previous.next : saved;
       if (!url) return fail(400, unavailable);
-      // Only offer the user's own saved page, never a source-supplied next
-      // link that hasn't passed destination checks.
-      const cannotLoad = () => fail(422, unavailable, originalLink(point.url));
-      const data = await render(url).catch(() => null);
+      const chapter = await loadChapter(url, render, advance ? "" : savedLabel);
       if (session.cancelled || session.expires <= Date.now()) return fail(401, expired);
-      const chapter = prepareChapter(url, data, advance ? "" : point.label);
-      if (!chapter || (advance && previous.work !== chapter.work)) return cannotLoad();
-      const { work, label, pages } = chapter;
+      if (!chapter || (advance && previous.work !== chapter.work)) {
+        // Only offer the user's saved page, never a source-supplied next link.
+        return fail(422, unavailable, originalLink(browserUrl));
+      }
+      const { work, label, pages, source, next } = chapter;
       // Build the complete document before committing a checkpoint. Only
       // the validated destination and its bookmark context outlive the POST.
-      const next = nextChapter(url, work, data.next);
       const navigation = next ? {
         id: randomUUID(), library: row.state.deviceId, book: book.id, record: record.id, url, work, next
       } : null;
       const html = readerPage({
-        title: book.title, source: siteForUrl(url).name, book: book.id, filters, label, pages,
+        title: book.title, source, book: book.id, filters, label, pages,
         next: navigation?.id, large: req.body.size === "large"
       }, session);
       if (advance) {
