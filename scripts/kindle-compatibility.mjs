@@ -91,6 +91,12 @@ export function overall(rows) {
   return results.has("Check on Kindle") ? "Check on Kindle" : "Unverified";
 }
 
+export function readerResult(rows) {
+  const verdicts = new Set(rows.map(row => row.reader));
+  if (verdicts.size === 1) return rows[0].reader;
+  return verdicts.has("Readable") ? "Mixed" : "Unverified";
+}
+
 export function reason(row) {
   if (row.reason) return row.reason;
   if (!readable(row.live)) return row.live?.blocked || "No verified chapter in normal browser";

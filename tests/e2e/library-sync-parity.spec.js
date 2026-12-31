@@ -45,7 +45,7 @@ test("extension and Kindle round-trip status, bookmarks, stale forms, deletion a
     await kindle.getByText("Save bookmark").click();
     await expect(kindle.getByText(/Could not save this edit/)).toBeVisible();
     await kindle.goto(detail);
-    await expect(kindle.getByText("Open saved page")).toHaveAttribute("href", home + "/2");
+    await expect(kindle.getByText("Visit site ↗")).toHaveAttribute("href", home + "/2");
     await saveKindleBookmark(kindle, "Chapter 3", home + "/3");
     await message("sync-now");
     await expect(card.locator('[data-action="open"]')).toHaveAttribute("title", home + "/3");
@@ -55,7 +55,7 @@ test("extension and Kindle round-trip status, bookmarks, stale forms, deletion a
     await message("library-restore", { id: book.id });
     await message("sync-now");
     await kindle.goto(detail);
-    await expect(kindle.getByText("Open saved page")).toHaveAttribute("href", home + "/3");
+    await expect(kindle.getByText("Visit site ↗")).toHaveAttribute("href", home + "/3");
     await expect(kindle.locator("li a")).toHaveText(["Chapter 3", "Chapter 2", "Chapter 1"]);
   } finally {
     await phone.close();

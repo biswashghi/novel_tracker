@@ -12,7 +12,8 @@ const identity = {
 
 export default defineSite({
   id: "scribblehub",
-  kindleReader: { extraHosts: ["www.scribblehub.com"] },
+  // The anonymous reader receives a verification page. Keep the browser link.
+  kindleReader: { enabled: false, extraHosts: ["www.scribblehub.com"] },
   name: "ScribbleHub",
   homeCover: {
     path: /^\/series\/\d+\/[^\/]+\/?$/,

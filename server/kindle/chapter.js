@@ -1,8 +1,15 @@
+import { MAX_BOOKMARK_TEXT } from "../../src/lib/library-fields.js";
 import { stripPageAnchor } from "../../src/sites/identity.js";
 import { siteForUrl } from "../../src/sites/index.js";
 
 export const MAX_RENDER_BYTES = 1_500_000;
 const PAGE_CHARACTERS = 780;
+
+// An adapter can be available to the isolated compatibility scan before
+// it is enabled for readers. Enforce the same decision on GET and POST.
+export function readerUrl(value) {
+  return siteForUrl(value)?.kindleReader?.enabled ? chapterUrl(value) : "";
+}
 
 // Only numeric forum post anchors select a chapter within a shared page.
 // Never forward query tokens or credentials from a synced bookmark.
@@ -32,6 +39,16 @@ export function nextChapter(url, work, link) {
   // novel home after loading, before serving it or saving a bookmark.
   const target = site.identity.work(next);
   return !target || target === work ? next : "";
+}
+
+// The live scan and the API must agree on what can actually be displayed.
+export function prepareChapter(url, data, fallbackLabel) {
+  if (!hasProse(data?.paragraphs)) return null;
+  const work = chapterWork(url, data.home);
+  if (!work && !siteForUrl(url).kindleReader.standalone) return null;
+  const label = String(data.label || fallbackLabel || "").trim().slice(0, MAX_BOOKMARK_TEXT);
+  if (!label) return null;
+  return { work, label, pages: paginate(data.paragraphs) };
 }
 
 export function paginate(paragraphs) {

@@ -6,6 +6,7 @@ const homeWork = pathId(/^\/[a-z-]+\/novel\/(\d+)\/[\w-]+\/?$/i);
 
 export default defineSite({
   id: "wtrlab",
+  kindleReader: false,
   kindleCompatible: false,
   name: "WTR-LAB",
   hosts: ["wtr-lab.com"],

@@ -1,0 +1,16 @@
+# Use the production worker limits and proxy, with no API, library or host ports.
+services:
+  renderer:
+    extends:
+      file: compose.production.yml
+      service: renderer
+    restart: "no"
+  egress:
+    extends:
+      file: compose.production.yml
+      service: egress
+    restart: "no"
+networks:
+  reader:
+    internal: true
+  internet: {}

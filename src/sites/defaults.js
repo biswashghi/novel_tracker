@@ -30,7 +30,7 @@ export function defineSite({ identity, policy, newChapters, ...site }) {
   if (site.kindleReader) {
     const { extraHosts = [], ...options } = site.kindleReader;
     adapter.kindleReader = Object.freeze({
-      paragraphs: "p", ...options, hosts: Object.freeze([...site.hosts, ...extraHosts])
+      enabled: true, paragraphs: "p", ...options, hosts: Object.freeze([...site.hosts, ...extraHosts])
     });
   }
   if (newChapters) {

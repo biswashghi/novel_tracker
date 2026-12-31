@@ -56,7 +56,12 @@ book. No website-specific lists belong in the manifest or scheduler.
    Keep database identifiers out of chapter numbers. Client and server share the
    same identity matcher. Existing saved URLs and mapped IDs remain intact.
 
-   Opt a public text site into the Kindle reader with `kindleReader: true`.
+   Declare `kindleReader` for every new site. Start an unverified public text
+   site with `kindleReader: { enabled: false }` to run Lightpanda checks
+   without offering Read. Enable it with `kindleReader: true` or remove
+   `enabled: false` from its options after review. Use `kindleReader: false`
+   for sources that should never be fetched by the text reader. The new-site
+   workflow also checks the browser independently. See [Kindle support](../../docs/kindle.md#reader-compatibility).
    The isolated renderer reuses the page parser and reads visible paragraphs
    inside its reader container. Only exact registered hosts are reachable.
    Use `kindleReader: { extraHosts: ["www.example.com"] }` for a verified

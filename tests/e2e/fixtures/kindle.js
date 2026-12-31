@@ -23,7 +23,7 @@ export async function searchKindle(kindle, title, url) {
   await kindle.getByLabel("Search library").fill(title);
   await kindle.getByRole("button", { name: "Search" }).click();
   await expect(kindle.locator("li")).toHaveCount(1);
-  await expect(kindle.getByText("Open ↗")).toHaveAttribute("href", url);
+  await expect(kindle.getByText("Visit site ↗")).toHaveAttribute("href", url);
   await kindle.locator(".book").click();
 }
 

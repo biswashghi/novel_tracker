@@ -1,11 +1,12 @@
-// Live reader check. One anonymous visit per public chapter. Two additional
+// One anonymous browser visit and one isolated reader check per eligible chapter. Two
 // browser contexts can replay the same responses in memory with networking off.
 import { chromium } from "@playwright/test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { SITES, siteForUrl, siteParserFiles } from "../src/sites/index.js";
+import { withReaderScan } from "./kindle-reader-scan.mjs";
 import { saveReport } from "./kindle-report.mjs";
-import { PROFILE, missing, applyProfile, syntax, restrictHtml, readable, comparable, classify, overall, reason } from "./kindle-compatibility.mjs";
+import { PROFILE, missing, applyProfile, syntax, restrictHtml, readable, comparable, classify, overall, readerResult, reason } from "./kindle-compatibility.mjs";
 
 const folder = new URL("../build/kindle-compatibility/", import.meta.url);
 const selected = process.argv.slice(2);
@@ -208,33 +209,40 @@ async function visit(site, fixture, novel, parser) {
 }
 
 const results = [];
-async function scan(site) {
+async function scan(site, probe) {
   const fixtures = (await import(`../tests/sites/${site.id}/live.js`)).default;
   const parser = await sourceFor(site);
   const rows = [];
+  let rateLimited = false;
   for (const fixture of fixtures) {
     for (const novel of fixture.novels) {
       if (siteForUrl(novel.url) !== site) throw new Error("Unexpected fixture for " + site.id);
       let row;
-      if (rows.some(r => r.status === 429)) row = { url: novel.url, reason: "Stopped after HTTP 429" };
+      if (rateLimited) row = { url: novel.url, reason: "Stopped after HTTP 429" };
       else row = await visit(site, fixture, novel, parser);
+      if (row.status === 429) rateLimited = true;
       row.result = classify(row);
       row.note = reason(row);
-      console.log(site.id, rows.length + 1, row.result, row.note, row.live?.chars, row.profile?.chars);
+      // Do not turn a failed browser replay into a reader failure. Respect
+      // rate limits even when the other check would normally be independent.
+      row.reader = !site.kindleReader ? "Not configured" :
+        rateLimited ? "Unverified" : await probe(novel);
+      console.log(site.id, rows.length + 1, "browser:", row.result, row.note, "reader:", row.reader);
       rows.push(row);
       if (rows.length < fixture.novels.length) await delay(1000);
     }
   }
-  const result = { id: site.id, name: site.name, result: overall(rows), rows };
+  const result = {
+    id: site.id, name: site.name, result: overall(rows), reader: readerResult(rows), rows
+  };
   results.push(result);
   await writeFile(new URL(site.id + ".json", folder), JSON.stringify(result, null, 2) + "\n");
 }
 
 try {
-  const queue = [...sites];
-  await Promise.all(Array.from({ length: 4 }, async () => {
-    while (queue.length) await scan(queue.shift());
-  }));
+  await withReaderScan(sites, async probe => {
+    for (const site of sites) await scan(site, probe);
+  });
 } finally {
   await browser.close();
 }

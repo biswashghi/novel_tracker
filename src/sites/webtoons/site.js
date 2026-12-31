@@ -23,6 +23,7 @@ const identity = {
 
 export default defineSite({
   id: "webtoons",
+  kindleReader: false,
   name: "WEBTOON",
   hosts: ["webtoons.com"],
   sourceHost: "m.webtoons.com",

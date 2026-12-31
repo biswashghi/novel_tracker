@@ -8,6 +8,7 @@ const identity = {
 
 export default defineSite({
   id: "chikari",
+  kindleReader: false,
   kindleCompatible: false,
   name: "Chikari",
   hosts: ["chikari.moe"],

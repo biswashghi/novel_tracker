@@ -11,7 +11,7 @@ Without the checkbox your session lasts up to eight hours and ends on an API res
 
 Use **Sign out** for this device. To revoke a lost Kindle, sign in to the same account in another browser and use **Sign out here and on all remembered Kindles** at the bottom of the library. Revocation stops future access. Close any open chapter before sharing a device.
 
-Use **Search** to apply the text, status and sort controls together. Each page shows up to five books. **Refresh** checks for changes from your other devices. **Read** opens a supported text chapter in the Kindle layout. **Open original** or **Open** takes you to the saved page on the source site. Tap a title for the full chapter name, recent history, linked sources, notes and edit controls.
+Use **Search** to apply the text, status and sort controls together. Each page shows up to five books. **Refresh** checks for changes from your other devices. **Read** opens a supported text chapter in the Kindle layout. **Visit site ↗** takes you to the saved page on the source site. Tap a title for the full chapter name, recent history, linked sources, notes and edit controls.
 
 Save both the chapter name and its URL to move a bookmark. Status changes apply to the primary book. Bookmark edits apply to the source listed beside the saved chapter. If another device synced a change while the form was open, reload and check your place before editing again.
 
@@ -19,19 +19,30 @@ This is an online library. It does not download books, install an extension or t
 
 ## Reader compatibility
 
-Chikari and WTR-LAB show **Not supported** on the shelf and book details. The saved URL, history, status and bookmark editor stay available. This follows the destination host, including an edited link or a linked book's current source.
+The API derives the same compatibility matrix for everyone from the [site registry](../src/sites/index.js). Each `src/sites/<id>/site.js` declares the text reader and original browser capabilities separately. Changes take effect with an API deployment. There are no per-account overrides or compatibility database rows.
 
-On a push to main that changes site adapters, the live site workflow compares the previous and current `SITES` registries. Each new ID gets one `npm run scan:kindle -- <site-id>` run and its own HTML and JSON artifact. Editing or reordering existing sites, scheduled checks and manual workflow dispatches do not start scans. If a job fails, rerun it from the same push. Completed report artifacts for that run prevent duplicate scans. The runner uses sandboxed Chrome Stable. If the previous registry is unavailable, the comparison fails without scanning all sites.
+| Site support | Built-in reader | Original site | Shelf and book details |
+| --- | --- | --- | --- |
+| Full | Yes | Yes | **Read** and **Visit site ↗** |
+| Reader only | Yes | No | **Read** |
+| Browser only | No | Yes | **Visit site ↗** |
+| Unsupported | No | No | Unavailable on Kindle |
 
-Review the report before changing an adapter. The browser replay estimates support. Blocked, timed-out, mixed and readable samples keep **Open**. Even a likely failure needs confirmation on the device before setting `kindleCompatible: false` in that site's `site.js`. No scan results are written into production. A manual single-site check writes to `build/kindle-compatibility/subset.html`.
+This follows the saved URL, including edited links and linked books. Only eligible chapter URLs can use the reader. If the reader service is disabled, only the browser option applies. Saved URLs, history, status and bookmark editing stay available in every state. Invalid links show **Link unavailable**.
+
+On a push to main that changes site adapters, the live site workflow compares the previous and current `SITES` registries. Each new ID gets one `npm run scan:kindle -- <site-id>` run and its own HTML and JSON artifact. Editing or reordering existing sites, scheduled checks and manual workflow dispatches do not start scans. If a job fails, rerun it from the same push. Completed report artifacts for that run prevent duplicate scans. The runner uses sandboxed Chrome Stable for the browser estimate and an isolated Docker Compose project with the production Lightpanda renderer and restricted proxy for the reader. Each eligible sample gets a separate anonymous reader request. Sites that explicitly exclude extraction report **Not configured**. If the previous registry is unavailable, the comparison fails without scanning all sites.
+
+Run `npm run scan:kindle -- <site-id>` with Docker Compose and Playwright Chromium installed to generate `build/kindle-compatibility/subset.html` and its JSON counterpart. The JSON `result` is the browser estimate and `reader` is the extraction verdict, both per sample and per site. Reader success requires a displayable chapter under the same checks used by the API. A mixture of successful and unsuccessful loads is **Mixed**. Inconclusive results do not prove incompatibility. Reports contain public sample URLs and measurements, never chapter text.
+
+Review the report before changing an adapter. Keep **Visit site ↗** for blocked, timed-out or mixed browser results. Confirm browser failures on the device before setting `kindleCompatible: false`. If the server consistently cannot load the site, keep its reader configuration available for scans with `kindleReader: { enabled: false }`. CI never changes deployed settings.
 
 ## Experimental text reader
 
 When enabled, **Read** opens an eligible saved chapter in the library. The Kindle receives the whole chapter in a single HTML document. Once it has loaded, **Prev**, **Next** and the text-size control work without Wi-Fi or JavaScript. CSS shows one section at a time. Long sections can scroll so a larger font or smaller screen never cuts off the end of a paragraph.
 
-The reader tries public text chapters on 37 registered sites, including Royal Road and Webnovel. The site adapter identifies the chapter and selects its reading area. Only the saved chapter is displayed, even when the page contains multiple chapters. A blocked, login-only, unusually short or unrecognized chapter can fail to load. The reader does not sign in to a source site.
+The reader tries public text chapters on enabled sites. The site adapter identifies the chapter and selects its reading area. Only the saved chapter is displayed, even when the page contains multiple chapters. A blocked, login-only, unusually short or unrecognized chapter can fail to load. The reader does not sign in to a source site.
 
-Use **Open original** when the page needs sign-in or the reader cannot extract it. Konkon and BornToBeNovel only offer **Read** because their original pages are incompatible with the Kindle browser. WEBTOON uses **Open** for illustrated episodes. Public Patreon posts are read individually because adjacent posts can belong to unrelated works.
+Use **Visit site ↗** when the page needs sign-in or the reader cannot extract it. Konkon and BornToBeNovel only offer **Read** because their original pages are incompatible with the Kindle browser. Royal Road, Webnovel and ScribbleHub use **Visit site ↗** because server requests encountered verification pages. WEBTOON uses it for illustrated episodes. Chikari and WTR-LAB show **Unavailable on Kindle**. Public Patreon posts are read individually because adjacent posts can belong to unrelated works.
 
 - Opening a chapter or turning a page leaves the synced bookmark alone. The current page and font size live in the open browser document. This is temporary reading access. Closing the tab, reloading or losing the page during sleep may require reconnecting. Opening the book again from the library loads the saved chapter from the beginning.
 - **Next chapter & save** appears on the last page when the source supplies a usable link. It needs a connection and an active session. It loads the destination, checks the work and saves a synchronized chapter bookmark. A failed load or a conflicting bookmark change leaves the library untouched.

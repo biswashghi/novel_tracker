@@ -94,17 +94,23 @@ test("saved text chapters use Read while original-only and incompatible sites ke
   for (const { novels } of SITE_LAYOUT_FIXTURES) {
     for (const { url: link } of novels) {
       const { id } = siteForUrl(link);
-      const excluded = ["chikari", "wtrlab", "webtoons"].includes(id);
+      const excluded = ["chikari", "wtrlab", "webtoons", "royalroad", "webnovel", "scribblehub"].includes(id);
       const state = library(link);
       const model = browse(state, { book: "book" });
       const session = { readerEnabled: true, csrf: "token" };
       for (const html of [shelf(model, session), details(model, session, { state }, {})]) {
         assert.equal(html.includes(">Read</button>"), !excluded, link);
-        assert.equal(html.includes("Open original"), !excluded && !["konkon", "borntobenovel"].includes(id), link);
-        if (id === "webtoons") assert.match(html, /href="https:.*webtoons/);
+        assert.equal(html.includes("Visit site ↗"), !["chikari", "wtrlab", "konkon", "borntobenovel"].includes(id), link);
+        if (excluded) assert.doesNotMatch(html, /action="\/kindle\/read/, link);
       }
     }
   }
+});
+
+test("a browser-only Royal Road bookmark cannot be submitted directly to the reader", async (t) => {
+  const chapter = "https://www.royalroad.com/fiction/123/test/chapter/456/arrival";
+  const { post } = setup(t, async () => assert.fail("unexpected render"), snapshot(library(chapter)));
+  assert.equal((await post({ book: "book" })).statusCode, 400);
 });
 
 test("the two reader-only sites never send Kindle users to an unusable original", () => {
@@ -114,7 +120,7 @@ test("the two reader-only sites never send Kindle users to an unusable original"
     assert.doesNotMatch(shelf(model, {}), /\/kindle\/read/);
     const session = { readerEnabled: true, csrf: "token" };
     for (const html of [shelf(model, session), details(model, session, { state }, {})]) {
-      assert.doesNotMatch(html, /href="https:|Not supported/);
+      assert.doesNotMatch(html, /href="https:|Unavailable on Kindle/);
     }
   }
 });
@@ -127,7 +133,7 @@ for (const link of ["https://chikari.moe/novels/test/1", "https://chikari.moe/se
     const session = { readerEnabled: true, csrf: "token" };
     const detail = details(model, session, { state }, {});
     for (const html of [shelf(model, session), detail]) {
-      assert.match(html, />Not supported</);
+      assert.match(html, />Unavailable on Kindle</);
       assert.doesNotMatch(html, />Read<\/button>|Continue reading|href="https:|action="\/kindle\/read/);
     }
     assert.ok(detail.includes('value="' + link + '"'));
@@ -264,13 +270,13 @@ test("a public creator post opens without treating the next post as part of the 
 });
 
 test("a failed load offers the original saved chapter without sending its query to the worker", async (t) => {
-  const chapter = "https://www.royalroad.com/fiction/123/test/chapter/456/arrival";
+  const chapter = "https://wanderinginn.com/2017/03/03/rw1-00/";
   const saved = chapter + "?page=2&mode=dark";
   const calls = [];
   const { post } = setup(t, async link => { calls.push(link); return null; }, snapshot(library(saved)));
   const result = await post({ book: "book", url: "https://other.test/1" });
   assert.equal(result.statusCode, 422);
   assert.deepEqual(calls, [chapter]);
-  assert.ok(result.body.includes(`href="${chapter}?page=2&amp;mode=dark">Open original`));
+  assert.ok(result.body.includes(`href="${chapter}?page=2&amp;mode=dark">Visit site ↗`));
   assert.doesNotMatch(result.body, /other\.test/);
 });

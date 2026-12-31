@@ -13,7 +13,8 @@ const identity = {
 
 export default defineSite({
   id: "royalroad",
-  kindleReader: { extraHosts: ["www.royalroad.com"] },
+  // The anonymous reader receives a verification page. Keep the browser link.
+  kindleReader: { enabled: false, extraHosts: ["www.royalroad.com"] },
   name: "Royal Road",
   homeCover: {
     path: /^\/fiction\/\d+\/[^\/]+\/?$/,

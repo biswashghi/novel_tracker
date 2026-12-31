@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { MAX_BOOKMARK_TEXT } from "../../src/lib/library-fields.js";
 import { resumePoint } from "../../src/sites/identity.js";
 import { siteForUrl } from "../../src/sites/index.js";
-import { chapterUrl, chapterWork, hasProse, nextChapter, paginate } from "./chapter.js";
+import { readerUrl, nextChapter, prepareChapter } from "./chapter.js";
 import { loadLibrary, editDraft, saveEdit } from "./library.js";
 import { originalLink, page, readerPage } from "./views.js";
 
@@ -33,24 +32,18 @@ export function registerReader(app, route, database, render) {
       if (!book) return fail(404, expired);
       const record = book.continueFrom;
       const point = resumePoint(record);
-      const saved = chapterUrl(point.url);
+      const saved = readerUrl(point.url);
       if (advance && (previous.url !== saved || previous.record !== record.id || previous.library !== row.state.deviceId)) return fail(409, conflict);
       const url = advance ? previous.next : saved;
       if (!url) return fail(400, unavailable);
-      const site = siteForUrl(url);
       // Only offer the user's own saved page, never a source-supplied next
       // link that hasn't passed destination checks.
       const cannotLoad = () => fail(422, unavailable, originalLink(point.url));
       const data = await render(url).catch(() => null);
       if (session.cancelled || session.expires <= Date.now()) return fail(401, expired);
-      if (!hasProse(data?.paragraphs)) return cannotLoad();
-      const work = chapterWork(url, data.home);
-      if (!work && !site.kindleReader.standalone) return cannotLoad();
-      if (advance && previous.work !== work) return cannotLoad();
-      const label = String(data.label || (advance ? "" : point.label) || "").trim().slice(0, MAX_BOOKMARK_TEXT);
-      const pages = paginate(data.paragraphs);
-      if (!label || !pages.length) return cannotLoad();
-
+      const chapter = prepareChapter(url, data, advance ? "" : point.label);
+      if (!chapter || (advance && previous.work !== chapter.work)) return cannotLoad();
+      const { work, label, pages } = chapter;
       // Build the complete document before committing a checkpoint. Only
       // the validated destination and its bookmark context outlive the POST.
       const next = nextChapter(url, work, data.next);
@@ -58,7 +51,7 @@ export function registerReader(app, route, database, render) {
         id: randomUUID(), library: row.state.deviceId, book: book.id, record: record.id, url, work, next
       } : null;
       const html = readerPage({
-        title: book.title, source: site.name, book: book.id, filters, label, pages,
+        title: book.title, source: siteForUrl(url).name, book: book.id, filters, label, pages,
         next: navigation?.id, large: req.body.size === "large"
       }, session);
       if (advance) {
