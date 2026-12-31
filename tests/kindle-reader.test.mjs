@@ -76,6 +76,12 @@ test("the API rejects unbounded worker responses before parsing chapter content"
   assert.equal(await request(2_000_000), null);
 });
 
+test("a Kindle checkpoint label truncated at an emoji remains valid for sync", async () => {
+  const label = "a".repeat(299);
+  const chapter = await loadChapter(url, async () => ({ ...prose(), label: label + "📚" }));
+  assert.equal(chapter.label, label);
+});
+
 test("pagination preserves paragraphs, including a long word with supplementary characters", () => {
   const text = ["a".repeat(779) + "📚".repeat(40), "Two words", "end"];
   const pages = paginate(text);

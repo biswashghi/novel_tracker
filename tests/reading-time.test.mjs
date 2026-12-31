@@ -51,6 +51,25 @@ test("pruning chapter URLs after the restore window leaves daily totals and reta
   assert.deepEqual(remaining.days, record.days);
 });
 
+test("a reread on the local ID stays recent when the cloud pace window is full", () => {
+  let record = {};
+  for (let i = 1; i <= 50; i++) {
+    record = addReadingTime(record, { novelId: "cloud", url: "c" + i, seconds: 30 });
+  }
+  for (const url of ["c1", "c51"]) record = addReadingTime(record, { novelId: "local", url, seconds: 60 });
+  const merged = remapReadingTime(record, [{ localNovelId: "local", canonicalNovelId: "cloud" }]);
+  assert.deepEqual(merged.novels.cloud.chapters.slice(-2), [{ url: "c1", seconds: 90 }, { url: "c51", seconds: 60 }]);
+  assert.equal(merged.novels.cloud.seconds, 1620);
+});
+
+test("imported IDs that match object properties retain time after sync and storage", () => {
+  const local = addReadingTime({ novels: {} }, { novelId: "constructor", url: "chapter", seconds: 60 });
+  const merged = remapReadingTime(local, [{ localNovelId: "constructor", canonicalNovelId: "__proto__" }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(merged.novels)), {
+    ["__proto__"]: { seconds: 60, chapters: [{ url: "chapter", seconds: 60 }] }
+  });
+});
+
 test("canonical ID merges preserve pace samples exactly once", () => {
   const original = ["local", "cloud"].reduce((record, novelId) =>
     addReadingTime(record, { novelId, url: "chapter", seconds: 60, now: at(12) }), {});

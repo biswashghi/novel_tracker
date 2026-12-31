@@ -51,11 +51,45 @@ acquire_lock() {
     echo "Missing ${ENV_FILE} with production database and Keycloak secrets." >&2
     return 1
   }
+  PREVIOUS_IMAGE="$(sudo sed -n 's/^NOVEL_API_IMAGE=//p' "$ENV_FILE")"
 }
 
-prepare_release() {
-  PREVIOUS_IMAGE="$(sudo sed -n 's/^NOVEL_API_IMAGE=//p' "$ENV_FILE" 2>/dev/null || true)"
+offline_registry() {
+  sudo docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges "$@"
+}
 
+scan_compose() {
+  sudo env NOVEL_API_IMAGE="$API_IMAGE" docker compose -p novel-tracker-kindle-scan \
+    -f "$STAGE_DIR/compose.kindle-scan.yml" "$@"
+}
+
+# The deployment lock serializes scans. Keep the candidate worker and its
+# matching egress allowlist separate from the running reader and API.
+check_kindle_readers() (
+  local previous plan
+  if [[ -n "$PREVIOUS_IMAGE" ]]; then
+    previous="$(offline_registry --pull never "$PREVIOUS_IMAGE" node --input-type=module -e '
+      import { SITES } from "./src/sites/index.js";
+      console.log(JSON.stringify(SITES.map(s => [s.id, s.kindleReader?.enabled ?? null])));
+    ')" || return 1
+  elif sudo test -e "$APP_DIR/compose.production.yml"; then
+    echo "Missing previous API image for Kindle comparison" >&2
+    return 1
+  else
+    previous='"first-install"'
+  fi
+  plan="$(printf '%s' "$previous" | offline_registry -i "$API_IMAGE" node server/kindle/probe.js plan)" || return 1
+  if [[ "$plan" == '[]' ]]; then
+    echo "Kindle VPS · no new readers to check"
+    return 0
+  fi
+  [[ -n "$plan" ]] || return 1
+  trap 'scan_compose down --timeout 3 || exit 1' EXIT
+  scan_compose up --wait --wait-timeout 60 --pull never --no-build || return 1
+  printf '%s' "$previous" | scan_compose exec -T renderer node server/kindle/probe.js deploy
+)
+
+prepare_release() {
   PREVIOUS_KEYCLOAK="$(sudo sed -n 's/^NOVEL_KEYCLOAK_IMAGE=//p' "$ENV_FILE")"
   # The first rollback also needs the previous command and provider mount.
   if [[ -n "$PREVIOUS_IMAGE" ]]; then
@@ -68,7 +102,7 @@ prepare_release() {
   sudo install -m 0644 "$STAGE_DIR/novel-tracker-monitor.service" /etc/systemd/system/novel-tracker-monitor.service
   sudo install -m 0644 "$STAGE_DIR/novel-tracker-monitor.timer" /etc/systemd/system/novel-tracker-monitor.timer
   sudo install -m 0644 "$STAGE_DIR/novel-compose.yml" "$APP_DIR/compose.yml"
-  sudo install -m 0644 "$STAGE_DIR/novel-compose.production.yml" "$APP_DIR/compose.production.yml"
+  sudo install -m 0644 "$STAGE_DIR/compose.production.yml" "$APP_DIR/compose.production.yml"
   sudo install -m 0644 "$STAGE_DIR/novel-keycloak-realm.json" "$APP_DIR/infra/keycloak-realm.json"
   sudo install -m 0755 "$STAGE_DIR/novel-configure-keycloak.sh" "$APP_DIR/scripts/configure-keycloak.sh"
   sudo install -m 0755 "$STAGE_DIR/novel-backup-vps.sh" "$APP_DIR/scripts/backup-vps.sh"
@@ -215,6 +249,7 @@ announce_success() { echo "Novel Tracker deployed from an immutable API image.";
 main() {
   validate_inputs
   acquire_lock
+  check_kindle_readers || return 1
   prepare_release
   if ! create_recovery_point; then restore_release_config; return 1; fi
   if ! deploy_release; then rollback_release; return 1; fi

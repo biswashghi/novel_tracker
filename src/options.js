@@ -591,20 +591,18 @@ function createNewChaptersPill({ count, latest, next, ordinal, source }, novelId
   return pill;
 }
 
-async function readNewChapters() {
-  const stored = (await getStorageLocal()?.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, READING_TIME_KEY])) || {};
+let refreshVersion = 0;
+async function refresh() {
+  const version = ++refreshVersion;
+  const [view, stored = {}] = await Promise.all([
+    getLibraryView(), getStorageLocal()?.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY, READING_TIME_KEY])
+  ]);
+  if (version !== refreshVersion) return;
   readingTime = stored[READING_TIME_KEY] || {};
   newChapterSettings = stored[NEW_CHAPTER_SETTINGS_KEY] || {};
   newChapterChecks = newChapterSettings.enabled !== false;
   renderNewChapterToggle();
-  return newChapterChecks ? stored[NEW_CHAPTERS_KEY]?.novels || {} : {};
-}
-
-let refreshVersion = 0;
-async function refresh() {
-  const version = ++refreshVersion;
-  const [view, checked] = await Promise.all([getLibraryView(), readNewChapters()]);
-  if (version !== refreshVersion) return;
+  const checked = newChapterChecks ? stored[NEW_CHAPTERS_KEY]?.novels || {} : {};
   const deleted = view.deleted;
   ({ novels, works: groups } = buildLibraryView(view.novels, checked));
   populateTagFilter(novels);

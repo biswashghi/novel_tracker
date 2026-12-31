@@ -7,3 +7,9 @@
 !server/**
 !scripts/
 !scripts/rotate-apple-secret.mjs
+!scripts/kindle-samples.mjs
+!tests/
+tests/*
+!tests/sites/
+tests/sites/*/*
+!tests/sites/*/live.js

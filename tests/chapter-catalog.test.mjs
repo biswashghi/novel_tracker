@@ -91,6 +91,20 @@ test("latest release retains parts and volume changes without guessing counts", 
   assert.equal(newChapters({ ...book, lastReadChapterUrl: link }, cache.novels.private), null);
 });
 
+test("a malformed numeric entity cannot poison a chapter label stored by the worker", async () => {
+  const body = html.replace(">Chapter 3</a>", ">Chapter 3 &#0; &#xD83D; &#128218;</a>");
+  const { data } = await discover(row, () => new Response(body));
+  assert.equal(data.recent.at(-1).label, "Chapter 3 � � 📚");
+});
+
+test("a stale incompatible snapshot is replaced with an unconditional fetch", async () => {
+  const previous = { ...row, etag: "old", modified: "yesterday", snapshot: { keys: [], recent: [] } };
+  const result = await discover(previous, (_, { headers }) =>
+    headers["if-none-match"] || headers["if-modified-since"] ? new Response(null, { status: 304 }) : response());
+  assert.equal(result.outcome, "ok");
+  assert.equal(result.data.recent.at(-1).label, "Chapter 3");
+});
+
 test("worker uses the expected public request policy and revalidates via ETag", async () => {
   const first = await discover(row, (url, options) => {
     assert.equal(url, novel.novelHomeUrl);
@@ -107,6 +121,7 @@ test("worker uses the expected public request policy and revalidates via ETag", 
 });
 
 for (const [reason, fetchImpl, outcome, retryMs] of [
+  ["invalid text in a release label", () => new Response(html.replace(">Chapter 3</a>", ">Chapter\u00003</a>")), "layout"],
   ["oversized response", () => new Response("x".repeat(2100000)), "layout"],
   ["wrong work", () => new Response(html.replace("/test-book/chapter-3", "/other/chapter-3")), "layout"],
   ["connection failure", () => { throw new Error("offline"); }, "network"],

@@ -9,10 +9,14 @@ from pathlib import Path
 STATE = Path("/var/lib/novel-tracker-monitor/counters.json")
 BACKUPS = Path("/var/backups/novel-tracker")
 LOG_LIMIT = 10000
+SERVICES = ("api", "postgres", "keycloak", "renderer", "egress")
 
 
 def command(*args):
-    return subprocess.check_output(args, text=True, timeout=10, stderr=subprocess.DEVNULL)
+    # Leave room for the backup and log samples within systemd's 45s limit
+    # even when Docker is unresponsive for all six container inspections.
+    timeout = 3 if args[:2] == ("docker", "inspect") else 10
+    return subprocess.check_output(args, text=True, timeout=timeout, stderr=subprocess.DEVNULL)
 
 
 def distribution(values):
@@ -165,7 +169,7 @@ def snapshot(now, previous):
     except subprocess.SubprocessError:
         alerts.append("backup-status-unavailable")
 
-    for service in ("api", "postgres", "keycloak", "shared-caddy"):
+    for service in (*SERVICES, "shared-caddy"):
         container = "novel-tracker-" + service + "-1" if service != "shared-caddy" else service
         try:
             sample, state[service] = container_sample(container, previous.get(service, {}))

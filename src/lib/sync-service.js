@@ -2,7 +2,7 @@ import { createSerialQueue } from "./serial-queue.js";
 import { assertCurrentAccount, getAccessToken, getAccountStatus, signOut } from "./auth.js";
 import { READING_TIME_KEY, remapReadingTime } from "./reading-time.js";
 import { platformFetch } from "./platform-http.js";
-import { getStorageLocal } from "./extension-api.js";
+import { getStorageLocal, requireStorageLocal } from "./extension-api.js";
 import { disconnectSyncAccount, getSyncState, queueLibrary, markAccountSynced, mergeSyncResult, prepareSyncForAccount, saveSyncState } from "./storage.js";
 import { activeRejections } from "./sync-reconcile.js";
 import { SyncClient } from "./sync-client.js";
@@ -15,14 +15,9 @@ export const SYNC_META_KEY = "novel-tracker:sync-meta";
 export function createQueuedTask(task) {
   let activeTask = null;
   let rerunRequested = false;
-  return function run() {
-    if (activeTask) {
-      rerunRequested = true;
-      return activeTask;
-    }
-    activeTask = (async () => {
-      do {
-        rerunRequested = false;
+  async function drain() {
+    try {
+      for (;;) {
         try {
           await task();
         } catch (error) {
@@ -30,10 +25,18 @@ export function createQueuedTask(task) {
           // Only the last requested pass determines the shared result.
           if (!rerunRequested) throw error;
         }
-      } while (rerunRequested);
-    })().finally(() => {
+        if (!rerunRequested) return;
+        rerunRequested = false;
+      }
+    } finally {
+      // Clear in the same turn as the final decision. A separate promise
+      // reaction leaves a gap where callers can join an already finished run.
       activeTask = null;
-    });
+    }
+  }
+  return function run() {
+    if (activeTask) rerunRequested = true;
+    else activeTask = Promise.resolve().then(drain);
     return activeTask;
   };
 }
@@ -55,21 +58,15 @@ async function moveReadingTime(mappings) {
   });
 }
 
-function storageArea() {
-  const storage = getStorageLocal();
-  if (!storage) throw new Error("Extension storage is unavailable");
-  return storage;
-}
-
 async function writeMeta(patch) {
   const current = await getSyncStatus();
   const next = { ...current, ...patch };
-  await storageArea().set({ [SYNC_META_KEY]: next });
+  await requireStorageLocal().set({ [SYNC_META_KEY]: next });
   return next;
 }
 
 export async function getSyncStatus() {
-  const result = await storageArea().get(SYNC_META_KEY);
+  const result = await requireStorageLocal().get(SYNC_META_KEY);
   return result[SYNC_META_KEY] || {
     state: "local-only",
     lastSyncedAt: "",

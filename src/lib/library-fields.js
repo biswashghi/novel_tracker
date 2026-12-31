@@ -25,6 +25,12 @@ export const MAX_TAG_LENGTH = 40;
 export const MAX_TAGS = 20;
 export const MAX_NOTES_LENGTH = 4000;
 
+// Keep existing UTF-16 length limits without leaving half of an emoji in
+// a stored field, a native widget snapshot or a Kindle checkpoint.
+export function limitText(text, limit = MAX_BOOKMARK_TEXT) {
+  return text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
+}
+
 export function normalizeTags(value) {
   const list = Array.isArray(value)
     ? value
@@ -36,7 +42,7 @@ export function normalizeTags(value) {
   const tags = [];
 
   for (const raw of list) {
-    const tag = String(raw || "").trim().replace(/\s+/g, " ").slice(0, MAX_TAG_LENGTH);
+    const tag = limitText(String(raw || "").trim().replace(/\s+/g, " "), MAX_TAG_LENGTH);
     const key = tag.toLowerCase();
     if (!tag || seen.has(key)) continue;
     seen.add(key);
@@ -48,7 +54,7 @@ export function normalizeTags(value) {
 }
 
 export function normalizeNotes(value) {
-  return String(value || "").trim().slice(0, MAX_NOTES_LENGTH);
+  return limitText(String(value || "").trim(), MAX_NOTES_LENGTH);
 }
 
 export function normalizeRating(value) {

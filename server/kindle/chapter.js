@@ -1,4 +1,5 @@
-import { MAX_BOOKMARK_TEXT, publicBookmarkUrl } from "../../src/lib/library-fields.js";
+import { isStorableText } from "../../src/lib/record-text.js";
+import { limitText, publicBookmarkUrl } from "../../src/lib/library-fields.js";
 import { isChapterUrl, resumePoint, stripPageAnchor } from "../../src/sites/identity.js";
 import { siteForUrl } from "../../src/sites/index.js";
 
@@ -66,8 +67,8 @@ export async function loadChapter(url, render, fallbackLabel) {
   const work = chapterWork(url, data.home);
   const site = siteForUrl(url);
   if (!work && !site.kindleReader.standalone) return null;
-  const label = String(data.label || fallbackLabel || "").trim().slice(0, MAX_BOOKMARK_TEXT);
-  if (!label) return null;
+  const label = limitText(String(data.label || fallbackLabel || "").trim());
+  if (!label || !isStorableText(label)) return null;
   return { work, label, source: site.name, pages: paginate(data.paragraphs), next: nextChapter(url, work, data.next) };
 }
 

@@ -190,7 +190,7 @@ jobs:
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           if [[ -n "$VPS_KNOWN_HOSTS" ]]; then printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts; else ssh-keyscan -H "$VPS_HOST" > ~/.ssh/known_hosts; fi
-      - name: Deploy the tested image
+      - name: Check new readers on the VPS and deploy the tested image
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NOVEL_API_DOMAIN: ${{ vars.NOVEL_API_DOMAIN }}
@@ -205,4 +205,4 @@ jobs:
           cleanup() { ssh "$VPS_USER@$VPS_HOST" 'sudo docker logout ghcr.io' || true; }
           trap cleanup EXIT
           printf '%s' "$GHCR_TOKEN" | ssh "$VPS_USER@$VPS_HOST" sudo docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          ./scripts/deploy-vps.sh "$VPS_USER" "$VPS_HOST"
+          ./scripts/deploy-vps.sh "$VPS_USER" "$VPS_HOST" | tee >(sed -n 's/^Kindle VPS · /- Kindle VPS · /p' >> "$GITHUB_STEP_SUMMARY")

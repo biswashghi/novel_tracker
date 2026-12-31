@@ -11,6 +11,7 @@ trap 'rm -f "$TRACE_FILE"' EXIT
 trace() { printf '%s\n' "$1" >>"$TRACE_FILE"; }
 validate_inputs() { trace validate; }
 acquire_lock() { trace lock; }
+check_kindle_readers() { trace scan; }
 prepare_release() { trace prepare; }
 create_recovery_point() { trace recovery; }
 deploy_release() { trace deploy; }
@@ -20,6 +21,13 @@ verify_public() { trace public; return "$PUBLIC_RESULT"; }
 show_status() { trace status; }
 announce_success() { trace success; }
 rollback_release() { trace rollback; }
+
+# Rejecting a candidate must happen before changing any production files.
+(
+  check_kindle_readers() { trace scan; return 1; }
+  if main; then echo "A failed Kindle scan allowed deployment" >&2; exit 1; fi
+  diff -u <(printf '%s\n' validate lock scan) "$TRACE_FILE"
+)
 
 # Exercise the real helper in main's conditional, where errexit is disabled.
 (
@@ -42,7 +50,7 @@ rollback_release() { trace rollback; }
 
 configure_services() { trace configure; }
 main
-diff -u <(printf '%s\n' validate lock prepare recovery deploy health configure route public status success) "$TRACE_FILE"
+diff -u <(printf '%s\n' validate lock scan prepare recovery deploy health configure route public status success) "$TRACE_FILE"
 
 : >"$TRACE_FILE"
 PUBLIC_RESULT=1
@@ -50,7 +58,48 @@ if main; then
   echo "Expected public verification failure." >&2
   exit 1
 fi
-diff -u <(printf '%s\n' validate lock prepare recovery deploy health configure route public rollback) "$TRACE_FILE"
+diff -u <(printf '%s\n' validate lock scan prepare recovery deploy health configure route public rollback) "$TRACE_FILE"
+
+# Exercise the real scan lifecycle without a production Docker daemon.
+(
+  # shellcheck source=scripts/remote/deploy-production.sh
+  source "$ROOT_DIR/scripts/remote/deploy-production.sh"
+  PREVIOUS_IMAGE=previous
+  API_IMAGE=candidate
+  offline_registry() {
+    case "$*" in
+      *"previous node"*) echo '[["old",true]]' ;;
+      *"candidate node server/kindle/probe.js plan") cat >/dev/null; echo "$plan_result" ;;
+      *) return 1 ;;
+    esac
+  }
+  scan_compose() {
+    trace "$1"
+    if [[ "$1" == exec ]]; then
+      [[ "$(cat)" == '[["old",true]]' ]] || return 1
+    fi
+    [[ "$1" != "$failed_step" ]]
+  }
+  : >"$TRACE_FILE"
+  plan_result='[]'
+  failed_step=""
+  check_kindle_readers
+  test ! -s "$TRACE_FILE"
+  plan_result='["new"]'
+  for failed_step in up exec down ""; do
+    : >"$TRACE_FILE"
+    if check_kindle_readers; then
+      [[ -z "$failed_step" ]] || exit 1
+    else
+      [[ -n "$failed_step" ]] || exit 1
+    fi
+    if [[ "$failed_step" == up ]]; then
+      diff -u <(printf '%s\n' up down) "$TRACE_FILE"
+    else
+      diff -u <(printf '%s\n' up exec down) "$TRACE_FILE"
+    fi
+  done
+)
 
 : >"$TRACE_FILE"
 # main calls recovery in a conditional, which suppresses Bash errexit.

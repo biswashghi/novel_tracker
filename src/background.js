@@ -269,22 +269,26 @@ const checkForNewChapters = createQueuedTask(async () => {
     })
     : undefined;
   const next = await checkNewChapters({ novels, lookup, cache: stored[NEW_CHAPTERS_KEY], fetchImpl: globalThis.fetch.bind(globalThis) });
-  // Turned off while the pass was running: drop what it fetched.
-  const settings = (await storage.get(NEW_CHAPTER_SETTINGS_KEY))[NEW_CHAPTER_SETTINGS_KEY];
-  if (settings?.enabled === false) return;
   const current = await getNovels();
   const active = new Map(current.map((novel) => [novel.id, novel]));
   for (const [id, entry] of Object.entries(next.novels)) {
     if (!active.has(id) || !matchesChapterSource(active.get(id), entry)) delete next.novels[id];
   }
+  // Check the current settings after the last asynchronous library read.
+  const settings = (await storage.get(NEW_CHAPTER_SETTINGS_KEY))[NEW_CHAPTER_SETTINGS_KEY];
+  if (settings?.enabled === false) return;
   const alerts = settings?.notify ? chaptersToAnnounce(current, stored[NEW_CHAPTERS_KEY], next) : [];
   // Keep the announced destination across worker restarts and silent refreshes.
-  const targets = stored[NEW_CHAPTERS_KEY]?.notificationUrls || {};
-  for (const novel of current) {
-    if (settings?.notify && targets[novel.id] && matchesChapterSource(novel, stored[NEW_CHAPTERS_KEY]?.novels?.[novel.id])) (next.notificationUrls ||= {})[novel.id] = targets[novel.id];
-  }
-  if (alerts.length <= MAX_NOTIFICATIONS) {
-    for (const alert of alerts) (next.notificationUrls ||= {})[alert.novel.id] = (alert.next || alert.latest).url;
+  if (settings?.notify) {
+    const previous = stored[NEW_CHAPTERS_KEY];
+    const targets = new Map(Object.entries(previous?.notificationUrls || {}));
+    for (const id of targets.keys()) {
+      if (!active.has(id) || !matchesChapterSource(active.get(id), previous.novels?.[id])) targets.delete(id);
+    }
+    if (alerts.length <= MAX_NOTIFICATIONS) {
+      for (const alert of alerts) targets.set(alert.novel.id, (alert.next || alert.latest).url);
+    }
+    if (targets.size) next.notificationUrls = Object.fromEntries(targets);
   }
   await storage.set({ [NEW_CHAPTERS_KEY]: next });
   if (alerts.length) await announce(alerts).catch(() => {});
@@ -332,7 +336,8 @@ extensionApi.notifications?.onClicked?.addListener(async (notificationId) => {
   extensionApi.notifications.clear(notificationId);
   const novelId = notificationId.slice(NOTIFICATION_PREFIX.length);
   const cache = (await extensionApi.storage.local.get(NEW_CHAPTERS_KEY))[NEW_CHAPTERS_KEY];
-  const url = cache?.notificationUrls?.[novelId];
+  const targets = cache?.notificationUrls;
+  const url = targets && Object.hasOwn(targets, novelId) && targets[novelId];
   await extensionApi.tabs.create({ url: url || extensionApi.runtime.getURL("options.html") });
 });
 

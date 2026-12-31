@@ -207,19 +207,18 @@ export function countCardsWithNewChapters(novels, resultFor) {
  * interval, so a site that rate-limits or blocks us isn't hammered.
  */
 export async function checkNewChapters({ novels, cache = {}, now = Date.now(), fetchImpl, lookup, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
-  const library = new Set(novels.map((novel) => novel.id));
-  const next = {
-    novels: Object.fromEntries(Object.entries(cache.novels || {}).filter(([id]) => library.has(id))),
-    hosts: { ...cache.hosts }
-  };
+  const entries = new Map();
+  const hosts = { ...cache.hosts };
   for (const novel of novels) {
-    if (!matchesChapterSource(novel, next.novels[novel.id])) delete next.novels[novel.id];
+    if (!cache.novels || !Object.hasOwn(cache.novels, novel.id)) continue;
+    const entry = cache.novels[novel.id];
+    if (matchesChapterSource(novel, entry)) entries.set(novel.id, entry);
   }
   const isFollowed = followedBy(novels);
   const due = novels
     .filter(isFollowed)
     .map((novel) => {
-      const entry = next.novels[novel.id];
+      const entry = entries.get(novel.id);
       const dueAt = entry?.retryAt ?? ((entry?.checkedAt || 0) + CHECK_INTERVAL_MS);
       return { novel, source: chapterSourceFor(novel), dueAt };
     })
@@ -227,7 +226,7 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
     .sort((left, right) => {
       // Let healthy hosts go first even when a catalog miss would otherwise
       // keep a blocked host at the head of every batch.
-      const blocked = (item) => Number((next.hosts[item.source.host]?.retryAt || 0) > now);
+      const blocked = (item) => Number((hosts[item.source.host]?.retryAt || 0) > now);
       return blocked(left) - blocked(right) || left.dueAt - right.dueAt;
     });
 
@@ -235,7 +234,7 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
   const batch = [];
   for (const item of due) {
     const { host } = item.source;
-    if ((perHost.get(host) || 0) >= MAX_CHECKS_PER_HOST || (!lookup && next.hosts[host]?.retryAt > now)) continue;
+    if ((perHost.get(host) || 0) >= MAX_CHECKS_PER_HOST || (!lookup && hosts[host]?.retryAt > now)) continue;
     perHost.set(host, (perHost.get(host) || 0) + 1);
     batch.push(item);
     if (batch.length === MAX_CHECKS_PER_RUN) break;
@@ -259,16 +258,16 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
         Number.isFinite(hit.ageMs) && hit.ageMs >= 0 && hit.ageMs < lifetime && validSnapshot(hit, source, id)) {
       // Revisit the shared cache at least every six hours, even for dormant works.
       const remaining = Math.min(CHECK_INTERVAL_MS, lifetime - hit.ageMs);
-      next.novels[novel.id] = {
+      entries.set(novel.id, {
         checkedAt: now, sourceUrl: source.publicUrl(id), retryAt: now + remaining, keys: hit.keys, recent: hit.recent, latest: hit.recent.at(-1)
-      };
+      });
       continue;
     }
-    if (next.hosts[source.host]?.retryAt > now) continue;
+    if (hosts[source.host]?.retryAt > now) continue;
     if (checks) await wait(REQUEST_SPACING_MS);
     checks += 1;
 
-    const previous = next.novels[novel.id];
+    const previous = entries.get(novel.id);
     const sourceUrl = source.publicUrl(id);
     const cached = previous?.sourceUrl === sourceUrl ? previous : null;
     const result = await fetchChapters(source, id, fetchImpl, {
@@ -276,23 +275,23 @@ export async function checkNewChapters({ novels, cache = {}, now = Date.now(), f
     });
     const { outcome, data } = result;
     if (data) {
-      next.hosts[source.host] = {};
-      next.novels[novel.id] = {
+      hosts[source.host] = {};
+      entries.set(novel.id, {
         checkedAt: now, sourceUrl, etag: result.etag || "", lastModified: result.modified || "",
-        keys: data.keys, recent: data.recent, latest: data.latest || data.recent.at(-1)
-      };
+        keys: data.keys, recent: data.recent, latest: data.recent.at(-1)
+      });
     } else if (outcome === "gone") {
-      next.novels[novel.id] = { checkedAt: now, sourceUrl, keys: [], latest: null };
+      entries.set(novel.id, { checkedAt: now, sourceUrl, keys: [], latest: null });
     } else if (outcome === "layout") {
       // An individual page can be malformed while other works are healthy.
       const failures = (previous?.failures || 0) + 1;
-      next.novels[novel.id] = { ...previous, sourceUrl, failures, retryAt: now + retryDelay(failures - 1) };
+      entries.set(novel.id, { ...previous, sourceUrl, failures, retryAt: now + retryDelay(failures - 1) });
     } else {
-      const failures = (next.hosts[source.host]?.failures || 0) + 1;
-      next.hosts[source.host] = { failures, retryAt: now + retryDelay(failures - 1, result.retryMs) };
+      const failures = (hosts[source.host]?.failures || 0) + 1;
+      hosts[source.host] = { failures, retryAt: now + retryDelay(failures - 1, result.retryMs) };
     }
   }
-  return next;
+  return { novels: Object.fromEntries(entries), hosts };
 }
 
 /**

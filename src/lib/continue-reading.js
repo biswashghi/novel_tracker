@@ -1,5 +1,5 @@
 import { getStorageLocal } from "./extension-api.js";
-import { isSnapshotUrl, MAX_BOOKMARK_TEXT } from "./library-fields.js";
+import { isSnapshotUrl, limitText } from "./library-fields.js";
 import { selectRecentWorks, workChapters } from "./library-view.js";
 import { NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY } from "./new-chapters.js";
 import { getNovels } from "./storage.js";
@@ -24,9 +24,9 @@ export function continueReading(novels, checked = {}) {
     return {
       id: novel.id,
       workIds: group.map(({ id }) => id),
-      title: novel.title.slice(0, MAX_BOOKMARK_TEXT),
-      otherTitles: novel.linked.map((record) => record.title.slice(0, MAX_BOOKMARK_TEXT)),
-      chapter: label.slice(0, MAX_BOOKMARK_TEXT),
+      title: limitText(novel.title),
+      otherTitles: novel.linked.map((record) => limitText(record.title)),
+      chapter: limitText(label),
       url,
       at: current.updatedAt,
       fresh: !found ? "" : found.count == null ? "New chapter" : `${found.count} new`

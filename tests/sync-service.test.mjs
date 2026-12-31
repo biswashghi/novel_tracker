@@ -7,6 +7,19 @@ import { createQueuedTask, createSerialQueue, libraryWrites, syncLibrary } from 
 
 useLocalLibrary();
 
+test("a sync requested as the current pass settles still runs", async () => {
+  const first = Promise.withResolvers();
+  let passes = 0;
+  const run = createQueuedTask(() => ++passes === 1 ? first.promise : undefined);
+  const active = run();
+  await Promise.resolve();
+  first.resolve();
+  // The task's await has resumed when this caller joins the queue.
+  await Promise.resolve();
+  await Promise.all([active, run()]);
+  assert.equal(passes, 2);
+});
+
 for (const fails of [false, true]) {
   test(`a request queued during a ${fails ? "cancelled" : "successful"} sync schedules another pass`, async () => {
     let calls = 0;

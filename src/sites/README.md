@@ -61,7 +61,10 @@ book. No website-specific lists belong in the manifest or scheduler.
    without offering Read. Enable it with `kindleReader: true` or remove
    `enabled: false` from its options after review. Use `kindleReader: false`
    for sources that should never be fetched by the text reader. The new-site
-   workflow also checks the browser independently. See [Kindle support](../../docs/kindle.md#reader-compatibility).
+   workflow checks the browser independently. API deployment repeats the
+   reader check from the VPS for new configurations and activations. Every
+   public chapter in `live.js` must load there to enable Read. See
+   [Kindle support](../../docs/kindle.md#reader-compatibility).
    The isolated renderer reuses the page parser and reads visible paragraphs
    inside its reader container. Only exact registered hosts are reachable.
    For pages with several chapters, a parser can implement

@@ -13,6 +13,16 @@ Production deploys only on a manual run of the *Novel Tracker API* workflow
 (Actions → *Run workflow* on `main`), approved through the `production`
 GitHub environment. The run refuses to deploy a commit whose push build did
 not succeed, resolves that push's image digest, and never rebuilds.
+Before updating services, the VPS compares reader settings in the previous
+and candidate API images under the deployment lock. It runs the
+[Kindle checks](kindle.md#reader-compatibility) in a temporary
+`novel-tracker-kindle-scan` Compose project with its own renderer and proxy.
+The candidate image supplies the public samples and host allowlist.
+The check has no library or database access. A first install checks all
+configured readers. An existing install requires its previous image locally.
+If activation fails, check the workflow summary. Retry transient failures
+or keep the affected adapter at `kindleReader: { enabled: false }` until fixed.
+
 Deployment updates only the `novel-tracker`
 Compose project and `/opt/shared-caddy/apps/novel-tracker.caddy`; it never recreates
 the proxy. It waits for Keycloak, configures the API audience mapper, repairs the
@@ -113,8 +123,9 @@ sudo journalctl -u novel-tracker-backup-verify.service --since '8 days ago'
 
 ## Restore drill
 
-The checked-in verifier always uses a disposable PostgreSQL container and never
-restores over production data:
+The verifier restores to a temporary PostgreSQL container with external
+networking disabled. Cleanup removes the container and its anonymous data
+volume on success and failure. The original dump stays in the backup directory.
 
 ```bash
 sudo /opt/novel-tracker/scripts/verify-backup.sh
@@ -132,10 +143,11 @@ running app version/commit and current API version. Configure an external uptime
 monitor for readiness and OIDC discovery. The deployment smoke test is not
 continuous monitoring.
 
-Docker checks PostgreSQL over TCP and the API with BusyBox `wget` every
-30 seconds after startup. Both start with five-second probes. This cuts the
-nominal daily total from 20,160 to 5,760 probes. PostgreSQL now needs three
-consecutive failures (roughly 90 seconds) to be marked unhealthy. The API
+Docker checks PostgreSQL over TCP and probes the API and Kindle renderer
+with BusyBox `wget` every 30 seconds after startup. The database and API
+start with five-second probes and the renderer starts with two-second probes.
+PostgreSQL needs three consecutive failures (roughly 90 seconds) to be
+marked unhealthy. The API
 still tests the database on each readiness check. Concurrent probes share one
 query and the two-second deadline includes pool checkout. Healthy probes skip
 request logging. A failed probe emits `probe-failed`.
@@ -158,7 +170,8 @@ sudo journalctl -u novel-tracker-monitor.service -n 20
   CPU (including I/O wait), available RAM, swap used, 60-second memory pressure,
   free root disk space, default IPv4 interface traffic, drops and errors.
   Compare TCP retransmits with `OutSegs` and `TCPSynRetrans` in each namespace.
-  Shared Caddy includes other sites. Container `cpuUsec` is the interval delta
+  The Kindle renderer and its egress proxy have separate samples. Shared
+  Caddy includes other sites. Container `cpuUsec` is the interval delta
   and `memoryMiB` includes cgroup cache. Restarts are per container.
 - `requests` groups versioned API calls into push, pull and other. Each group
   reports request and error counts plus nearest-rank p50 and p95 for available

@@ -204,6 +204,15 @@ if (!up) {
     });
   }
 
+  test("unrepresentable JSON text does not roll back other books in a batch", async () => {
+    const bad = validMutation({ payload: { tags: ["broken\ud83d"] } });
+    const good = validMutation({ payload: { title: "Reading 📚", notes: "Literal \\u0000" } });
+    const result = await pushBatch([bad, good]);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.acknowledgedMutationIds, [good.mutationId]);
+    assert.deepEqual(result.body.rejectedMutations, [{ index: 0, mutationId: bad.mutationId, reason: "invalid-mutation" }]);
+  });
+
   test("a novel named after an inherited property is created once and can be updated", async () => {
     const create = validMutation({ novelId: "constructor" });
     create.payload.title = `Distinct work ${RUN_ID}`;
