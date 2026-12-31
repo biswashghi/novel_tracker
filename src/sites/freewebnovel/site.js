@@ -6,7 +6,7 @@ const homeWork = pathId(/^\/novel\/([a-z0-9-]+)\/?$/i);
 
 export default defineSite({
   id: "freewebnovel",
-  kindleReader: true,
+  kindleReader: { enabled: false },
   name: "FreeWebNovel.com",
   hosts: ["freewebnovel.com"],
   subdomains: false,

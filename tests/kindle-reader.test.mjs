@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
-import { chapterUrl, chapterWork, nextChapter, paginate } from "../server/kindle/chapter.js";
+import { chapterUrl, chapterWork, loadChapter, nextChapter, paginate } from "../server/kindle/chapter.js";
 import { allowRequest, renderChapter } from "../server/kindle/lightpanda.js";
 import { renderChapter as requestChapter } from "../server/kindle/client.js";
 import { registerReader } from "../server/kindle/reader.js";
@@ -91,6 +91,7 @@ function library(link = url, { state, add } = fixtureLibrary()) {
 }
 
 for (const link of [
+  "https://www.patreon.com/posts/first-123",
   "https://novelfull.net/release-that-witch/chapter-1-from-today-onwards-i-am-a-royal-prince.html",
   "https://www.royalroad.com/fiction/123/test/chapter/456/arrival",
   "https://chikari.moe/novels/test/1", "https://chikari.moe/series/test/1",
@@ -218,15 +219,13 @@ databaseTest("a bookmark moved by another device cancels Next before requesting 
   assert.equal((await pool.query("SELECT * FROM sync_mutations")).rowCount, 0);
 });
 
-test("a public creator post opens without treating the next post as part of the same book", async (t) => {
+test("a browser-only creator post remains scannable without following a different series", async () => {
   const postUrl = "https://www.patreon.com/posts/first-123";
-  const { post } = setup(t, async () => ({
+  const chapter = await loadChapter(chapterUrl(postUrl), async () => ({
     ...prose(), home: postUrl, next: "https://www.patreon.com/posts/second-456"
-  }), snapshot(library(postUrl)));
-  const result = await post({ book: "book" });
-  assert.equal(result.statusCode, 200);
-  assert.match(result.body, /Once upon a time/);
-  assert.doesNotMatch(result.body, /Next chapter &amp; save/);
+  }));
+  assert.deepEqual(chapter.pages.flat(), paragraphs);
+  assert.equal(chapter.next, "");
 });
 
 test("a failed load offers the original saved chapter without sending its query to the worker", async (t) => {

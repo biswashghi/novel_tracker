@@ -6,7 +6,7 @@ const homeWork = pathId(/^\/novel\/([a-z0-9-]+)\/?$/i);
 
 export default defineSite({
   id: "empirenovel",
-  kindleReader: true,
+  kindleReader: { enabled: false },
   name: "Empire Novel",
   hosts: ["empirenovel.com", "www.empirenovel.com"],
   subdomains: false,

@@ -64,6 +64,10 @@ book. No website-specific lists belong in the manifest or scheduler.
    workflow also checks the browser independently. See [Kindle support](../../docs/kindle.md#reader-compatibility).
    The isolated renderer reuses the page parser and reads visible paragraphs
    inside its reader container. Only exact registered hosts are reachable.
+   For pages with several chapters, a parser can implement
+   `readerContent(root, visible)` to return `{ paragraphs, next }` from the
+   selected chapter. Return the visible next link element or leave it undefined
+   to stop there. See the [shared threadmark parser](../lib/threadmark-parser.js).
    Use `kindleReader: { extraHosts: ["www.example.com"] }` for a verified
    alternate chapter hostname. The separate `kindleCompatible` flag governs
    whether the original site works directly in the Kindle browser.

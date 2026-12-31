@@ -86,19 +86,24 @@ test("a long chapter stays in reading order with one visible page and no more re
   await page.close();
 });
 
+async function openSource(page, site, url, body) {
+  await page.route("**/*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body }));
+  await page.goto(url);
+  await page.addScriptTag({ content: await parserSource(site) });
+  return extractionScript(site.kindleReader.paragraphs);
+}
+
 for (const site of SITES.filter(site => site.kindleReader)) {
   test(site.name + " reads only the saved chapter with its registered parser", async ({ page }) => {
     const fixture = await readerFixture(site);
-    const content = `<p hidden>Hidden</p><aside><p>Ad</p></aside>${paragraphs.map(text => `<p>${text}</p>`).join("")}`;
+    const story = fixture.prose?.(paragraphs) ?? paragraphs.map(text => `<p>${text}</p>`).join("");
+    const content = `<p hidden>Hidden</p><aside><p>Ad</p></aside>${story}`;
     const body = `<!doctype html><meta charset="utf-8"><title>Test Book - Chapter 1</title>
       <p>Site introduction</p>${fixture.header.replaceAll("{n}", "1")}
       <h1 class="chapter-title chr-title">Chapter 1</h1>
       ${fixture.reader.replaceAll("{n}", "1").replace("{body}", content)}
       <nav><a href="${fixture.chapter(2)}">Next</a></nav>`;
-    await page.route("**/*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body }));
-    await page.goto(fixture.chapter(1));
-    await page.addScriptTag({ content: await parserSource(site) });
-    const script = extractionScript(site.kindleReader.paragraphs);
+    const script = await openSource(page, site, fixture.chapter(1), body);
     const result = await page.evaluate(script);
     expect(result?.paragraphs).toEqual(paragraphs);
     expect(result.label).toBeTruthy();
@@ -112,4 +117,16 @@ for (const site of SITES.filter(site => site.kindleReader)) {
     });
     expect(await page.evaluate(script)).toBeNull();
   });
+
+  if (site.identity.chapterAnchor) {
+    test(site.name + " stops at the final post even when the thread has a next page", async ({ page }) => {
+      const fixture = await readerFixture(site);
+      const body = fixture.header + fixture.finalReader.replace("{body}", fixture.prose(paragraphs));
+      const script = await openSource(page, site, fixture.chapter(2), body);
+      const result = await page.evaluate(script);
+      expect(result.paragraphs).toEqual(paragraphs);
+      expect(result.label).toBe("Chapter 2");
+      expect(result.next).toBeUndefined();
+    });
+  }
 }

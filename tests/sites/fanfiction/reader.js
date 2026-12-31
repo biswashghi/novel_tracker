@@ -1,4 +1,5 @@
 export default {
+  kindle: "browser",
   home: "/s/123/",
   path: "/s/123/{n}/Test-Book",
   header:
