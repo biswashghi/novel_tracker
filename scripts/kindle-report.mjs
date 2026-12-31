@@ -15,10 +15,10 @@ function entry(site) {
   const rows = site.rows.map((row, i) => `<tr>
     <td><a href="${escape(row.url)}" rel="noreferrer">Sample ${i + 1}</a></td>
     <td>${amount(row.live)}</td><td>${amount(row.profile)}</td><td>${amount(row.control)}</td>
-    <td>${escape(row.note)}${row.limited ? " · Capture limit reached" : ""}</td></tr>`);
+    <td>${escape(row.reader)}</td><td>${escape(row.note)}${row.limited ? " · Capture limit reached" : ""}</td></tr>`);
   return `<details${site.result === "Likely incompatible" ? " open" : ""}>
-    <summary>${escape(site.name)} <small>${count} of ${site.rows.length} checked</small></summary>
-    <div><table><thead><tr><th>Chapter</th><th>Live</th><th>Kindle profile</th><th>Control</th><th>Observation</th></tr></thead>
+    <summary>${escape(site.name)} · Reader ${escape(site.reader)} <small>${count} of ${site.rows.length} checked</small></summary>
+    <div><table><thead><tr><th>Chapter</th><th>Live</th><th>Kindle profile</th><th>Control</th><th>Lightpanda</th><th>Browser observation</th></tr></thead>
     <tbody>${rows.join("")}</tbody></table></div></details>`;
 }
 
@@ -26,7 +26,7 @@ export function renderReport({ results, profile, end, browser }) {
   const sections = labels.map((label, index) => {
     const group = results.filter(site => site.result === label);
     if (!group.length) return "";
-    return `<section class="g${index}"><h2>${label} <span>${group.length}</span></h2>${group.map(entry).join("")}</section>`;
+    return `<section class="g${index}"><h2>Browser · ${label} <span>${group.length}</span></h2>${group.map(entry).join("")}</section>`;
   });
   const rows = results.flatMap(site => site.rows);
   const tested = rows.filter(row => row.result !== "Unverified").length;
@@ -46,10 +46,11 @@ th{background:#f1f4ef}th:last-child,td:last-child{text-align:left;white-space:no
 a{color:#10584c}footer{margin:2rem 0}code{font-size:.92em}
 </style><main>
 <small>12TH GENERATION PAPERWHITE &nbsp; / &nbsp; ${escape(end.slice(0,10))} UTC</small>
-<h1>Reader compatibility</h1>
-<strong>${results.length} sites · ${rows.length} sample URLs · ${tested} conclusive comparisons</strong>
+<h1>Kindle compatibility</h1>
+<strong>${results.length} sites · ${rows.length} sample URLs · ${tested} conclusive browser comparisons</strong>
+<p>Lightpanda checks whether the built-in reader can load and paginate a public chapter. Unverified includes blocked or timed-out requests. Not configured means the site excludes text extraction.</p>
 <p>Open a site to see visible character counts or loaded reader images. The control replays the same page without restrictions when the Kindle profile fails. A dash indicates no measurement.</p>
-<p>Likely readable means at least one sample worked and none showed a reader failure. Unverified samples include blocked requests, timeouts and missing chapter content. Keep those links available.</p>
+<p>Likely readable means at least one sample worked and none showed a browser failure. Unverified samples include blocked requests, timeouts and missing chapter content. Keep those links available.</p>
 ${sections.join("")}
 <footer><b>How to read these results</b>
 <p>Chromium ${escape(browser)} replayed public pages offline using profile <code>${escape(profile)}</code>. Scripts with unsupported syntax were skipped and selected missing browser APIs were removed. A failure requires a working control. A listed operator may occur in an unrelated script.</p>

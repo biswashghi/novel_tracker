@@ -8,6 +8,8 @@ const identity = {
 
 export default defineSite({
   id: "webnovel",
+  // The anonymous reader receives a verification page. Keep the browser link.
+  kindleReader: { enabled: false, extraHosts: ["www.webnovel.com", "m.webnovel.com"] },
   name: "Webnovel",
   homeCover: {
     path: /^\/book\/[^\/]+_\d+\/?$/,

@@ -1,16 +1,15 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { readFile } from "node:fs/promises";
-import { siteForUrl, siteParserFiles } from "../../src/sites/index.js";
+import { parserSource } from "./parser.js";
+import { siteForUrl } from "../../src/sites/index.js";
 import { spawn } from "node:child_process";
-import { chapterUrl, hasProse } from "./chapter.js";
+import { allowedReaderOrigin, chapterUrl, hasProse } from "./chapter.js";
 
 export function allowRequest(site, chapter, request, type) {
+  if (request.method !== "GET") return false;
   const url = new URL(request.url);
-  if (type === "document") return request.method === "GET" && url.href === chapter;
-  if (url.protocol !== "https:" || url.port || url.username || url.password ||
-      (!site.hosts.includes(url.hostname) && url.hostname !== site.kindleReader.apiHost)) return false;
-  if (!["script", "stylesheet", "xhr", "fetch"].includes(type)) return false;
-  return request.method === "GET";
+  if (type === "document") return url.href === chapter.split("#")[0];
+  return ["script", "stylesheet", "xhr", "fetch"].includes(type) &&
+    allowedReaderOrigin(url, site.kindleReader.resourceHosts);
 }
 
 // Runs in the anonymous source page. Return text only, never its HTML.
@@ -25,8 +24,9 @@ function readProse(selector, valid) {
   if (!valid(paragraphs)) return null;
   const meta = parser.extractPageMetadata();
   if (meta.isChapterPage === false || meta.autoProgressReady === false) return null;
+  const forward = /^(?:[›»→\s]*next\b|次の(?:話|ページ|エピソード)|次へ)/i;
   const next = Array.from(document.links).find((a) => visible(a) &&
-    (a.rel === "next" || /^next\b/i.test(a.innerText.trim()) || /^next\b/i.test(a.getAttribute("aria-label"))));
+    (a.relList.contains("next") || forward.test(a.innerText.trim()) || forward.test(a.getAttribute("aria-label"))));
   return { paragraphs, home: meta.novelHomeUrl, label: meta.lastReadChapterLabel, next: next?.href };
 }
 
@@ -143,8 +143,7 @@ async function fetchResource(request) {
 export async function renderChapter(chapter) {
   if (!chapter || chapterUrl(chapter) !== chapter) return null;
   const site = siteForUrl(chapter);
-  const files = await Promise.all(siteParserFiles([site]).map((file) =>
-    readFile(new URL("../../src/" + file, import.meta.url), "utf8")));
+  const source = await parserSource(site);
   return withLightpanda(async (send, evaluate, intercept) => {
     let requests = 0;
     let failed = false;
@@ -164,7 +163,7 @@ export async function renderChapter(chapter) {
       await send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
     });
     await send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
-    await send("Page.addScriptToEvaluateOnNewDocument", { source: files.join("\n;\n") });
+    await send("Page.addScriptToEvaluateOnNewDocument", { source });
     await send("Page.navigate", { url: chapter });
     const script = extractionScript(site.kindleReader.paragraphs);
     for (let attempt = 0; attempt < 48 && !failed; ++attempt) {

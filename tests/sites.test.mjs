@@ -28,6 +28,8 @@ for (const site of SITES) {
   test(`${site.name}: its parser and site definition agree, and it is documented and checked`, () => {
     assert.match(site.id, /^[a-z0-9]+$/);
     assert.ok(site.name);
+    assert.ok(site.kindleReader === false || typeof site.kindleReader?.enabled === "boolean",
+      "Declare reader support or explicitly exclude this site from text extraction");
     for (const host of site.hosts) assert.match(host, /^[a-z0-9-]+(\.[a-z0-9-]+)+$/);
 
     const parser = parsers.get(site.id);

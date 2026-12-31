@@ -10,7 +10,7 @@ const identity = {
 export default defineSite({
   id: "konkon",
   kindleCompatible: false,
-  kindleReader: { paragraphs: "p", apiHost: "api-k.konkon.ink" },
+  kindleReader: { apiHost: "api-k.konkon.ink" },
   name: "Konkon",
   hosts: ["konkon.ink"],
   subdomains: false,

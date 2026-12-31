@@ -10,6 +10,7 @@ const identity = {
 
 export default defineSite({
   id: "archiveofourown",
+  kindleReader: true,
   name: "Archive of Our Own",
   hosts: ["archiveofourown.org"],
   shortName: "AO3",

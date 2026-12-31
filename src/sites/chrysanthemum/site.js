@@ -7,6 +7,7 @@ const homeWork = pathId(/^\/novel-tl\/([a-z0-9-]+)\/?$/i);
 
 export default defineSite({
   id: "chrysanthemum",
+  kindleReader: true,
   name: "Chrysanthemum Garden",
   hosts: ["chrysanthemumgarden.org"],
   subdomains: false,

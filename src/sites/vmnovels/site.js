@@ -6,6 +6,7 @@ const homeWork = pathId(/^\/([a-z0-9-]+)\/?$/i);
 
 export default defineSite({
   id: "vmnovels",
+  kindleReader: true,
   name: "Vanilla Muse Novels",
   hosts: ["vmnovels.com", "www.vmnovels.com"],
   subdomains: false,

@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { paginate } from "../../server/kindle/chapter.js";
+import { chapterWork, nextChapter, paginate } from "../../server/kindle/chapter.js";
 import { extractionScript } from "../../server/kindle/lightpanda.js";
-import { siteForUrl, siteParserFiles } from "../../src/sites/index.js";
+import { parserSource } from "../../server/kindle/parser.js";
+import { SITES } from "../../src/sites/index.js";
 import { readerFixture } from "../sites/reader-fixture.js";
 import { readerPage } from "../../server/kindle/views.js";
 
@@ -85,25 +86,29 @@ test("a long chapter stays in reading order with one visible page and no more re
   await page.close();
 });
 
-for (const host of ["borntobenovel.com", "konkon.ink"]) {
-  test(host + " extracts visible prose and the next link using its real parser", async ({ page }) => {
-    const site = siteForUrl("https://" + host);
+for (const site of SITES.filter(site => site.kindleReader)) {
+  test(site.name + " reads only the saved chapter with its registered parser", async ({ page }) => {
     const fixture = await readerFixture(site);
     const content = `<p hidden>Hidden</p><aside><p>Ad</p></aside>${paragraphs.map(text => `<p>${text}</p>`).join("")}`;
-    const body = `<!doctype html><meta charset="utf-8"><p>Site introduction</p>${fixture.header.replaceAll("{n}", "1")}
-      ${fixture.reader.replace("{body}", content)}
+    const body = `<!doctype html><meta charset="utf-8"><title>Test Book - Chapter 1</title>
+      <p>Site introduction</p>${fixture.header.replaceAll("{n}", "1")}
+      <h1 class="chapter-title chr-title">Chapter 1</h1>
+      ${fixture.reader.replaceAll("{n}", "1").replace("{body}", content)}
       <nav><a href="${fixture.chapter(2)}">Next</a></nav>`;
     await page.route("**/*", route => route.fulfill({ contentType: "text/html; charset=utf-8", body }));
     await page.goto(fixture.chapter(1));
-    for (const path of siteParserFiles([site])) await page.addScriptTag({ path: "src/" + path });
+    await page.addScriptTag({ content: await parserSource(site) });
     const script = extractionScript(site.kindleReader.paragraphs);
     const result = await page.evaluate(script);
-    expect(result.paragraphs).toEqual(paragraphs);
-    expect(result.next).toBe(fixture.chapter(2));
-    expect(result.home).toBe(fixture.homeUrl);
+    expect(result?.paragraphs).toEqual(paragraphs);
+    expect(result.label).toBeTruthy();
+    const work = chapterWork(fixture.chapter(1), result.home);
+    const next = nextChapter(fixture.chapter(1), work, result.next);
+    // A creator's next post can be a different series.
+    expect(next).toBe(fixture.post ? "" : fixture.chapter(2));
     await page.evaluate(() => {
       const root = globalThis.NovelTrackerPageMetadata.readerRoot(document, new URL(location.href));
-      root.replaceWith(...root.children);
+      root.remove();
     });
     expect(await page.evaluate(script)).toBeNull();
   });

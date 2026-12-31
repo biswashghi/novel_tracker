@@ -9,6 +9,7 @@ const identity = {
 
 export default defineSite({
   id: "tapas",
+  kindleReader: true,
   name: "Tapas",
   hosts: ["tapas.io"],
   subdomains: false,

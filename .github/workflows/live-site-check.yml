@@ -68,11 +68,13 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Check reader compatibility on first registration
+      - name: Check the Kindle browser and Lightpanda reader on first registration
         run: |
           npm run scan:kindle -- "$SITE_ID"
-          result="$(jq -er '.results[0].result' build/kindle-compatibility/subset.json)"
-          echo "Paperwhite estimate for $SITE_ID — $result. Only a confirmed site flag disables Open." >> "$GITHUB_STEP_SUMMARY"
+          report=build/kindle-compatibility/subset.json
+          browser="$(jq -er '.results[0].result' "$report")"
+          reader="$(jq -er '.results[0].reader' "$report")"
+          echo "Kindle $SITE_ID — Browser $browser · Reader $reader. Review the report before updating shared site settings." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           if-no-files-found: error

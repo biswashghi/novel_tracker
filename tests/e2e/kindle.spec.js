@@ -32,7 +32,7 @@ test("Kindle pairs without JavaScript and sends a manual bookmark back through s
     expect((await kindle.request.get(api + API_ROUTES.pullSync)).status()).toBe(401);
     await searchKindle(kindle, id, url + "/1");
     await saveKindleBookmark(kindle, "Chapter 2", url + "/2");
-    await expect(kindle.getByText("Open saved page")).toHaveAttribute("href", url + "/2");
+    await expect(kindle.getByText("Visit site ↗")).toHaveAttribute("href", url + "/2");
     const pull = await request.get(api + API_ROUTES.pullSync, { headers, params: { cursor } });
     expect((await pull.json()).mutations).toContainEqual(expect.objectContaining({
       novelId: id, type: "checkpoint.record", payload: { event: expect.objectContaining({ url: url + "/2" }) }
@@ -41,12 +41,12 @@ test("Kindle pairs without JavaScript and sends a manual bookmark back through s
     // stored source name did not change. Exercise the built API image.
     const chikari = "https://chikari.moe/novels/" + id + "/3";
     await saveKindleBookmark(kindle, "Chapter 3", chikari);
-    await expect(kindle.getByText("Not supported", { exact: true })).toBeVisible();
-    await expect(kindle.getByText("Open saved page")).toHaveCount(0);
+    await expect(kindle.getByText("Unavailable on Kindle", { exact: true })).toBeVisible();
+    await expect(kindle.getByText("Visit site ↗")).toHaveCount(0);
     await expect(kindle.getByLabel("Chapter URL")).toHaveValue(chikari);
     await kindle.getByRole("link", { name: "← Library", exact: true }).click();
-    await expect(kindle.locator("li").filter({ hasText: id })).toContainText("Not supported");
-    await expect(kindle.getByText("Open ↗")).toHaveCount(0);
+    await expect(kindle.locator("li").filter({ hasText: id })).toContainText("Unavailable on Kindle");
+    await expect(kindle.getByText("Visit site ↗")).toHaveCount(0);
     await kindle.getByText("Sign out", { exact: true }).click();
     await expect(kindle.getByText("Sign in with phone")).toBeVisible();
   } finally {

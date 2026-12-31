@@ -12,6 +12,7 @@ const identity = {
 
 export default defineSite({
   id: "fanfiction",
+  kindleReader: true,
   name: "FanFiction.net",
   homeCover: {
     path: /^\/s\/\d+\/?$/,

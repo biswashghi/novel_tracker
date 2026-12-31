@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { SITES } from "../src/sites/index.js";
 import { runInNewContext } from "node:vm";
 import { renderReport } from "../scripts/kindle-report.mjs";
-import { applyProfile, missing, syntax, restrictHtml, classify, overall, reason } from "../scripts/kindle-compatibility.mjs";
+import { applyProfile, missing, syntax, restrictHtml, classify, browserResult, readerResult } from "../scripts/kindle-compatibility.mjs";
 
 test("detects unsupported syntax in real code, including unreachable code and modules", () => {
   assert.deepEqual(syntax("if(false) { a?.b ?? c; d ??= 1; e &&= 3; f ||= 4; }"), ["?.", "??", "??=", "&&=", "||="]);
@@ -59,8 +59,9 @@ for (const [name, row, expected] of [
 ]) {
   test("Paperwhite replay — " + name, () => {
     const sample = { operators: [], runtime: [], ...row };
-    assert.equal(classify(sample), expected);
-    assert.ok(reason(sample).length);
+    const { result, note } = classify(sample);
+    assert.equal(result, expected);
+    assert.ok(note.length);
   });
 }
 
@@ -69,22 +70,33 @@ test("site estimates distinguish conflicting samples from inconclusive visits", 
     [[], "Unverified"], [[blocked], "Unverified"], [[pass, blocked], "Likely readable"],
     [[pass, failure], "Mixed"], [[pass, unsure], "Mixed"], [[failure], "Likely incompatible"],
     [[unsure, blocked], "Check on Kindle"]
-  ]) assert.equal(overall(rows), expected, expected);
+  ]) assert.equal(browserResult(rows.map(row => classify({ operators: [], ...row }))), expected, expected);
 });
 
 
+for (const [samples, expected] of [
+  [["Readable", "Unverified"], "Mixed"], [["Readable", "Readable"], "Readable"],
+  [["Unverified", "Ineligible URL"], "Unverified"], [["Not configured"], "Not configured"]
+]) {
+  test("reader coverage for " + samples.join(" and "), () => {
+    assert.equal(readerResult(samples.map(reader => ({ reader }))), expected);
+  });
+}
+
 test("report distinguishes partial coverage and escapes site and sample labels", () => {
   const rows = [
-    { url: "https://example.org/?a=1&b=2", result: "Likely readable", note: "matched", live, profile: good },
-    { url: "https://example.org/2", result: "Unverified", note: "HTTP 403" }
+    { url: "https://example.org/?a=1&b=2", result: "Likely readable", reader: "Unverified", note: "matched", live, profile: good },
+    { url: "https://example.org/2", result: "Unverified", reader: "Readable", note: "HTTP 403" }
   ];
   const html = renderReport({
-    profile: "K1", browser: "test", end: "2026-01-01", results: [{ name: "A < B", rows, result: "Likely readable" }]
+    profile: "K1", browser: "test", end: "2026-01-01", results: [{ name: "A < B", rows, reader: readerResult(rows), result: "Likely readable" }]
   });
   assert.match(html, /A &lt; B/);
   assert.match(html, /a=1&amp;b=2/);
   assert.match(html, /1 of 2 checked/);
-  assert.match(html, /HTTP 403/);
+  assert.match(html, /Browser · Likely readable/);
+  assert.match(html, /Reader Mixed/);
+  assert.match(html, /<td>Readable<\/td><td>HTTP 403/);
 });
 
 test("the registry command fails closed without its base and emits only new IDs as JSON", async (t) => {
@@ -142,13 +154,13 @@ test("sandboxed Chrome produces a Kindle report for a local reader", {
   await mkdir("build", { recursive: true });
   const root = await mkdtemp("build/kindle-reader-");
   t.after(() => rm(root, { recursive: true, force: true }));
-  for (const dir of ["scripts", "src/sites", "tests/sites/local"]) await mkdir(join(root, dir), { recursive: true });
-  for (const file of ["scan-kindle.mjs", "kindle-compatibility.mjs", "kindle-report.mjs"]) {
+  for (const dir of ["scripts", "server/kindle", "src/sites", "tests/sites/local"]) await mkdir(join(root, dir), { recursive: true });
+  for (const file of ["scan-kindle.mjs", "kindle-compatibility.mjs", "kindle-report.mjs", "kindle-reader-scan.mjs"]) {
     await copyFile(new URL("../scripts/" + file, import.meta.url), join(root, "scripts", file));
   }
-  await copyFile("package.json", join(root, "package.json"));
+  for (const file of ["package.json", "server/kindle/parser.js"]) await copyFile(file, join(root, file));
   await writeFile(join(root, "src/sites/index.js"), `
-    export const SITES = [{ id: "local", name: "Local reader" }];
+    export const SITES = [{ id: "local", name: "Local reader", kindleReader: false }];
     export const siteForUrl = url => new URL(url).origin === "${origin}" ? SITES[0] : null;
     export const siteParserFiles = () => ["parser.js"];`);
   await writeFile(join(root, "src/parser.js"),
@@ -161,6 +173,7 @@ test("sandboxed Chrome produces a Kindle report for a local reader", {
   const report = join(root, "build/kindle-compatibility/subset");
   const { results } = JSON.parse(await readFile(report + ".json", "utf8"));
   assert.deepEqual(results.map((site) => site.id), ["local"]);
+  assert.equal(results[0].reader, "Not configured");
   assert.deepEqual(results[0].rows.map((row) => row.result), ["Likely readable", "Unverified"]);
   assert.match(await readFile(report + ".html", "utf8"), /HTTP 403/);
 });

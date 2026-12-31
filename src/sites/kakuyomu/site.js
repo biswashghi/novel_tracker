@@ -9,6 +9,7 @@ const identity = {
 
 export default defineSite({
   id: "kakuyomu",
+  kindleReader: true,
   name: "Kakuyomu",
   hosts: ["kakuyomu.jp"],
   subdomains: false,

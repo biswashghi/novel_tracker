@@ -3,6 +3,7 @@ import { pathId } from "../helpers.js";
 
 export default defineSite({
   id: "botitranslation",
+  kindleReader: true,
   name: "Boti Translation",
   hosts: ["botitranslation.com", "www.botitranslation.com"],
   subdomains: false,

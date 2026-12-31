@@ -6,6 +6,7 @@ const homeWork = pathId(/^\/series\/([a-z0-9-]+)\/?$/i);
 
 export default defineSite({
   id: "vanishintofiction",
+  kindleReader: true,
   name: "Vanish Into Fiction",
   hosts: ["vanishintofiction.com"],
   subdomains: false,
