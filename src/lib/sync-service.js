@@ -1,7 +1,7 @@
 import { syncAuthorization } from "./sync-auth.js";
 import { SYNC_STATUS, syncStatus } from "./sync-status.js";
 import { createSerialQueue } from "./serial-queue.js";
-import { assertCurrentAccount, getAccessToken, getAccountStatus, signOut } from "./auth.js";
+import { endServerSession, assertCurrentAccount, getAccessToken, getAccountStatus, signOut } from "./auth.js";
 import { READING_TIME_KEY, remapReadingTime } from "./reading-time.js";
 import { platformFetch } from "./platform-http.js";
 import { getStorageLocal, requireStorageLocal } from "./extension-api.js";
@@ -148,7 +148,8 @@ async function synchronize() {
         `${rejected.length} change${rejected.length === 1 ? "" : "s"} kept locally (${reasons}). ${remedy}`));
     }
     // Migration is optional. It cannot turn a completed library sync into an error.
-    await auth.afterSync?.(state).catch(() => console.warn("Optional sync session adoption deferred"));
+    const previous = await auth.afterSync?.(state).catch(() => console.warn("Optional sync session adoption deferred"));
+    if (previous) void endServerSession(previous);
     await guard();
     return writeMeta(syncStatus(SYNC_STATUS.saved));
   } catch (error) {
@@ -176,6 +177,10 @@ export async function deleteAccount() {
     method: "DELETE",
     headers: { authorization: `Bearer ${token}`, ...apiClientHeaders(getApiClientIdentity()) }
   });
+  if (response.status === 409 && account.provider === "apple" &&
+      (await response.json()).error === "apple_reauthentication_required") {
+    throw new Error("Sign out and sign back in with Apple before deleting this account. Your library is unchanged.");
+  }
   if (!response.ok) throw new Error(`Account deletion failed (${response.status})`);
   await libraryWrites(async () => {
     await assertCurrentAccount(account);

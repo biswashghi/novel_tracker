@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { AUTH_STORAGE_KEY } from "../src/lib/sync-protocol.js";
 import { jwt } from "./fixtures/auth.js";
 import { browserStorage } from "./fixtures/browser-storage.js";
 import { API_BASE_URL } from "../src/lib/config.js";
@@ -20,7 +21,7 @@ test.afterEach(() => {
   delete globalThis.browser;
 });
 
-function setup({ platform = "chrome", provider = "google", claims, data, noOffer, noTicket, rejectGrant, makeStale, changed } = {}) {
+function setup({ platform = "chrome", provider = "google", claims, data, primary, noOffer, noTicket, rejectGrant, makeStale, changed } = {}) {
   const store = new Map();
   globalThis.browser = { storage: browserStorage(store), identity: {} };
   const calls = [];
@@ -43,7 +44,7 @@ function setup({ platform = "chrome", provider = "google", claims, data, noOffer
         if (headers.get(offer)) assert.equal(headers.get(offer), "committed");
       }
       return Response.json({ ...state, mutations: [], hasMore: false, ...(challenge ? {} : data) },
-        { headers: challenge && !noTicket ? { "x-novel-tracker-ticket": "test" } : {} });
+        { headers: challenge && !noTicket ? { "x-novel-tracker-ticket": "test" } : primary ? { [offer]: "primary" } : {} });
     }
     const form = new URLSearchParams(init.body);
     assert.equal(headers.has("authorization"), false);
@@ -391,4 +392,48 @@ test("overlapping rotations commit only against the last observed credential", a
   assert.equal(second.status, "rejected");
   assert.equal(store.get(SYNC_SESSION_KEY).refreshToken, "first");
   assert.equal(await slot.discard(old), false);
+});
+
+for (const platform of ["chrome", "firefox"]) {
+  for (const upgrading of [false, true]) {
+    test(platform + " promotes a " + (upgrading ? "previously adopted" : "new") + " grant only after readback", async () => {
+      const { store, pass, attempt } = setup({ platform, primary:true });
+      const previous = { subject:account.subject, provider:account.provider, accessToken:"legacy", refreshToken:"old", name:"Reader" };
+      const primary = { active:previous, sessionId:account.sessionId };
+      if (!upgrading) store.set(AUTH_STORAGE_KEY, primary);
+      await attempt();
+      if (upgrading) {
+        assert.equal(store.get(SYNC_SESSION_KEY).refreshToken, "refresh-2");
+        store.set(AUTH_STORAGE_KEY, primary);
+        const auth = pass();
+        await auth.getAccessToken();
+        await auth.fetchImpl(API_BASE_URL + "/v1/sync?cursor=24", { headers:{
+          "x-novel-tracker-api-version":"1", "x-novel-tracker-client-version":"1.8.3",
+          "x-novel-tracker-client-platform":platform
+        } });
+        assert.deepEqual(await auth.afterSync(state), previous);
+      }
+      const saved = store.get(AUTH_STORAGE_KEY);
+      assert.equal(saved.active.refreshToken, upgrading ? "refresh-3" : "refresh-2");
+      assert.equal(saved.active.name, previous.name);
+      assert.equal(saved.lastSubject, previous.subject);
+      assert.equal(saved.sessionId, account.sessionId);
+      assert.equal(store.get(SYNC_SESSION_KEY), null);
+    });
+  }
+}
+test("pending review, replacement login and failed storage retain the primary login", async () => {
+  for (const change of [{ pending:{} }, { sessionId:"replacement" }, {}]) {
+    const { store, attempt } = setup({ primary:true });
+    const primary = { active:{ ...account, accessToken:"keycloak" }, sessionId:account.sessionId, ...change };
+    store.set(AUTH_STORAGE_KEY, primary);
+    const write = globalThis.browser.storage.local.set;
+    globalThis.browser.storage.local.set = values => {
+      if (values[AUTH_STORAGE_KEY]) return Promise.reject(Error("quota"));
+      return write(values);
+    };
+    await attempt();
+    assert.deepEqual(store.get(AUTH_STORAGE_KEY), primary);
+    assert.equal(store.get(SYNC_SESSION_KEY).refreshToken, "refresh-2");
+  }
 });

@@ -1,4 +1,4 @@
-import { SYNC_PLATFORMS } from "../src/lib/sync-protocol.js";
+import { DIRECTORY_BROWSERS, SYNC_PLATFORMS } from "../src/lib/sync-protocol.js";
 import { readFileSync } from "node:fs";
 import { createPublicKey } from "node:crypto";
 import { approvedBindings, digest, releaseMatrix } from "./sync-rollout.mjs";
@@ -16,15 +16,27 @@ export function configuration(manifest, signer) {
   if (!Array.isArray(enrollmentPlatforms) || !enrollmentPlatforms.every(p => SYNC_PLATFORMS.includes(p))) {
     throw Error("Unknown enrollment platform");
   }
-  // Interactive enrollment is independently opt-in and limited to the exact
-  // original pair, even if a larger sync cohort is configured in the future.
   const interactive = manifest.interactive === true;
-  if (interactive && cohort.mode !== "owner-v1") throw Error("Interactive login requires the pinned owner pair");
+  // Broader login requires explicit browser selection and an authoritative,
+  // reviewed Better Auth directory. Existing pilot manifests remain unchanged.
+  const directory = manifest.directory === true;
+  if (directory && (cohort.mode !== "approved-v1" || !interactive ||
+      !enrollmentPlatforms.length || enrollmentPlatforms.some(p => !DIRECTORY_BROWSERS.includes(p)))) {
+    throw Error("Directory login requires reviewed browser enrollment");
+  }
+  if (interactive && cohort.mode !== "owner-v1" && !directory) throw Error("Missing authoritative directory");
+  const registration = manifest.registration;
+  if (registration !== undefined && (!directory || registration?.legacyCreationStopped !== true ||
+      !Array.isArray(registration.reserved) || !registration.reserved.every(hash => /^[a-f0-9]{64}$/.test(hash)))) {
+    throw Error("Registration requires a reconciled legacy inventory");
+  }
   const publicKey = key => createPublicKey(key).export({ type: "spki", format: "pem" });
   if (signer && publicKey(signer) !== publicKey(verify)) throw Error("Sync signing key mismatch");
-  const revision = digest(JSON.stringify([operation, cohort, publicKey(verify), releaseMatrix(), interactive, enrollmentPlatforms]));
+  const settings = [operation, cohort, publicKey(verify), releaseMatrix(), interactive, enrollmentPlatforms];
+  if (directory) settings.push(directory, registration);
+  const revision = digest(JSON.stringify(settings));
   return { mode: cohort.mode, subjects: cohort.subjects, pins: cohort.pins, bindings: cohort.bindings,
-    verify, signer, revision, operation, interactive, enrollmentPlatforms, writes: operation !== "disabled", enrollment: operation === "enroll" };
+    verify, signer, revision, operation, interactive, directory, registration, enrollmentPlatforms, writes: operation !== "disabled", enrollment: operation === "enroll" };
 }
 
 export function readConfiguration(role = "api") {

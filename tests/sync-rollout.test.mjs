@@ -250,3 +250,53 @@ test("near-expiry primary tokens cannot outlive their ticket", async () => {
     }
   }
 });
+
+test("reviewed browser directory requires an explicit release boundary and separate registration gate", async () => {
+  const pair = await generateKeyPair("ES256", { extractable:true });
+  const manifest = { operation:"enroll", directory:true, interactive:true, cohort:config,
+    verify:await exportSPKI(pair.publicKey), enrollmentPlatforms:["chrome","firefox"] };
+  const rollout = configuration(manifest,await exportPKCS8(pair.privateKey));
+  assert.equal(rollout.registration,undefined);
+  for (const change of [{interactive:false},{enrollmentPlatforms:undefined},{enrollmentPlatforms:["safari"]},
+    {registration:true},{registration:{legacyCreationStopped:false,reserved:[]}},
+    {registration:{legacyCreationStopped:true,reserved:["raw address"]}}]) {
+    assert.throws(() => configuration({...manifest,...change}));
+  }
+  const registration = {legacyCreationStopped:true,reserved:[bindings[0].pin]};
+  assert.notEqual(rollout.revision, configuration({...manifest,registration}).revision);
+  const offer = await enrollment(db,rollout,keycloak);
+  for (const platform of SYNC_PLATFORMS) {
+    const headers = new Map();
+    await offer({...request,apiClientPlatform:platform,verifiedSync:{iss:origin+"/better-auth"}},
+      {header:(k,v)=>headers.set(k,v)});
+    assert.equal(headers.get(HANDOFF.offer),manifest.enrollmentPlatforms.includes(platform)?HANDOFF.primary:undefined);
+  }
+});
+
+test("directory verifies the session and denies pending retirement without querying legacy tables", async () => {
+  const { publicKey,privateKey } = await generateKeyPair("RS256");
+  const token = await new SignJWT({sid:"browser",client_id:HANDOFF.client}).setProtectedHeader({alg:"RS256",typ:"at+jwt"})
+    .setIssuer(origin+"/better-auth").setAudience(origin).setSubject(request.userSubject).setIssuedAt().setExpirationTime("1m").sign(privateKey);
+  let blocked = false;
+  const current = {active:true,local:false,...bindings[2]};
+  const options = { database:{async query(sql) {
+    assert.doesNotMatch(sql,/user_entity|federated_identity/);
+    assert.match(sql,/sync_retirements/);
+    return {rows:blocked?[{}]:[]};
+  }}, async readIdentity(sub,proof) {
+    assert.equal(sub,request.userSubject);
+    assert.equal(proof.sid,"browser");
+    assert.equal(proof.revision,"current");
+    return current;
+  }};
+  const rollout = {...config,directory:true,interactive:true,revision:"current"};
+  const access = syncVerifier(options,rollout,publicKey);
+  const catalog = {method:"POST",routeOptions:{url:"/v1/chapters/lookup"}};
+  assert.equal((await access(token,catalog)).payload.provider,"google");
+  blocked=true;
+  await assert.rejects(access(token,catalog),/denied/);
+  blocked=false;
+  current.pin=bindings[0].pin;
+  await assert.rejects(access(token,catalog),/denied/);
+  await assert.rejects(syncVerifier({...options,readIdentity:async()=>{throw Error("down")}},rollout,publicKey)(token,catalog),VerificationUnavailable);
+});

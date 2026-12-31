@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, decodeJwt, jwtVerify } from "jose";
 import { API_ROUTES, API_VERSION, API_CONTRACTS } from "../src/lib/api-version.js";
-import { approvedBindings } from "./sync-rollout.mjs";
+import { approvedBindings, providerSupported } from "./sync-rollout.mjs";
 
 import { issuer, client, accessPolicy } from "./handoff-policy.mjs";
 export class VerificationUnavailable extends Error {}
@@ -19,7 +19,7 @@ function requireAccess(ok) {
   if (!ok) throw Error("Sync access denied");
 }
 
-// Both enrollment and actual sync depend on the current upstream account.
+// Only legacy exchanges and the original pilot depend on the old realm.
 // This also stops already issued tokens if the identity is disabled or relinked.
 export async function currentBinding(database, subject, binding) {
   const { rows } = await database.query(
@@ -36,15 +36,18 @@ export async function currentBinding(database, subject, binding) {
   return rows.length === 1 ? rows[0].upstream : undefined;
 }
 
-export function syncVerifier({ database, jwks, issuer: legacy, audience: legacyAudience }, config, keys) {
-  const original = (token) => jwtVerify(token, jwks, { issuer: legacy, audience: legacyAudience });
+export function syncVerifier({ database, jwks, issuer: legacy, audience: legacyAudience, readIdentity }, config, keys) {
+  const original = (token) => {
+    requireAccess(jwks && legacy && legacyAudience);
+    return jwtVerify(token, jwks, { issuer: legacy, audience: legacyAudience });
+  };
   if (!config || config.operation === "disabled") return original;
   const approved = approvedBindings(config);
   const signingKeys = keys ?? createRemoteJWKSet(new URL(issuer + "/jwks"), { timeoutDuration: jwksTimeoutMs });
   return async (token, request) => {
     if (decodeJwt(token).iss !== issuer) return original(token);
     const path = request.routeOptions.url;
-    const extensionAction = config.interactive && config.mode === "owner-v1" && config.writes &&
+    const extensionAction = config.interactive && (config.directory || config.mode === "owner-v1") && config.writes &&
       Object.values(API_CONTRACTS[API_VERSION].endpoints).some(route => route.path === path && route.method === request.method);
     requireAccess(extensionAction ||
       (path === API_ROUTES.pullSync && request.method === "GET") ||
@@ -55,10 +58,24 @@ export function syncVerifier({ database, jwks, issuer: legacy, audience: legacyA
     const verified = await jwtVerify(token, resolve, accessPolicy);
     const { sub, sid, client_id } = verified.payload;
     const binding = approved(sub);
-    requireAccess(binding && client_id === client && typeof sid === "string" && sid);
-    requireAccess(await dependency(() => currentBinding(database, sub, binding)));
-    // Provider is authoritative from the approved, rechecked upstream link.
-    verified.payload.provider = binding.provider;
+    requireAccess(client_id === client && typeof sid === "string" && sid && typeof sub === "string" && sub);
+    if (config.directory) {
+      const entry = await dependency(() => readIdentity(sub, { sid, revision: config.revision }));
+      requireAccess(entry.active && providerSupported(entry.provider));
+      requireAccess(entry.local === true ? !binding && sub.startsWith("ba-") :
+        binding && entry.pin === binding.pin && entry.provider === binding.provider);
+      // These two tables are owned by the app, independent of the legacy realm.
+      // Deny access immediately, including while an issuer retirement retries.
+      const blocked = await dependency(() => database.query(`SELECT 1 FROM account_deletions
+        WHERE subject_digest=sha256(convert_to($1,'UTF8')) AND expires_at>now()
+        UNION ALL SELECT 1 FROM sync_retirements WHERE subject_digest=sha256(convert_to($1,'UTF8'))`, [sub]));
+      requireAccess(blocked.rows.length === 0);
+      request.directoryIdentity = entry;
+      verified.payload.provider = entry.provider;
+    } else {
+      requireAccess(binding && await dependency(() => currentBinding(database, sub, binding)));
+      verified.payload.provider = binding.provider;
+    }
     return verified;
   };
 }

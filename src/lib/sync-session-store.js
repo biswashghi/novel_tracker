@@ -2,10 +2,18 @@ import { AUTH_STORAGE_KEY } from "./sync-protocol.js";
 import { createSerialQueue } from "./serial-queue.js";
 import { browserCapabilities, getExtensionApi, requireStorageLocal } from "./extension-api.js";
 import { nativeSessionRequest } from "./safari-native-messaging.js";
-import { decodeJwtPayload, sha256 } from "./session-policy.js";
+import { decodeJwtPayload, sha256, rememberSession } from "./session-policy.js";
 
 export const SYNC_SESSION_KEY = "novel-tracker:sync-session";
 const serialize = createSerialQueue();
+const primaryQueue = createSerialQueue();
+
+// The options page and worker can both refresh credentials. Serialize only
+// the final read/check/write, never network requests or interactive login.
+export function primaryWrite(work) {
+  return globalThis.navigator?.locks?.request
+    ? navigator.locks.request(AUTH_STORAGE_KEY, work) : primaryQueue(work);
+}
 
 // The Safari app recreates its in-memory extension API on every page load.
 // A Keychain credential can be reused only with the same shared login. The
@@ -75,7 +83,37 @@ export function syncSessionStore(sessionId) {
     }
   }
 
+  // One browser storage operation transfers ownership of the refresh grant.
+  // Never remove a credential in a follow-up write that could race logout.
+  async function promote(record, validate) {
+    if (native || record.provisional || !sessionId || sessionId !== record.sessionId) return;
+    await validate();
+    return primaryWrite(() => transfer(record));
+  }
+
+  async function transfer(record) {
+    const storage = requireStorageLocal();
+    const slots = await storage.get([AUTH_STORAGE_KEY, SYNC_SESSION_KEY]);
+    const auth = slots[AUTH_STORAGE_KEY];
+    const previous = auth?.active;
+    if (!previous || auth.pending || auth.sessionId !== sessionId || previous.subject !== record.subject ||
+        previous.provider !== record.provider || !same(slots[SYNC_SESSION_KEY], record) ||
+        decodeJwtPayload(previous.accessToken).iss === record.issuer) return;
+    const { accessToken, refreshToken, expiresAt, subject, provider } = record;
+    auth.revision = crypto.randomUUID();
+    rememberSession(auth, { accessToken, refreshToken, expiresAt, subject, provider,
+      email: previous.email, name: previous.name, idToken: "" });
+    // A failed acknowledgement can mean the write succeeded. Only a matching
+    // readback permits closing the old session. Never revoke the new grant here.
+    await storage.set({ [AUTH_STORAGE_KEY]: auth, [SYNC_SESSION_KEY]: null }).catch(() => {});
+    const saved = await storage.get([AUTH_STORAGE_KEY, SYNC_SESSION_KEY]);
+    const current = saved[AUTH_STORAGE_KEY];
+    if (current?.sessionId === sessionId && current.active?.refreshToken === refreshToken &&
+        current.active.accessToken === accessToken && !saved[SYNC_SESSION_KEY]) return previous;
+  }
+
   return {
+    promote: (...args) => serialize(() => promote(...args)),
     read: () => serialize(read),
     discard: prior => serialize(() => discard(prior)),
     replace: (...args) => serialize(() => replace(...args))

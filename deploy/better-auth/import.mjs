@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { insertIdentity } from "./directory.mjs";
 import pg from "pg";
 import { importPlan, approvedBindings, digest } from "../../server/sync-rollout.mjs";
 import { pathToFileURL } from "node:url";
@@ -50,14 +50,7 @@ export async function importIdentities(pool, entries, approval) {
       }
       inserted++;
       if (!apply) continue;
-      await db.query(
-        'INSERT INTO ba."user" (id,name,email,"emailVerified","createdAt","updatedAt") VALUES ($1,$2,$3,true,$4,now())',
-        [subject, "Novel Tracker reader", email, new Date(Number(created))],
-      );
-      await db.query(
-        'INSERT INTO ba.account (id,"providerId","accountId","userId","createdAt","updatedAt") VALUES ($1,$2,$3,$4,now(),now())',
-        [randomUUID(), provider, upstream, subject],
-      );
+      await insertIdentity(db, { subject, provider, email, upstream, created });
     }
     return { mode: apply ? "apply" : "dry-run", newBindings: inserted, existing: entries.length - inserted };
   });

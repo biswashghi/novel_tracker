@@ -6,6 +6,7 @@ import { API_BASE_URL, AUTH_ISSUER } from "../src/lib/config.js";
 import { HANDOFF, AUTH_STORAGE_KEY } from "../src/lib/sync-protocol.js";
 import { sha256 } from "../src/lib/session-policy.js";
 import { signIn, signOut, getAccessToken, cancelPendingAccount, getAccountStatus } from "../src/lib/auth.js";
+import { deleteAccount } from "../src/lib/sync-service.js";
 import { syncAuthorization } from "../src/lib/sync-auth.js";
 
 const issuer = API_BASE_URL + HANDOFF.path;
@@ -42,7 +43,7 @@ function profile({provider="google", previous="reader", declined, wrongState, ou
     assert.equal(form.get("client_id"), HANDOFF.client);
     assert.equal(options.headers["x-novel-tracker-api-version"], "1");
     if (action === HANDOFF.loginStart) {
-      assert.equal(form.get("hint"), await sha256(previous));
+      assert.equal(form.get("hint"), previous ? await sha256(previous) : "");
       assert.equal(form.get("provider"), provider);
       state = form.get("state");
       challenge = form.get("code_challenge");
@@ -109,4 +110,27 @@ test("temporary direct refresh failures keep the primary grant", async () => {
   globalThis.fetch = async () => Response.json({error:"unavailable"},{status:503});
   await assert.rejects(getAccessToken({account,forceRefresh:true}));
   assert.equal(store.get(AUTH_STORAGE_KEY).active.refreshToken,"grant-1");
+});
+
+test("a fresh browser can discover login without inventing a previous subject", async () => {
+  const { requests } = profile({previous:""});
+  assert.equal((await signIn({provider:"google"})).directLogin,true);
+  assert.deepEqual(requests,["login-start","login"]);
+  const unavailable = profile({previous:"", declined:true});
+  assert.equal((await signIn({provider:"google"})).subject,"ordinary");
+  assert.deepEqual(unavailable.requests,["login-start","token"]);
+});
+
+test("an Apple reauthentication challenge preserves the active account and local library", async () => {
+  const {store} = profile({provider:"apple"});
+  const account = await signIn({provider:"apple"});
+  const before = structuredClone(store);
+  globalThis.fetch = async (url, options) => {
+    assert.equal(options.method,"DELETE");
+    assert.equal(url, API_BASE_URL + "/v1/account");
+    return Response.json({error:"apple_reauthentication_required"},{status:409});
+  };
+  await assert.rejects(deleteAccount(),/sign back in with Apple/);
+  assert.deepEqual(store,before);
+  assert.equal((await getAccountStatus()).subject,account.subject);
 });

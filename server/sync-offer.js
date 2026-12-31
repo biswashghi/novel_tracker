@@ -1,7 +1,7 @@
 // The feature is off without an explicit deployment. Incoming claims have already
 // passed the existing API verifier. The client never supplies a target user.
 import { currentBinding } from "./sync-access.js";
-import { approvedBindings, supportsHandoff, digest } from "./sync-rollout.mjs";
+import { approvedBindings, supportsHandoff, supportsLogin, digest } from "./sync-rollout.mjs";
 import { randomUUID } from "node:crypto";
 import { HANDOFF, isVerifier } from "../src/lib/sync-protocol.js";
 import { API_ROUTES } from "../src/lib/api-version.js";
@@ -30,6 +30,10 @@ export async function enrollment(database, config, sourceIssuer = keycloak) {
     const { provider } = binding;
     const claims = req.verifiedSync;
     if (claims?.iss === issuer) {
+      if (config.directory && supportsLogin(req.apiClientVersion, req.apiClientPlatform, config)) {
+        reply.header("cache-control", "private, no-store");
+        reply.header(HANDOFF.offer, HANDOFF.primary);
+      }
       if (req.headers[HANDOFF.offer] === HANDOFF.committed) console.info("Sync commit notice received");
       return;
     }

@@ -3,6 +3,7 @@ import { activate, rememberSession, decodeJwtPayload, randomValue, sha256, token
 import { isBetterSession, interactiveLogin, refreshLogin } from "./interactive-login.js";
 import { ISSUER, revoke } from "./sync-transport.js";
 import { clearSyncSession } from "./sync-auth.js";
+import { primaryWrite } from "./sync-session-store.js";
 import { createSerialQueue } from "./serial-queue.js";
 import { libraryOwnership } from "./library-store.js";
 import { containingAppPlatform, getExtensionApi, requireStorageLocal } from "./extension-api.js";
@@ -35,8 +36,16 @@ async function readAuth() {
 }
 
 async function writeAuth(auth) {
-  await requireStorageLocal().set({ [AUTH_STORAGE_KEY]: auth });
-  return auth;
+  // A delayed refresh or login must never restore a signed-out or replaced
+  // primary. Session IDs stay stable across refresh, write revisions do not.
+  return primaryWrite(async () => {
+    const storage = requireStorageLocal();
+    const stored = (await storage.get(AUTH_STORAGE_KEY))[AUTH_STORAGE_KEY];
+    if (stored?.revision !== auth.revision) throw Error("Account changed during authentication");
+    auth.revision = crypto.randomUUID();
+    await storage.set({ [AUTH_STORAGE_KEY]: auth });
+    return auth;
+  });
 }
 
 function publicAccount(auth) {
@@ -112,7 +121,7 @@ function tokenRecord(tokens, previous = {}, requestedProvider = "") {
  * Ends the identity provider's session for a refresh token we are letting
  * go of. Best effort: the local sign-out has already happened either way.
  */
-function endServerSession(session) {
+export function endServerSession(session) {
   if (isBetterSession(session)) return revoke({ ...session, issuer: ISSUER }, getApiClientIdentity());
   const refreshToken = session?.refreshToken;
   if (!refreshToken) return;

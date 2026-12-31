@@ -1,9 +1,9 @@
-export async function deleteSyncData(database, subject, { deleteIdentity, retireSync = false } = {}) {
+export async function deleteSyncData(database, subject, { deleteIdentity, retireSync = false, localAccount = false } = {}) {
   const client = await database.connect();
   try {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [subject]);
-    if (deleteIdentity) {
+    if (deleteIdentity || (localAccount && retireSync)) {
       if (retireSync) {
         await client.query(`INSERT INTO sync_retirements(subject_digest)
           VALUES (sha256(convert_to($1,'UTF8'))) ON CONFLICT DO NOTHING`, [subject]);

@@ -60,6 +60,9 @@ export function approvedBindings(config) {
   return (subject) => (typeof subject === "string" && subject ? approved.get(digest(subject)) : undefined);
 }
 
+export const providerKey = (provider, upstream) => digest(JSON.stringify([provider, upstream]));
+export const emailKey = email => digest(email.trim().toLowerCase());
+
 // Import approval also covers fields written only on first creation.
 // A changed source requires a fresh review, never a silent overwrite.
 export function importPlan(entries) {

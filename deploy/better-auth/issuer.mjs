@@ -40,7 +40,7 @@ export const extensionPlugin = {
   },
 };
 
-export function oauthSessions(auth, db, approved) {
+export function oauthSessions(auth, db, lookup) {
   async function grant(data, userId, sessionId, provider) {
     const response = await requestGrant(auth, data);
     if (!response.ok) {
@@ -63,7 +63,7 @@ export function oauthSessions(auth, db, approved) {
     );
     check(
       payload.sub === userId &&
-        approved(userId)?.provider === provider &&
+        (await lookup(userId))?.provider === provider &&
         payload.sid === sessionId &&
         payload.client_id === client &&
         tokens.refresh_token &&

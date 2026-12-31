@@ -17,6 +17,8 @@ import {
   exchangeAudience,
   retirementAudience,
   appleAudience,
+  directoryAudience,
+  directoryType,
   client,
   maxFormBytes,
   ticketSeconds,
@@ -29,6 +31,7 @@ import {
   useGrant,
   retire,
 } from "./grants.mjs";
+import { identityDirectory } from "./directory.mjs";
 import { oauthSessions } from "./issuer.mjs";
 export { extensionPlugin } from "./issuer.mjs";
 
@@ -69,7 +72,18 @@ export async function extensionHandoff(auth, db, config, login) {
   check(config && !config.signer);
   const approved = approvedBindings(config);
   const key = await importSPKI(config.verify, "ES256");
-  const sessions = oauthSessions(auth, db, approved);
+  const directory = identityDirectory(db, config);
+  const sessions = oauthSessions(auth, db, directory.bySubject);
+
+  async function identity(form) {
+    check(config.directory && config.writes);
+    const { sub, sid, revision } = await verifyProof(form, key, directoryAudience, directoryType);
+    check(sid && typeof sid === "string" && revision === config.revision);
+    const entry = await directory.bySubject(sub, sid);
+    if (!entry) return { ok: true, active: false };
+    const { provider, local, pin, appleToken } = entry;
+    return { ok: true, active: true, provider, local, pin, appleToken };
+  }
 
   async function exchange(form, { version, platform }) {
     check(config.enrollment && supportsHandoff(version, platform, config));
@@ -109,8 +123,8 @@ export async function extensionHandoff(auth, db, config, login) {
     return useGrant(
       db,
       token,
-      ({ subject, provider, upstream, session_id }) => {
-        const binding = approved(subject);
+      async ({ subject, provider, upstream, session_id }) => {
+        const binding = await directory.bySubject(subject);
         check(
           binding?.provider === provider &&
             binding.pin === bindingFor({ subject, provider, upstream }).pin,
@@ -145,6 +159,7 @@ export async function extensionHandoff(auth, db, config, login) {
   const handlers = new Map([
     [HANDOFF.loginStart, (form, info) => login ? login.start(form, info) : { available: false }],
     [HANDOFF.login, (form, info) => { check(login); return login.redeem(form, info, sessions); }],
+    ["identity", identity],
     ["revoke-apple", revokeApple],
     ["exchange", exchange],
     ["refresh", (form) => rotate(form, false)],

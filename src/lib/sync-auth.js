@@ -1,4 +1,4 @@
-import { HANDOFF, SYNC_PLATFORMS, SYNC_PROVIDERS } from "./sync-protocol.js";
+import { DIRECTORY_BROWSERS, HANDOFF, SYNC_PLATFORMS, SYNC_PROVIDERS } from "./sync-protocol.js";
 import { syncReadiness } from "./sync-reconcile.js";
 import { needsRefresh } from "./session-policy.js";
 import { syncSessionStore } from "./sync-session-store.js";
@@ -35,6 +35,8 @@ export function syncAuthorization({ account, identity, legacy, guard, readState,
     return { getAccessToken: legacy, fetchImpl: platformFetch };
   }
   let phase = "initial";
+  let primaryOffered = false;
+  let used;
 
   async function fallback(options) {
     phase = "fallback";
@@ -71,39 +73,68 @@ export function syncAuthorization({ account, identity, legacy, guard, readState,
     }
     await guard();
     phase = "active";
+    used = record;
     return record.accessToken;
   }
 
   async function fetchImpl(url, init) {
     const response = await platformFetch(url, { ...init, redirect: "error" });
     if (phase === "legacy" && response.ok && response.headers?.get?.(HANDOFF.offer) === HANDOFF.protocol) phase = "invited";
+    if (phase === "active" && response.ok && response.headers?.get?.(HANDOFF.offer) === HANDOFF.primary) {
+      primaryOffered = true;
+    }
     return response;
   }
 
   async function afterSync(state) {
-    if (phase !== "invited" || !clean(state, account)) return;
+    if (!clean(state, account)) return;
+    const validate = async () => {
+      await guard();
+      const now = await readState();
+      if (!clean(now, account) || now.libraryId !== state.libraryId || now.cursor !== state.cursor) {
+        throw Error("Library changed during enrollment");
+      }
+    };
+    // Existing secondary grants (including Chrome 1.8.2) must pass a fresh
+    // rotation and an unchanged cursor probe before changing the primary.
+    if (phase === "active" && primaryOffered && used) {
+      await validate();
+      const rotated = await transport.rotate(used);
+      let active;
+      try {
+        active = await store.replace(used, rotated, validate);
+      } catch (error) {
+        await revoke(rotated, identity);
+        throw error;
+      }
+      const confirmation = await transport.probe(active.accessToken, state);
+      return promote(active, confirmation, validate);
+    }
+    if (phase !== "invited") return;
     phase = "fallback";
     let pending;
     try {
       pending = await transport.exchange(legacy, state);
       pending = await transport.rotate(pending);
       await transport.probe(pending.accessToken, state);
-      const validate = async () => {
-        await guard();
-        const now = await readState();
-        if (!clean(now, account) || now.libraryId !== state.libraryId || now.cursor !== state.cursor) {
-          throw Error("Library changed during enrollment");
-        }
-      };
       const active = await store.replace(undefined, pending, validate);
       pending = null;
       phase = "active";
       // Best effort, once. Only local readback determines adoption.
-      await transport.probe(active.accessToken, state, { [HANDOFF.offer]: HANDOFF.committed })
+      const confirmation = await transport.probe(active.accessToken, state, { [HANDOFF.offer]: HANDOFF.committed })
         .catch(() => console.info("Sync confirmation unavailable"));
+      return promote(active, confirmation, validate);
     } finally {
       await revoke(pending, identity);
     }
+  }
+
+  async function promote(active, response, validate) {
+    if (!DIRECTORY_BROWSERS.includes(identity.platform) ||
+        response?.headers?.get(HANDOFF.offer) !== HANDOFF.primary) return;
+    await guard();
+    checkClaims(active.accessToken, account);
+    return store.promote(active, validate);
   }
 
   return { getAccessToken, fetchImpl, afterSync };

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { importPKCS8, SignJWT } from "jose";
 import { apiClientHeaders } from "../src/lib/api-version.js";
 import { HANDOFF } from "../src/lib/sync-protocol.js";
-import { client, origin, retirementAudience, appleAudience, ticketSeconds } from "./handoff-policy.mjs";
+import { client, origin, retirementAudience, appleAudience, directoryAudience, directoryType, ticketSeconds } from "./handoff-policy.mjs";
 
 const pollMs = 15_000;
 const batchSize = 10;
@@ -15,12 +15,16 @@ export function appleRevoker(config, version, send = fetch) {
   return identitySender(config, version, appleAudience, "nt-apple-revoke+jwt", send);
 }
 
+export function directoryReader(config, version, send = fetch) {
+  return identitySender(config, version, directoryAudience, directoryType, send);
+}
+
 async function identitySender(config, version, audience, typ, send) {
   const key = await importPKCS8(config.signer, "ES256");
-  return async subjectHash => {
-    const ticket = await new SignJWT({})
+  return async (subject, claims = {}) => {
+    const ticket = await new SignJWT(claims)
       .setProtectedHeader({ alg: "ES256", typ })
-      .setIssuer(origin).setAudience(audience).setSubject(subjectHash)
+      .setIssuer(origin).setAudience(audience).setSubject(subject)
       .setJti(randomUUID()).setIssuedAt().setExpirationTime(ticketSeconds + "s").sign(key);
     const response = await send(audience, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(HANDOFF.requestMs),
@@ -28,7 +32,9 @@ async function identitySender(config, version, audience, typ, send) {
         "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ client_id: client, ticket }).toString()
     });
-    if (!response.ok || (await response.json()).ok !== true) throw Error("Retirement pending");
+    const body = response.ok && await response.json();
+    if (body.ok !== true) throw Error("Identity service unavailable");
+    return body;
   };
 }
 

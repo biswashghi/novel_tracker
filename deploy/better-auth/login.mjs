@@ -3,7 +3,8 @@ import { jwtVerify } from "jose";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { HANDOFF, SYNC_PROVIDERS, isVerifier } from "../../src/lib/sync-protocol.js";
 import { issuer, maxFormBytes, ticketSeconds } from "../../server/handoff-policy.mjs";
-import { approvedBindings, bindingFor, digest, supportsLogin } from "../../server/sync-rollout.mjs";
+import { identityDirectory } from "./directory.mjs";
+import { bindingFor, digest, supportsLogin } from "../../server/sync-rollout.mjs";
 import { check, consume } from "./grants.mjs";
 
 const browserSeconds = 10 * 60;
@@ -46,14 +47,15 @@ async function providerClaims(adapter, code, flow) {
     requiredClaims: ["exp", "iat", "sub", "nonce"]
   });
   check(payload.nonce === flow.nonce && payload.sub);
-  return { upstream: payload.sub, refreshToken };
+  return { upstream: payload.sub, refreshToken, email: payload.email,
+    verified: payload.email_verified === true || payload.email_verified === "true" };
 }
 
 // Better Auth performs provider authorization and code exchange. Match only
-// a verified provider subject. Never create or implicitly link an account.
+// a verified provider subject. Only the directory can authorize registration.
 export function interactiveLogin({ db, config, providers, secret, redirectAllowed = allowedRedirect, send = fetch }) {
-  check(config.interactive && config.mode === "owner-v1");
-  const approved = approvedBindings(config);
+  check(config.interactive && (config.directory || config.mode === "owner-v1"));
+  const directory = identityDirectory(db, config);
   const box = encryptedFlow(secret);
   const providerFor = id => providers.find(p => p.id === id);
   const enabled = (version, platform) => config.enrollment && supportsLogin(version, platform, config);
@@ -62,9 +64,9 @@ export function interactiveLogin({ db, config, providers, secret, redirectAllowe
     const provider = form.get("provider"), redirect = form.get("redirect_uri");
     const state = form.get("state"), challenge = form.get("code_challenge");
     const hint = form.get("hint");
-    const knownDevice = SYNC_PROVIDERS.some(id =>
+    const allowStart = config.directory || SYNC_PROVIDERS.some(id =>
       Buffer.from(config.subjects[id], "hex").toString("base64url") === hint);
-    if (!enabled(version, platform) || !knownDevice || !providerFor(provider)) return { available: false };
+    if (!enabled(version, platform) || !allowStart || !providerFor(provider)) return { available: false };
     check(redirectAllowed(platform, redirect) && isVerifier(state) && isVerifier(challenge));
     const request = await box.seal("launch", { provider, redirect, state, challenge, version, platform });
     return { request };
@@ -86,16 +88,16 @@ export function interactiveLogin({ db, config, providers, secret, redirectAllowe
   }
 
   async function resolve(provider, params, flow) {
-    const { upstream, refreshToken } = await providerClaims(providerFor(provider), params.get("code"), flow);
-    const { rows } = await db.query(`SELECT u.id, u.email FROM ba.account a JOIN ba."user" u ON u.id=a."userId"
-      WHERE a."providerId"=$1 AND a."accountId"=$2 AND u."emailVerified"
-      AND (SELECT count(*) FROM ba.account WHERE "userId"=u.id)=1`, [provider, upstream]);
-    if (rows.length !== 1) return null;
-    const { id: sub, email } = rows[0];
-    const pin = bindingFor({ subject: sub, provider, upstream }).pin;
-    if (approved(sub)?.pin !== pin) return null;
+    const claims = await providerClaims(providerFor(provider), params.get("code"), flow);
+    const { refreshToken } = claims;
+    if (provider === "apple") check(refreshToken);
+    const entry = await directory.resolve(provider, claims);
+    if (!entry) {
+      check(!config.registration);
+      return null;
+    }
+    const { id: sub, email, pin } = entry;
     if (provider === "apple") {
-      check(refreshToken);
       const encrypted = await symmetricEncrypt({ key: secret, data: refreshToken });
       await db.query(`INSERT INTO ba.apple_revocation(subject,encrypted_token) VALUES ($1,$2)
         ON CONFLICT(subject) DO UPDATE SET encrypted_token=EXCLUDED.encrypted_token`, [sub, encrypted]);
@@ -126,14 +128,14 @@ export function interactiveLogin({ db, config, providers, secret, redirectAllowe
     const verifier = form.get("code_verifier");
     check(enabled(version, platform) && version === proof.version && platform === proof.platform &&
       isVerifier(verifier) && digest(verifier, "base64url") === proof.challenge &&
-      approved(proof.sub)?.pin === proof.pin);
+      (await directory.bySubject(proof.sub))?.pin === proof.pin);
     await consume(db, proof, upstream =>
       bindingFor({ subject: proof.sub, provider: proof.provider, upstream }).pin === proof.pin);
     return { ...await sessions.open(proof, verifier), email: proof.email };
   }
 
   async function revokeApple(hash) {
-    check(hash === config.subjects.apple);
+    await directory.apple(hash);
     const { rows } = await db.query(`SELECT encrypted_token FROM ba.apple_revocation
       WHERE encode(sha256(convert_to(subject,'UTF8')),'hex')=$1`, [hash]);
     check(rows.length === 1);

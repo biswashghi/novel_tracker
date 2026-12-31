@@ -2,7 +2,9 @@
 
 **End state.** Better Auth is the only issuer for Google, Apple and the Kindle device flow. One extension client supports login, refresh, sync, chapter lookup and account actions. The API no longer reads Keycloak tables, contacts the broker or needs its keys. A reader keeps the existing opaque subject and all data attached to it. No library export, copy, reset or re-upload is required.
 
-**Current boundary.** PR 143 prepares a two-owner trial. It does not authorize a production rollout. A successful silent handoff on 1.8.2 gives Chrome a secondary sync grant. It does not replace that version’s login UI. In the proposed 1.8.3 pilot, a returning approved profile can go directly through Better Auth after logout. New profiles with no routing hint, unapproved readers, old versions and Kindle still use Keycloak. Existing API verification still checks the Keycloak identity. Do not shut it down yet.
+**Current boundary.** Production remains a two-owner Chrome trial. PR 143 includes an opt-in browser directory and separate registration controls. Neither is enabled by the existing manifest. A successful silent handoff on 1.8.2 gives Chrome a secondary sync grant. It does not replace that version’s login UI. In the 1.8.3 owner pilot, a returning approved profile can go directly through Better Auth after logout. New profiles with no routing hint, unapproved readers, old versions and Kindle still use Keycloak. Existing API verification still checks the Keycloak identity. Do not shut it down yet.
+
+**Before expanding beyond the trial.** Follow the [browser directory runbook](../deploy/better-auth/README.md#optional-browser-directory). Exercise the actual store clients, verify administrative disable and relink handling, and resolve identity conflicts without merging by email. Keep registration off during coexistence with independent legacy creation. Keep the Apple distribution jobs on hold. The current release workflow still submits to all stores.
 
 ## Sequence and exit criteria
 

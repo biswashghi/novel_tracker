@@ -226,14 +226,19 @@ function registerAccountRoutes(app, { database, identityAdminConfig, appleConfig
   // strand sync rows under a subject that can no longer authenticate to retry,
   // which is the one outcome with no recovery path.
   app.delete(API_CONTRACTS.v1.endpoints.deleteAccount.path, async (request, reply) => {
-    if (!identityAdminConfig.configured) {
+    const better = request.verifiedSync?.iss === betterIssuer;
+    const local = better && rollout?.directory && request.directoryIdentity?.local === true;
+    if (!local && !identityAdminConfig.configured) {
       // Refuse up front rather than deleting the data and silently leaving the
       // account alive — that half-success is the exact defect being fixed here.
       request.log.error("Account deletion is unavailable: Keycloak admin credentials are not configured");
       return reply.code(503).send({ error: "account deletion is unavailable" });
     }
 
-    if (request.userProvider === "apple" && request.verifiedSync?.iss === betterIssuer) {
+    if (request.userProvider === "apple" && better) {
+      if (rollout.directory && !request.directoryIdentity?.appleToken) {
+        return reply.code(409).send({ error: "apple_reauthentication_required" });
+      }
       // A Better Auth bearer must never go to the Keycloak broker.
       const revoke = await revokeApple(rollout, version);
       await revoke(digest(request.userSubject));
@@ -251,18 +256,19 @@ function registerAccountRoutes(app, { database, identityAdminConfig, appleConfig
 
     await deleteSyncData(database, request.userSubject, {
       retireSync: Boolean(rollout),
-      deleteIdentity: () => deleteIdentityUser(identityAdminConfig, request.userSubject)
+      localAccount: local,
+      deleteIdentity: local ? undefined : () => deleteIdentityUser(identityAdminConfig, request.userSubject)
     });
     return { deleted: true };
   });
 }
 
-function registerHealth(app, { database, issuer, audience, jwks, releaseInfo, migrationState }) {
+function registerHealth(app, { database, issuer, audience, jwks, releaseInfo, migrationState, rollout }) {
   app.get("/health", async () => ({ ok: true, ...releaseInfo }));
 
   const checkDatabase = databaseProbe(database);
   app.get("/ready", async (_request, reply) => {
-    if (!issuer || !audience || !jwks) {
+    if (!(rollout?.directory && rollout.writes) && (!issuer || !audience || !jwks)) {
       return reply.code(503).send({ ok: false, reason: "identity-config" });
     }
     try {
@@ -354,7 +360,7 @@ export async function startServer({
   const migrationState = await runMigrations(database);
 
   registerUsage(app, database);
-  await registerRequestAuth(app, { database, jwks, issuer, audience, rollout, keys, onSyncWrite });
+  await registerRequestAuth(app, { database, jwks, issuer, audience, rollout, keys, onSyncWrite, version: packageJson.version });
   if (rollout) await retirementWorker(app, database, rollout, packageJson.version);
 
   const catalog = catalogConfig(process.env);
@@ -369,7 +375,7 @@ export async function startServer({
 
   registerLibraryRoutes(app, database);
   registerAccountRoutes(app, { database, identityAdminConfig, appleConfig, rollout, version: packageJson.version, revokeApple });
-  registerHealth(app, { database, issuer, audience, jwks, releaseInfo, migrationState });
+  registerHealth(app, { database, issuer, audience, jwks, releaseInfo, migrationState, rollout });
   startMaintenance(app, database, catalog);
 
   await app.ready();

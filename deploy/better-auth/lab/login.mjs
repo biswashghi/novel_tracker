@@ -21,7 +21,7 @@ export async function loginFixture(auth, db, config, secret, entries) {
       assert.equal(redirectURI, issuer + "/callback/" + provider);
       assert.equal(adapter.id, provider);
       const entry = entries.find(e => e.provider === provider);
-      const idToken = await new SignJWT({ nonce }).setProtectedHeader({ alg:"RS256" })
+      const idToken = await new SignJWT({ nonce, email:entry.email, email_verified:true }).setProtectedHeader({ alg:"RS256" })
         .setIssuer([adapter.idToken.issuer].flat()[0]).setAudience(registrations[provider])
         .setSubject(outside ? "not-approved" : entry.upstream).setIssuedAt().setExpirationTime("2m").sign(privateKey);
       return { idToken, refreshToken: "fixture-apple-revocation" };

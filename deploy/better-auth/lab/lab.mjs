@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { createRemoteJWKSet, generateKeyPair, jwtVerify, exportPKCS8, exportSPKI } from "jose";
 import pg from "pg";
+import { exerciseDirectory } from "./directory.mjs";
 import { testProviders, loginFixture } from "./login.mjs";
 import { loginRoute } from "../login.mjs";
 import { initializeIssuer } from "../runtime.mjs";
@@ -219,8 +220,8 @@ try {
   await testAccess(seeds.get("apple").access_token, "1.8.2", "firefox");
   await testAccess(seeds.get("google").access_token, "1.8.1", "chrome");
   console.log("No invitation for outside account, 1.8.2 Firefox or older Chrome");
-  const direct = await loginFixture(auth, db, issuerConfig, secret, entries);
-  const route = await extensionHandoff(auth, db, issuerConfig, direct.login);
+  let direct = await loginFixture(auth, db, issuerConfig, secret, entries);
+  let route = await extensionHandoff(auth, db, issuerConfig, direct.login);
   let appleToken;
   local = createServer(async (req, res) => {
     if (req.headers.origin && allowed.has(req.headers.origin)) {
@@ -358,6 +359,10 @@ try {
   assert.equal(await count(db, "ba.apple_revocation"),0);
   assert.equal(await count(db, users),2);
   console.log("Disposable Apple account deletion revoked the provider grant and denied the outstanding access token");
+  stage = "independent identity directory";
+  await exerciseDirectory({ auth, db, admin, signer, manifest, extra, secret, jwks,
+    useTransport(next, handler) { direct = next; route = handler; }
+  });
 } catch (e) {
   console.error(
     "Lab stopped",
