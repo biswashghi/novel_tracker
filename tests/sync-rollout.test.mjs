@@ -171,6 +171,16 @@ test("one configuration revision controls both processes including pause and rol
     revisions.add(api.revision);
   }
   assert.equal(revisions.size, 3);
+  const manifest = { operation: "enroll", cohort: config, verify };
+  const chrome = configuration({ ...manifest, enrollmentPlatforms: ["chrome"] }, signer);
+  assert.notEqual(chrome.revision, configuration(manifest, signer).revision);
+  for (const platform of SYNC_PLATFORMS) {
+    assert.equal(supportsHandoff("1.8.3", platform, chrome), platform === "chrome");
+    assert.equal(supportsLogin("1.8.3", platform, chrome), platform === "chrome");
+  }
+  const offer = await enrollment(db, chrome, keycloak);
+  await offer(request, { header: () => assert.fail("Firefox should receive no invitation") });
+  assert.throws(() => configuration({ ...manifest, enrollmentPlatforms: ["unknown"] }));
   assert.throws(() => configuration({ operation: "enroll", cohort: config, verify, interactive:true }));
   assert.throws(() => configuration({ operation: "open" }));
   const other = await generateKeyPair("ES256", { extractable: true });

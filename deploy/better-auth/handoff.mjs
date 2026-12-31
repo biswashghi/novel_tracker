@@ -72,7 +72,7 @@ export async function extensionHandoff(auth, db, config, login) {
   const sessions = oauthSessions(auth, db, approved);
 
   async function exchange(form, { version, platform }) {
-    check(config.enrollment && supportsHandoff(version, platform));
+    check(config.enrollment && supportsHandoff(version, platform, config));
     const verifier = form.get("code_verifier");
     check(isVerifier(verifier));
     const payload = await verifyProof(

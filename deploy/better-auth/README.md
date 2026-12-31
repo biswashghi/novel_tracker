@@ -34,6 +34,8 @@ Device sign-out clears local access before bounded best-effort remote revocation
 
 ## Production controls
 
+Set `"enrollmentPlatforms": ["chrome"]` for a Chrome-only pilot. Both the API and issuer apply this limit to new sessions. Refresh and logout continue to work on all platforms. With the field omitted, the reviewed version matrix applies.
+
 The default API has no migration configuration. There is no wildcard enrollment. The identity allowlist, exact client release matrix, and operational mode are separate. The wire value `owner-v1` remains compatible with 1.8.2. The legacy cohort format of the same name pins the two existing identities. Keep that cohort unchanged for the pilot.
 
 1. Build from the repository root with `docker build -f deploy/better-auth/Dockerfile -t nt-pr143-issuer:local .`. Use immutable registry digests for production. The API image includes the verifier, worker, migrations and export tool. Neither service needs source mounts.

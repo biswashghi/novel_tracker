@@ -7,8 +7,12 @@ const releases = new Map([
   ["1.8.3", { platforms: SYNC_PLATFORMS, interactive: true }],
 ]);
 export const releaseMatrix = () => Array.from(releases);
-export const supportsHandoff = (version, platform) => releases.get(version)?.platforms.includes(platform) === true;
-export const supportsLogin = (version, platform) => supportsHandoff(version, platform) && releases.get(version).interactive;
+// A deployment can narrow new enrollment without invalidating existing grants.
+export const supportsHandoff = (version, platform, config) =>
+  releases.get(version)?.platforms.includes(platform) === true &&
+  (config?.enrollmentPlatforms ?? SYNC_PLATFORMS).includes(platform);
+export const supportsLogin = (version, platform, config) =>
+  supportsHandoff(version, platform, config) && releases.get(version).interactive;
 export const digest = (value, encoding = "hex") => createHash("sha256").update(value).digest(encoding);
 const validDigest = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 export const providerSupported = (provider) => SYNC_PROVIDERS.includes(provider);

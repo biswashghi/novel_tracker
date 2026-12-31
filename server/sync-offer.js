@@ -9,9 +9,9 @@ import { origin, keycloak, issuer, client, exchangeAudience, ticketSeconds, mini
 import { importPKCS8, SignJWT } from "jose";
 export { readConfiguration } from "./sync-configuration.mjs";
 
-function supportsRequest(req) {
+function supportsRequest(req, config) {
   return req.routeOptions.url === API_ROUTES.pullSync && req.method === "GET" && req.userSubject &&
-    supportsHandoff(req.apiClientVersion, req.apiClientPlatform);
+    supportsHandoff(req.apiClientVersion, req.apiClientPlatform, config);
 }
 
 function eligible(claims, source, provider, now) {
@@ -24,7 +24,7 @@ export async function enrollment(database, config, sourceIssuer = keycloak) {
   const approved = approvedBindings(config);
   const signer = await importPKCS8(config.signer, "ES256");
   return async (req, reply) => {
-    if (!supportsRequest(req)) return;
+    if (!supportsRequest(req, config)) return;
     const binding = approved(req.userSubject);
     if (!binding) return;
     const { provider } = binding;

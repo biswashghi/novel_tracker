@@ -56,7 +56,7 @@ export function interactiveLogin({ db, config, providers, secret, redirectAllowe
   const approved = approvedBindings(config);
   const box = encryptedFlow(secret);
   const providerFor = id => providers.find(p => p.id === id);
-  const enabled = (version, platform) => config.enrollment && supportsLogin(version, platform);
+  const enabled = (version, platform) => config.enrollment && supportsLogin(version, platform, config);
 
   async function start(form, { version, platform }) {
     const provider = form.get("provider"), redirect = form.get("redirect_uri");
