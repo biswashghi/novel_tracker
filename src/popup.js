@@ -104,11 +104,17 @@ function setSitePill(text, state = "") {
   sitePill.className = `site-pill${state ? ` ${state}` : ""}`;
 }
 
+const SAVE_FEEDBACK_MS = 2_000;
+let saveFeedbackTimer;
+
 function setSaveButton({
   text,
   iconName = "bookmark",
   busy = false
 }) {
+  // A previous success must never re-enable a later in-flight save.
+  window.clearTimeout(saveFeedbackTimer);
+  saveButton.classList.remove("saved", "manual");
   saveButton.replaceChildren();
 
   saveButton.append(
@@ -446,14 +452,12 @@ form.addEventListener("submit", async (event) => {
     saveButton.classList.add("saved");
     saveButton.classList.toggle("manual", mode === "manual");
 
-    window.setTimeout(() => {
-      saveButton.classList.remove("saved", "manual");
-
+    saveFeedbackTimer = window.setTimeout(() => {
       setSaveButton({
         text: keptPlace ? "Update details" : "Update bookmark",
         iconName: "bookmark"
       });
-    }, 2000);
+    }, SAVE_FEEDBACK_MS);
   } catch (error) {
     console.error("Unable to save novel:", error);
 

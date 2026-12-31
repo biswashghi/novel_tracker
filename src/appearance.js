@@ -9,6 +9,7 @@ const ACCENTS = [
 const $ = (selector) => document.querySelector(selector);
 
 export function initAppearance(createCard) {
+  initThemeToggle();
   const editor = $("#appearance-dialog");
   const picker = $("#custom-color");
   const hex = $("#custom-hex");
@@ -99,4 +100,55 @@ export function initAppearance(createCard) {
     updateControls();
     editor.close();
   });
+}
+
+function initThemeToggle() {
+  const THEME_FADE_MS = 420;
+  const THEME_CHOICES = ["system", "light", "dark"];
+  const THEME_LABELS = { system: "match system", light: "light", dark: "dark" };
+  const themeToggle = document.querySelector("#theme-toggle");
+  let themeFadeTimer = null;
+
+  function readThemeChoice() {
+    try {
+      const saved = globalThis.localStorage?.getItem(appearance.themeKey);
+      return THEME_CHOICES.includes(saved) ? saved : "system";
+    } catch {
+      return "system";
+    }
+  }
+
+  function applyThemeChoice(choice) {
+    if (choice === "system") {
+      delete document.documentElement.dataset.theme;
+    } else {
+      document.documentElement.dataset.theme = choice;
+    }
+
+    themeToggle.dataset.themeChoice = choice;
+    const label = `Theme: ${THEME_LABELS[choice]}`;
+    themeToggle.setAttribute("aria-label", label);
+    themeToggle.title = label;
+  }
+
+  themeToggle.addEventListener("click", () => {
+    // Cycle from what is shown, not from storage: if storage is unavailable a
+    // re-read would always say "system" and the toggle could never reach dark.
+    const current = themeToggle.dataset.themeChoice || "system";
+    const next = THEME_CHOICES[(THEME_CHOICES.indexOf(current) + 1) % THEME_CHOICES.length];
+    try {
+      globalThis.localStorage?.setItem(appearance.themeKey, next);
+    } catch {
+      // Still switch for this page view even if it cannot be remembered.
+    }
+    // Fade every surface together for the switch only (see .theme-changing),
+    // rather than leaving colour transitions on everything all the time.
+    const root = document.documentElement;
+    root.classList.add("theme-changing");
+    window.clearTimeout(themeFadeTimer);
+    themeFadeTimer = window.setTimeout(() => root.classList.remove("theme-changing"), THEME_FADE_MS);
+    applyThemeChoice(next);
+  });
+
+  applyThemeChoice(readThemeChoice());
 }

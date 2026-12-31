@@ -1,0 +1,3 @@
+What’s new in 1.8.2
+
+Novel Tracker can now verify a new sync session before switching to it. This is enabled only for a private test. Your current sign-in and reading library stay in place.

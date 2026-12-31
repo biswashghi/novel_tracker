@@ -227,7 +227,9 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
    NEW CHAPTERS
 ========================================================= */
 
-const NEW_CHAPTERS_ALARM = "novel-tracker:new-chapters";
+const CATALOG_TIMEOUT_MS = 8_000;
+const BADGE_DEBOUNCE_MS = 500;
+const BADGE_COLORS = Object.freeze({ saved: "#597565", error: "#aa4e46", chapters: "#1b6065" });
 
 const NOTIFICATION_PREFIX = "novel-tracker:new-chapters:";
 const MAX_NOTIFICATIONS = 3;
@@ -265,7 +267,7 @@ const checkForNewChapters = createQueuedTask(async () => {
   const novels = await getNovels();
   const lookup = stored[NEW_CHAPTER_SETTINGS_KEY]?.catalog === true
     ? (works) => createApiClient().request(API_ROUTES.chapterCatalog + "?adaptive=1", {
-      method: "POST", body: JSON.stringify({ works }), signal: AbortSignal.timeout(8000)
+      method: "POST", body: JSON.stringify({ works }), signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS)
     })
     : undefined;
   const next = await checkNewChapters({ novels, lookup, cache: stored[NEW_CHAPTERS_KEY], fetchImpl: globalThis.fetch.bind(globalThis) });
@@ -299,7 +301,7 @@ async function refreshNewChapterBadge() {
   if (!action?.setBadgeText) return;
   const stored = await extensionApi.storage.local.get([NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY]);
   if (storageFull) {
-    await action.setBadgeBackgroundColor?.({ color: "#aa4e46" });
+    await action.setBadgeBackgroundColor?.({ color: BADGE_COLORS.error });
     await action.setBadgeText({ text: "!" });
     await action.setTitle?.({ title: "Novel Tracker can't save: this browser's extension storage is full" });
     warnedStorageFull = true;
@@ -307,7 +309,7 @@ async function refreshNewChapterBadge() {
   }
   const checked = stored[NEW_CHAPTER_SETTINGS_KEY]?.enabled === false ? {} : stored[NEW_CHAPTERS_KEY]?.novels || {};
   const count = countCardsWithNewChapters(await cachedNovels(), (novel) => newChapters(novel, checked[novel.id]));
-  await action.setBadgeBackgroundColor?.({ color: "#1b6065" });
+  await action.setBadgeBackgroundColor?.({ color: BADGE_COLORS.chapters });
   await action.setBadgeText({ text: count ? String(count) : "" });
   if (warnedStorageFull) {
     warnedStorageFull = false;
@@ -319,7 +321,7 @@ async function refreshNewChapterBadge() {
 let badgeTimer = null;
 function scheduleBadgeRefresh() {
   clearTimeout(badgeTimer);
-  badgeTimer = setTimeout(() => refreshNewChapterBadge().catch(() => {}), 500);
+  badgeTimer = setTimeout(() => refreshNewChapterBadge().catch(() => {}), BADGE_DEBOUNCE_MS);
 }
 
 extensionApi.storage.onChanged?.addListener((changes, areaName) => {
@@ -343,12 +345,20 @@ extensionApi.notifications?.onClicked?.addListener(async (notificationId) => {
 
 // Checked on every worker start, not only on install: browsers may drop
 // alarms when they restart or update the extension.
-const ALARM_MINUTES = { "novel-tracker:sync": 15, [NEW_CHAPTERS_ALARM]: 30 };
+const scheduledTasks = new Map([
+  ["novel-tracker:sync", { periodInMinutes: 15, run: runPeriodicSync }],
+  ["novel-tracker:new-chapters", { periodInMinutes: 30, run: checkForNewChapters }]
+]);
+
+function runPeriodicSync() {
+  syncNow().catch(() => {});
+  pruneReadingHistory().catch(() => {});
+}
 
 async function ensureAlarms() {
   const alarms = extensionApi.alarms;
   if (!alarms) return;
-  for (const [name, periodInMinutes] of Object.entries(ALARM_MINUTES)) {
+  for (const [name, { periodInMinutes }] of scheduledTasks) {
     if (!(await alarms.get(name))) await alarms.create(name, { periodInMinutes });
   }
 }
@@ -356,19 +366,15 @@ async function ensureAlarms() {
 ensureAlarms().catch((error) => console.warn("Novel Tracker could not schedule background checks", error));
 
 extensionApi.runtime.onStartup?.addListener(() => {
-  syncNow().catch(() => {});
+  runPeriodicSync();
   refreshNewChapterBadge().catch(() => {});
-  pruneReadingHistory().catch(() => {});
 });
 extensionApi.runtime.onInstalled?.addListener(() => {
   syncNow().catch(() => {});
 });
 extensionApi.alarms?.onAlarm.addListener((alarm) => {
-  if (alarm.name === "novel-tracker:sync") {
-    syncNow().catch(() => {});
-    pruneReadingHistory().catch(() => {});
-  }
-  if (alarm.name === NEW_CHAPTERS_ALARM) checkForNewChapters().catch(() => {});
+  const task = scheduledTasks.get(alarm.name);
+  if (task) Promise.resolve(task.run()).catch(() => {});
 });
 
 /* =========================================================
@@ -386,7 +392,7 @@ async function showSaveResult(tabId, ok, title) {
   const action = extensionApi.action;
   if (!action?.setBadgeText) return;
   try {
-    await action.setBadgeBackgroundColor?.({ tabId, color: ok ? "#597565" : "#aa4e46" });
+    await action.setBadgeBackgroundColor?.({ tabId, color: ok ? BADGE_COLORS.saved : BADGE_COLORS.error });
     await action.setBadgeText({ tabId, text: ok ? "✓" : "!" });
     await action.setTitle?.({ tabId, title });
     setTimeout(() => {
