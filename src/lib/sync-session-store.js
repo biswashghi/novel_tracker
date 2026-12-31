@@ -4,6 +4,8 @@ import { browserCapabilities, getExtensionApi, requireStorageLocal } from "./ext
 import { nativeSessionRequest } from "./safari-native-messaging.js";
 import { decodeJwtPayload, sha256, rememberSession } from "./session-policy.js";
 
+export class LegacyRefreshRequired extends Error {}
+
 export const SYNC_SESSION_KEY = "novel-tracker:sync-session";
 const serialize = createSerialQueue();
 const primaryQueue = createSerialQueue();
@@ -31,6 +33,7 @@ async function keychain(operation, sessionId, prior, record) {
     type: "novel-tracker.sync-session", operation, expected, binding,
     expectedRevision: prior?.revision || "", ...(record ? { record } : {})
   });
+  if (operation === "read" && result?.refreshLegacy === true) throw new LegacyRefreshRequired();
   if (!result?.ok) throw new Error("Sync Keychain unavailable");
   if (result.record) return { ...result.record, sessionId };
 }

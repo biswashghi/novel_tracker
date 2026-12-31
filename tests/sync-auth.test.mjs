@@ -261,6 +261,38 @@ for (const platform of ["safari", "safari-ios-app"]) {
   }
 }
 
+for (const recovered of [true, false]) {
+  test("Mac private login refreshes once and rechecks the shared login, recovered=" + recovered, async () => {
+    const { pass, store } = setup({ platform: "safari" });
+    const active = { subject: account.subject, provider: account.provider,
+      accessToken: jwt({ sub: account.subject, sid: "legacy", iss: "old" }) };
+    store.set(AUTH_STORAGE_KEY, { sessionId: account.sessionId, active });
+    let reads = 0, refreshes = 0;
+    delete browser.identity;
+    browser.runtime = {
+      async sendNativeMessage(_, message) {
+        if (message.type === "novel-tracker.http.request") {
+          return { status: 200, headers: { [offer]: "owner-v1" }, body: "{}" };
+        }
+        reads++;
+        return recovered && reads > 1 ? { ok: true } : { refreshLegacy: true };
+      }
+    };
+    let exchanges = 0;
+    const auth = pass({
+      legacy: async options => { if (options?.forceRefresh) refreshes++; return "keycloak"; },
+      transport: { async exchange() { exchanges++; throw Error("stop at exchange"); } }
+    });
+    assert.equal(await auth.getAccessToken(), "keycloak");
+    await auth.fetchImpl(API_BASE_URL + "/first", {});
+    if (recovered) await assert.rejects(auth.afterSync(state), /stop at exchange/);
+    else await auth.afterSync(state);
+    assert.equal(reads, 2);
+    assert.equal(refreshes, 1);
+    assert.equal(exchanges, Number(recovered));
+  });
+}
+
 test("no native keychain does not prevent legacy sync", async () => {
   const { pass } = setup({ platform: "safari" });
   assert.equal(await pass().getAccessToken(), "keycloak");

@@ -1,7 +1,7 @@
 import { HANDOFF, SYNC_PLATFORMS, SYNC_PROVIDERS } from "./sync-protocol.js";
 import { syncReadiness } from "./sync-reconcile.js";
 import { needsRefresh } from "./session-policy.js";
-import { syncSessionStore } from "./sync-session-store.js";
+import { LegacyRefreshRequired, syncSessionStore } from "./sync-session-store.js";
 import { platformFetch } from "./platform-http.js";
 import { ISSUER, ExpiredSyncGrant, checkClaims, revoke, syncTransport } from "./sync-transport.js";
 
@@ -44,13 +44,27 @@ export function syncAuthorization({ account, identity, legacy, guard, readState,
     return legacy(options);
   }
 
+  async function readSession() {
+    try {
+      return await store.read();
+    } catch (error) {
+      if (!(error instanceof LegacyRefreshRequired) || phase !== "initial") throw error;
+      // Refresh outside the storage queue. The existing refresh path checks
+      // ownership and writes the shared primary only if it is still absent.
+      await guard();
+      await legacy({ forceRefresh: true });
+      await guard();
+      return store.read();
+    }
+  }
+
   async function getAccessToken(options) {
     await guard();
     if (phase === "fallback") return legacy(options);
     if (phase === "active" && options?.forceRefresh) return fallback();
     let record, rotated;
     try {
-      record = await store.read();
+      record = await readSession();
       if (!record) {
         if (phase === "initial") phase = "legacy";
         return legacy(options);

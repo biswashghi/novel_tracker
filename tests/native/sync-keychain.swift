@@ -34,12 +34,23 @@ struct SyncKeychainTest {
             message["operation"] = "promote"
             return message
         }
-        try SharedSession.write(login)
+        let legacyRead: [String: Any] = ["operation": "read", "expected": login, "binding": binding]
+        let missing = try SyncCredentials.handle(legacyRead, slot: .webExtension)
+        precondition(missing["refreshLegacy"] as? Bool == true)
+        try rejected { _ = try SyncCredentials.handle(legacyRead, slot: .app) }
+        var better = login
+        better["accessToken"] = access
+        try rejected {
+            _ = try SyncCredentials.handle(["operation": "read", "expected": better, "binding": binding], slot: .webExtension)
+        }
+        try SharedSession.write(login, expected: login, allowMissing: true)
         defer { _ = try? SharedSession.clear(); SharedSession.forgetLoginHint() }
         _ = try stageAndCommit(.app)
         let late = try stageAndCommit(.webExtension)
         let tokens = try SharedSession.clear()
         precondition(SharedSession.loginHint()?.count == 43)
+        try rejected { _ = try SyncCredentials.handle(legacyRead, slot: .webExtension) }
+        try rejected { try SharedSession.write(login, expected: login, allowMissing: true) }
         precondition(Set(tokens) == Set(["app", "webExtension"]))
         precondition(SyncCredentials.clearAll().isEmpty)
         try rejected { _ = try SyncCredentials.handle(late, slot: .webExtension) }

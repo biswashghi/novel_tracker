@@ -173,8 +173,9 @@ enum SharedSession {
         try SharedKeychain.changingLogin {
             let current = try read()
             if let expected {
-                guard matches(current, expected: expected) || (current == nil && allowMissing &&
-                    !isBetterLogin(expected["accessToken"] as? String ?? "") && loginHint() == nil) else { throw Changed() }
+                if !matches(current, expected: expected) {
+                    guard current == nil, allowMissing, try canRestoreLegacy(expected) else { throw Changed() }
+                }
             } else if current != nil { throw Changed() }
             try save(session)
         }
@@ -195,6 +196,12 @@ enum SharedSession {
 
     static func forgetLoginHint() {
         try? SharedKeychain.delete(service: service, account: hintAccount)
+    }
+
+    static func canRestoreLegacy(_ expected: [String: Any]) throws -> Bool {
+        guard let access = expected["accessToken"] as? String, !access.isEmpty, !isBetterLogin(access),
+              let refresh = expected["refreshToken"] as? String, !refresh.isEmpty else { return false }
+        return try SharedKeychain.read(service: service, account: hintAccount) == nil
     }
 
     static func loginHint() -> String? {
@@ -263,9 +270,19 @@ enum SyncCredentials {
     private static func perform(_ message: [String: Any], slot: Slot) throws -> [String: Any] {
         guard let expected = message["expected"] as? [String: Any],
               let subject = expected["subject"] as? String, !subject.isEmpty,
-              let binding = message["binding"] as? String, binding.utf8.count == bindingLength,
-              SharedSession.matches(try SharedSession.read(), expected: expected)
+              let binding = message["binding"] as? String, binding.utf8.count == bindingLength
         else { throw SharedSession.Changed() }
+        let login = try SharedSession.read()
+#if os(macOS)
+        // Through 1.6 the Mac extension used a private Keychain. Ask its
+        // existing refresh flow to establish the shared login, never copy
+        // the caller's proposed credential into an empty slot on a read.
+        if slot == .webExtension, message["operation"] as? String == "read",
+           login == nil, try SharedSession.canRestoreLegacy(expected) {
+            return ["refreshLegacy": true]
+        }
+#endif
+        guard SharedSession.matches(login, expected: expected) else { throw SharedSession.Changed() }
 
         let account = slot.rawValue
         let item = try read(slot)
