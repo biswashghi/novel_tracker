@@ -4,7 +4,7 @@ import { configuration } from "../../../server/sync-configuration.mjs";
 import { digest, importPlan, providerKey } from "../../../server/sync-rollout.mjs";
 import { deleteSyncData } from "../../../server/delete-sync-data.js";
 import { syncVerifier } from "../../../server/sync-access.js";
-import { directoryReader, appleRevoker, retirementSender, drainRetirements } from "../../../server/sync-retirement.js";
+import { directoryReader, kindleIdentity, appleRevoker, retirementSender, drainRetirements } from "../../../server/sync-retirement.js";
 import { apiClientHeaders } from "../../../src/lib/api-version.js";
 import { HANDOFF, APPLE_PLATFORMS, SYNC_PLATFORMS } from "../../../src/lib/sync-protocol.js";
 import { issuer } from "../../../server/handoff-policy.mjs";
@@ -12,13 +12,15 @@ import { importIdentities } from "../import.mjs";
 import { identityDirectory } from "../directory.mjs";
 import { extensionHandoff } from "../handoff.mjs";
 import { firefoxIdentity } from "./firefox.mjs";
+import { exerciseKindle } from "./kindle.mjs";
 import { loginFixture } from "./login.mjs";
 
 export async function exerciseDirectory({ root, auth, db, admin, signer, manifest, extra, secret, jwks, useTransport }) {
   const google = { provider:"google", upstream:"new-google", email:"new-google@example.org" };
   const apple = { provider:"apple", upstream:"new-apple", email:"new-apple@example.org" };
-  const config = configuration({ ...manifest, directory:true, enrollmentPlatforms:SYNC_PLATFORMS,
-    cohort:{mode:"imported-v1"}, registration:{legacyCreationStopped:true, reserved:[providerKey("apple","held")]} });
+  const settings = { ...manifest, directory:true, enrollmentPlatforms:SYNC_PLATFORMS,
+    cohort:{mode:"imported-v1"}, registration:{legacyCreationStopped:true, reserved:[providerKey("apple","held")]} };
+  const config = configuration(settings);
   const directory = identityDirectory(db, config);
   // Old pilot rows require real import validation. They cannot be admitted
   // just because a matching provider row already exists in Better Auth.
@@ -44,6 +46,20 @@ export async function exerciseDirectory({ root, auth, db, admin, signer, manifes
   const send = (url, init) => fetch("http://127.0.0.1:18894" + new URL(url).pathname, init);
   const api = { ...config, signer };
   const readIdentity = await directoryReader(api, "1.8.3", send);
+  const kindle = await kindleIdentity(api, "1.8.3", send);
+  const stale = await kindleIdentity({ ...api, revision:"stale" }, "1.8.3", send);
+  assert.equal((await kindle(extra.subject, { action:"active" })).active, true);
+  assert.equal((await kindle(another.subject, { action:"active" })).active, false);
+  await assert.rejects(stale(extra.subject, { action:"active" }));
+  const state = "s".repeat(43), verifier = "v".repeat(43);
+  const { request: launch } = await kindle(state, { action:"start", provider:extra.provider,
+    challenge:digest(verifier, "base64url") });
+  const receipt = new URL(await fixture.authorize(issuer + "/authorize?request=" + launch));
+  const redeem = { action:"redeem", provider:extra.provider, verifier, code:receipt.searchParams.get("code") };
+  await assert.rejects(kindle("x".repeat(43), redeem));
+  await assert.rejects(kindle(state, { ...redeem, verifier:"x".repeat(43) }));
+  assert.deepEqual(await kindle(state, redeem), { ok:true, subject:extra.subject, email:extra.email });
+  await assert.rejects(kindle(state, redeem));
   const lookup = sub => readIdentity(sub,{revision:config.revision,purpose:"enrollment"});
   assert.equal((await lookup(extra.subject)).eligible,true);
   assert.equal((await lookup(another.subject)).eligible,false);
@@ -99,6 +115,7 @@ export async function exerciseDirectory({ root, auth, db, admin, signer, manifes
       assert.equal((await lookup(payload.sub)).eligible,false);
       assert.equal((await directory.resolve(entry.provider, entry)).id,payload.sub);
     }
+    await exerciseKindle({ settings, signer, jwks, entry, provider, tokens, info });
     if (entry === apple) {
       await (await appleRevoker(api,info.version,send))(digest(payload.sub));
       assert.equal(fixture.revoked(),1);

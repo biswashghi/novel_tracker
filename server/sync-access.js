@@ -36,6 +36,14 @@ export async function currentBinding(database, subject, binding) {
   return rows.length === 1 ? rows[0].upstream : undefined;
 }
 
+// Deny access immediately, including while an issuer retirement retries.
+export async function accountAvailable(database, subject) {
+  const blocked = await database.query(`SELECT 1 FROM account_deletions
+    WHERE subject_digest=sha256(convert_to($1,'UTF8')) AND expires_at>now()
+    UNION ALL SELECT 1 FROM sync_retirements WHERE subject_digest=sha256(convert_to($1,'UTF8'))`, [subject]);
+  return blocked.rows.length === 0;
+}
+
 export function syncVerifier({ database, jwks, issuer: legacy, audience: legacyAudience, readIdentity }, config, keys) {
   const original = (token) => {
     requireAccess(jwks && legacy && legacyAudience);
@@ -68,12 +76,7 @@ export function syncVerifier({ database, jwks, issuer: legacy, audience: legacyA
         requireAccess(entry.local === false && !sub.startsWith("ba-"));
         if (!allImported(config)) requireAccess(binding && entry.pin === binding.pin && entry.provider === binding.provider);
       }
-      // These two tables are owned by the app, independent of the legacy realm.
-      // Deny access immediately, including while an issuer retirement retries.
-      const blocked = await dependency(() => database.query(`SELECT 1 FROM account_deletions
-        WHERE subject_digest=sha256(convert_to($1,'UTF8')) AND expires_at>now()
-        UNION ALL SELECT 1 FROM sync_retirements WHERE subject_digest=sha256(convert_to($1,'UTF8'))`, [sub]));
-      requireAccess(blocked.rows.length === 0);
+      requireAccess(await dependency(() => accountAvailable(database, sub)));
       request.directoryIdentity = entry;
       verified.payload.provider = entry.provider;
     } else {

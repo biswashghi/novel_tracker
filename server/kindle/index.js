@@ -1,10 +1,12 @@
 import { registerReader } from "./reader.js";
+import { kindlePairing, validPhonePost } from "./pairing.js";
 import { kindleSessions } from "./session.js";
 import { addChapterCounts, loadLibrary, editDraft, saveEdit } from "./library.js";
 import { details, page, pairing, shelf, welcome } from "./views.js";
 
 export async function registerKindle(app, { database, sites, renderChapter, ...auth }) {
-  const sessions = kindleSessions({ database, ...auth });
+  const device = auth.identity && kindlePairing(auth.identity, database);
+  const sessions = kindleSessions({ database, ...auth, device });
   const route = { config: { kindlePage: true }, logLevel: "silent", bodyLimit: 16384 };
   app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) =>
     done(null, Object.fromEntries(new URLSearchParams(body))));
@@ -18,6 +20,17 @@ export async function registerKindle(app, { database, sites, renderChapter, ...a
       "x-frame-options": "DENY",
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
     });
+    if (req.routeOptions.config.kindlePhone) {
+      // Browsers can serialize form origins as "null" under no-referrer.
+      // Keep origins on these same-origin forms without sending them to providers.
+      if (req.method === "GET" && req.routeOptions.url !== "/kindle/callback") reply.header("referrer-policy", "same-origin");
+      if (req.routeOptions.url === "/kindle/connect") {
+        const policy = reply.getHeader("content-security-policy");
+        reply.header("content-security-policy", policy.replace("form-action 'self'",
+          "form-action 'self' https://accounts.google.com https://appleid.apple.com"));
+      }
+      return;
+    }
     if (renderChapter) reply.header("X-Kindle-Reader", "whole-chapter").header("X-Kindle-Engine", "lightpanda");
     req.kindle = await sessions.current(req);
     if (req.kindle) {
@@ -30,6 +43,11 @@ export async function registerKindle(app, { database, sites, renderChapter, ...a
       if (++req.kindle.requests > 120) {
         return reply.code(429).send(page("<p>Please wait a minute and reload.</p>", req.kindle));
       }
+    }
+    if (req.kindle?.subject && device && req.routeOptions.url !== "/kindle/logout" &&
+        !await device.active(req.kindle.subject)) {
+      await sessions.end(reply, req.kindle);
+      return reply.code(401).send(welcome("Your account is unavailable."));
     }
   });
 
@@ -44,6 +62,10 @@ export async function registerKindle(app, { database, sites, renderChapter, ...a
       return reply.code(415).send(page('<a href="/kindle">Reload library</a>'));
     }
     if (req.headers["sec-fetch-site"] === "cross-site") return reply.code(403).send(welcome());
+    if (req.routeOptions.config.kindlePhone) {
+      if (!validPhonePost(req)) return reply.code(403).send(page("<p>Restart pairing from your Kindle.</p>"));
+      return;
+    }
     if (req.routeOptions.url === "/kindle/start") return;
     if (!req.kindle) return reply.code(401).send(welcome("Your session expired. Sign in again."));
     if (req.body?.csrf !== req.kindle.csrf) return reply.code(403).send(page('<a href="/kindle">Reload library</a>'));
@@ -76,6 +98,7 @@ export async function registerKindle(app, { database, sites, renderChapter, ...a
     return reply.redirect("/kindle", 303);
   });
 
+  device?.register(app, route);
   if (renderChapter) registerReader(app, route, database, renderChapter);
   app.post("/kindle/logout", route, async (req, reply) => {
     await sessions.end(reply, req.kindle, req.body.all === "1");

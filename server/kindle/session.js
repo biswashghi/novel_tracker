@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { jwtVerify } from "jose";
+import { pairingSeconds } from "./pairing.js";
 
 const CLIENT = "novel-tracker-kindle";
 const sessionKey = () => randomBytes(32).toString("base64url");
@@ -14,10 +15,13 @@ function remembered(id, subject, expires) {
   return { id, subject, expires, remembered: true, csrf: digest("csrf:" + id).toString("base64url") };
 }
 
-export function kindleSessions({ database, issuer, jwks, identityBase, fetchImpl = fetch }) {
+export function kindleSessions({ database, issuer, jwks, identityBase, device, fetchImpl = fetch }) {
   const sessions = new Map();
-  const secure = issuer.startsWith("https:");
+  const secure = Boolean(device) || issuer.startsWith("https:");
   const cookie = secure ? "__Host-nt-kindle" : "nt-kindle";
+  // A new namespace invalidates legacy remembered cookies without touching
+  // any library rows or relying on the user to clear browser data.
+  const prefix = device ? "ba_" : "r_";
   const endpoint = (identityBase || issuer) + "/protocol/openid-connect/";
   let windowStart = Date.now();
   let starts = 0;
@@ -34,7 +38,7 @@ export function kindleSessions({ database, issuer, jwks, identityBase, fetchImpl
   async function current(req) {
     const id = req.headers.cookie?.split(/;\s*/).find((pair) => pair.startsWith(cookie + "="))?.slice(cookie.length + 1);
     const now = Date.now();
-    if (/^r_[A-Za-z0-9_-]{43}$/.test(id)) {
+    if (id?.startsWith(prefix) && /^[A-Za-z0-9_-]{43}$/.test(id.slice(prefix.length))) {
       // The in-process object holds only transient request and navigation
       // state. Check Postgres even on cache hits to honor remote sign-out.
       const { rows: [row] } = await database.query(
@@ -89,16 +93,21 @@ export function kindleSessions({ database, issuer, jwks, identityBase, fetchImpl
       for (const [id, session] of sessions) if (session.expires <= now) sessions.delete(id);
     }
     if (++starts > 60 || sessions.size >= 5000) return null;
+    if (device) {
+      const grant = device.start(remember);
+      return replace(reply, null, { grant, remember }, pairingSeconds);
+    }
     const grant = await request("auth/device", { scope: "openid" });
     if (!grant.device_code || !grant.user_code || !(grant.expires_in > 0) ||
         new URL(grant.verification_uri).origin !== new URL(issuer).origin) {
       throw new Error("Device sign-in unavailable");
     }
     const interval = Math.max(5, Number(grant.interval) || 5) * 1000;
-    return replace(reply, null, { grant, remember, interval, next: now + interval }, Math.min(600, grant.expires_in));
+    return replace(reply, null, { grant, remember, interval, next: now + interval }, Math.min(pairingSeconds, grant.expires_in));
   }
 
   function revoke(session) {
+    if (device && session.grant) device.cancel(session.grant);
     session.cancelled = true;
     session.advance = null;
     sessions.delete(session.id);
@@ -111,7 +120,7 @@ export function kindleSessions({ database, issuer, jwks, identityBase, fetchImpl
   async function rememberDevice(reply, grant, subject) {
     const now = Date.now();
     const expires = now + REMEMBER_SECONDS * 1000;
-    const id = "r_" + sessionKey();
+    const id = prefix + sessionKey();
     await database.query(
       "INSERT INTO kindle_sessions (token_hash, subject, created_at, expires_at) VALUES ($1, $2, $3, $4)",
       [digest(id), subject, new Date(now), new Date(expires)]);
@@ -126,27 +135,34 @@ export function kindleSessions({ database, issuer, jwks, identityBase, fetchImpl
     return "signed-in";
   }
 
+  async function legacyPoll(session) {
+    session.next = Date.now() + session.interval;
+    const result = await request("token", {
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: session.grant.device_code
+    });
+    if (result.error === "slow_down") {
+      session.interval += 5000;
+      session.next = Date.now() + session.interval;
+      return "pending";
+    }
+    if (result.error === "authorization_pending") return "pending";
+    if (!result.id_token) return "denied";
+    const { payload } = await jwtVerify(result.id_token, jwks, {
+      issuer, audience: CLIENT, requiredClaims: ["sub", "exp"], algorithms: ["RS256"]
+    });
+    return { subject: payload.sub };
+  }
+
   async function finish(reply, session) {
-    if (Date.now() < session.next || session.checking) return "pending";
+    if (session.checking || (!device && Date.now() < session.next)) return "pending";
     session.checking = true;
     try {
-      session.next = Date.now() + session.interval;
-      const result = await request("token", {
-        grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: session.grant.device_code
-      });
-      if (result.error === "slow_down") {
-        session.interval += 5000;
-        session.next = Date.now() + session.interval;
-        return "pending";
-      }
-      if (result.error === "authorization_pending") return "pending";
-      if (!result.id_token) return "denied";
-      const { payload } = await jwtVerify(result.id_token, jwks, {
-        issuer, audience: CLIENT, requiredClaims: ["sub", "exp"], algorithms: ["RS256"]
-      });
-      if (!sessions.has(session.id) || session.expires <= Date.now() || !payload.sub) return "denied";
-      if (session.remember) return await rememberDevice(reply, session, payload.sub);
-      replace(reply, session, { subject: payload.sub }, SESSION_SECONDS);
+      const result = device ? await device.poll(session.grant) : await legacyPoll(session);
+      if (typeof result === "string") return result;
+      const { subject } = result;
+      if (!sessions.has(session.id) || session.expires <= Date.now() || !subject) return "denied";
+      if (session.remember) return await rememberDevice(reply, session, subject);
+      replace(reply, session, { subject }, SESSION_SECONDS);
       return "signed-in";
     } finally {
       session.checking = false;

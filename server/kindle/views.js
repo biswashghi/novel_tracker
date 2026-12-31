@@ -7,10 +7,10 @@ import { destination, kindleBookmark } from "./chapter.js";
 import { SORTS, STATUSES } from "./library.js";
 
 const css = readFileSync(new URL("kindle.css", import.meta.url), "utf8");
-const escape = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+export const escape = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
   .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 const href = (params, path = "/kindle") => path + "?" + escape(new URLSearchParams(params));
-const field = (name, value) => `<input type="hidden" name="${name}" value="${escape(value)}">`;
+export const field = (name, value) => `<input type="hidden" name="${name}" value="${escape(value)}">`;
 const select = (name, label, entries, current) =>
   `<select aria-label="${label}" name="${name}">${Object.entries(entries).map(([key, text]) =>
     `<option value="${key}"${key === current ? " selected" : ""}>${text}</option>`).join("")}</select>`;

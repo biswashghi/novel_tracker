@@ -4,7 +4,7 @@
 
 1. Sync your books from Novel Tracker on your phone or computer.
 2. Connect the Kindle to Wi-Fi. In the browser, open `https://api.novel.bghimire.com/kindle`. Bookmark this address.
-3. On a personal device, optionally check **Remember this Kindle**. Tap **Sign in with phone**. Scan the QR code on your own Kindle, or enter the displayed code at the address shown. Use the same sign-in provider as your other device. Approve **Novel Tracker for Kindle**.
+3. On a personal device, optionally check **Remember this Kindle**. Tap **Sign in with phone**. Scan the QR code on your own Kindle, or enter the displayed code at the address shown. Use the same sign-in provider as your other device. Check the account and code on your phone against the Kindle before tapping **Approve Kindle**.
 4. Tap **Open my library** on the Kindle. If approval is still pending, wait a few seconds and tap again.
 
 Without the checkbox your session lasts up to eight hours and ends on an API restart. A remembered sign-in survives restarts. Opening the library, saving an edit or loading a chapter renews it for 30 days, up to 90 days from pairing. Offline page turns never renew it. Pairing codes last at most ten minutes in either mode.
@@ -90,11 +90,13 @@ Run `node --test tests/kindle.test.mjs tests/kindle-reader.test.mjs` for route a
 
 ## Deployment and checks
 
-The existing API image serves HTML at `/kindle`. No store build, new domain or change to the versioned sync contract is required. The normal deployment runs `scripts/configure-keycloak.sh` to create the device-only `novel-tracker-kindle` client on existing realms. Fresh realms include it on import. This client uses the basic scope and has no extension API audience.
+The API serves HTML at `/kindle`. Pairing in the imported directory uses [Better Auth](../deploy/better-auth/README.md#kindle-pairing). Deploy the issuer before the API. No store build, new domain or change to the versioned sync contract is required. The first deployment replaces old Kindle cookies. Pair again to access the same library.
+
+The [Better Auth lab](../deploy/better-auth/README.md) exercises the HTTPS phone and JavaScript-disabled Kindle flows for an imported account and new Google and Apple identities with signed provider fixtures. It checks that reading leaves the library unchanged and a bookmark syncs to the same library. Run `node --test tests/kindle-pairing.test.mjs` for consent, cancellation and expiry tests. Set `CATALOG_TEST_DATABASE_URL` to include restart and revocation checks.
 
 Production requires HTTPS. The API adds `0006_kindle_sessions.sql` on startup. Every remembered request checks PostgreSQL for expiry and revocation. A daily cleanup removes expired rows. Pairing grants, ordinary sessions and next-chapter links are process-local.
 
-For a fresh local test stack, follow [the local setup](testing-locally.md) and run
+For the legacy Keycloak-only local test stack, follow [the local setup](testing-locally.md) and run
 `npm run test:e2e -- tests/e2e/kindle.spec.js`. The test uses two browser contexts, disables JavaScript on the simulated Kindle, and verifies the saved chapter through the sync API. For manual testing, open `http://localhost:8792/kindle`. Use a second browser on the same computer for the verification address with the seeded `e2e-tester` account. The default local stack binds to loopback, so a physical phone or Kindle cannot use those localhost addresses.
 
 For a hardware check after rollout, verify QR scanning, cookie persistence after sleep, returning from an external chapter and a manual bookmark round trip to another device. With the reader enabled, open a long chapter, disable Wi-Fi, change text size, scroll and turn pages in both directions. Reconnect before advancing, then check the synced chapter on a second device.

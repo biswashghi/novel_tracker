@@ -10,11 +10,17 @@ This is the optional Better Auth issuer for the transition. Keycloak remains the
 | Firefox | 1.8.3 |
 | Safari on macOS and iOS, including the app library | 1.8.3 |
 
-The exact supported release pairs are in `server/sync-rollout.mjs`. Review that matrix when shipping a new build. PR builds, unknown platforms, Kindle and earlier releases stay on Keycloak. Request headers identify compatibility only. They do not confer access.
+The exact supported release pairs are in `server/sync-rollout.mjs`. Review that matrix when shipping a new build. PR builds, unknown platforms and earlier releases stay on Keycloak. Request headers identify compatibility only. They do not confer access.
 
 The same Keycloak subject continues to own each library. The sync API verifies the old session and its active provider link, then issues a short-lived signed ticket for the current cursor and client challenge. The issuer checks the ticket, provider, upstream ID and subject, consumes its unique ID once, then creates a separate Better Auth session. The client tests a refresh and checks for an unchanged library ID and cursor before saving. An empty account can enroll at cursor zero without creating a cloud library. Migration itself sends no mutations.
 
 The app and Safari extension keep separate secondary credentials in the device Keychain. Each is tied to the shared login. Signing out clears both slots. Chrome and Firefox use extension-local storage. In the original pilot the primary login remains available for fallback, catalog access, account deletion and interactive sign-in. Expired or missing Keycloak sessions cannot be silently migrated. The reader must sign in normally first.
+
+## Kindle pairing
+
+With the imported directory enabled, deploy the issuer first, then the API. Both must use the same rollout revision. The API signs requests to `/better-auth/extension/kindle` with a dedicated audience and ticket type. Only the phone visits Google or Apple, using the existing registrations and callbacks. A one-use receipt binds the browser state, provider and verifier to a pairing. The phone must then approve the displayed code and account. The Kindle receives an opaque session cookie. It cannot exchange the receipt for extension credentials.
+
+At cutover, record the old remembered sessions and remove only those rows from `kindle_sessions` once the new API is healthy. The new cookie prefix excludes old sessions. The API checks the directory and pending account deletions on signed-in requests. Pausing enrollment prevents new pairings. An issuer outage blocks access until recovery and never routes a directory pairing to Keycloak. See [Kindle checks](../../docs/kindle.md#deployment-and-checks).
 
 ## Direct Google and Apple sign-in
 

@@ -19,6 +19,8 @@ import {
   appleAudience,
   directoryAudience,
   directoryType,
+  kindleAudience,
+  kindleType,
   client,
   maxFormBytes,
   ticketSeconds,
@@ -91,6 +93,15 @@ export async function extensionHandoff(auth, db, config, login) {
     if (!entry) return { ok: true, active: false };
     const { provider, local, pin, appleToken } = entry;
     return { ok: true, active: true, provider, local, pin, appleToken };
+  }
+
+  async function kindle(form, { platform, version }) {
+    check(platform === "kindle" && config.directory && allImported(config) && config.writes);
+    const proof = await verifyProof(form, key, kindleAudience, kindleType);
+    check(proof.revision === config.revision);
+    if (proof.action === "active") return { ok: true, active: Boolean(await directory.bySubject(proof.sub)) };
+    check(config.enrollment && login);
+    return { ok: true, ...await login.kindle(proof, version) };
   }
 
   async function exchange(form, { version, platform }) {
@@ -168,6 +179,7 @@ export async function extensionHandoff(auth, db, config, login) {
     [HANDOFF.loginStart, (form, info) => login ? login.start(form, info) : { available: false }],
     [HANDOFF.login, (form, info) => { check(login); return login.redeem(form, info, sessions); }],
     ["identity", identity],
+    ["kindle", kindle],
     ["revoke-apple", revokeApple],
     ["exchange", exchange],
     ["refresh", (form) => rotate(form, false)],
