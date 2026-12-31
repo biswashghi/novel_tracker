@@ -4,6 +4,10 @@ import Security
 /// Small JSON records shared by the app, the Safari extension and the widget
 /// through one keychain access group.
 enum SharedKeychain {
+#if SYNC_KEYCHAIN_TEST
+    // A fresh namespace for each standalone, unsigned macOS test invocation.
+    private static let testPrefix = "test." + UUID().uuidString + "."
+#endif
     static func read(service: String, account: String) throws -> Data? {
         var query = item(service, account)
         query[kSecReturnData as String] = true
@@ -62,7 +66,9 @@ enum SharedKeychain {
         if let group = Bundle.main.object(forInfoDictionaryKey: "NovelTrackerKeychainAccessGroup") as? String, !group.isEmpty {
             query[kSecAttrAccessGroup as String] = group
         }
-#if os(macOS)
+#if SYNC_KEYCHAIN_TEST
+        query[kSecAttrService as String] = testPrefix + service
+#elseif os(macOS)
         // Without this a Mac item belongs to the program that made it, and the
         // app can't read the session the extension saved.
         query[kSecUseDataProtectionKeychain as String] = true
@@ -131,10 +137,10 @@ enum SharedSession {
 
     /// The last tracked chapter goes too: the next reader to sign in here must
     /// not see it.
-    static func clear() throws {
+    static func clear() throws -> [String] {
         LastTrackedStore.clear()
         try SharedKeychain.delete(service: service, account: account)
-        SyncCredentials.clearAll()
+        return SyncCredentials.clearAll()
     }
 
     struct Invalid: LocalizedError {
@@ -147,31 +153,43 @@ enum SharedSession {
 enum SyncCredentials {
     enum Slot: String, CaseIterable { case app, webExtension }
     private static let service = "app.noveltracker.sync"
-    private static let fields = Set(["issuer", "sessionId", "subject", "provider", "accessToken", "refreshToken", "expiresAt"])
+    private static let bindingLength = (256 + 5) / 6 // unpadded base64url SHA-256
+    private static let lock = NSLock()
+    private static let fields = Set(["revision", "provisional", "issuer", "sessionId", "subject", "provider", "accessToken", "refreshToken", "expiresAt"])
 
     static func handle(_ message: [String: Any], slot: Slot) throws -> [String: Any] {
+        lock.lock()
+        defer { lock.unlock() }
         guard let expected = message["expected"] as? [String: Any],
               let subject = expected["subject"] as? String, !subject.isEmpty,
-              let binding = message["binding"] as? String, binding.utf8.count == 43,
+              let binding = message["binding"] as? String, binding.utf8.count == bindingLength,
               SharedSession.matches(try SharedSession.read(), expected: expected)
         else { throw SharedSession.Changed() }
 
         let account = slot.rawValue
+        let item = try read(slot)
+        let stored = item?["record"] as? [String: Any]
+        let current = item?["binding"] as? String == binding && stored?["subject"] as? String == subject ? stored : nil
+        if message["operation"] as? String == "read" {
+            if let current { return ["ok": true, "record": current] }
+            return ["ok": true]
+        }
+        guard message["expectedRevision"] as? String == (current?["revision"] as? String ?? "")
+        else { throw SharedSession.Changed() }
         switch message["operation"] as? String {
         case "write":
             guard let record = message["record"] as? [String: Any], Set(record.keys) == fields,
                   record["subject"] as? String == subject, record["provider"] as? String == expected["provider"] as? String,
+                  let revision = record["revision"] as? String, UUID(uuidString: revision) != nil,
+                  let provisional = record["provisional"] as? Bool,
+                  provisional || (current?["revision"] as? String == revision && current?["provisional"] as? Bool == true),
                   record["issuer"] as? String == "https://api.novel.bghimire.com/better-auth",
                   record["accessToken"] is String, record["refreshToken"] is String, record["expiresAt"] is NSNumber
             else { throw SharedSession.Invalid() }
             let data = try JSONSerialization.data(withJSONObject: ["binding": binding, "record": record] as [String: Any])
             try SharedKeychain.write(data, service: service, account: account)
-        case "read", "clear":
-            guard let data = try SharedKeychain.read(service: service, account: account),
-                  let item = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  item["binding"] as? String == binding, let record = item["record"] as? [String: Any],
-                  record["subject"] as? String == subject else { return ["ok": true] }
-            if message["operation"] as? String == "read" { return ["ok": true, "record": record] }
+        case "clear":
+            guard current != nil else { throw SharedSession.Changed() }
             try SharedKeychain.delete(service: service, account: account)
         default:
             throw SharedSession.Invalid()
@@ -179,8 +197,22 @@ enum SyncCredentials {
         return ["ok": true]
     }
 
-    static func clearAll() {
-        for slot in Slot.allCases { try? SharedKeychain.delete(service: service, account: slot.rawValue) }
+    private static func read(_ slot: Slot) throws -> [String: Any]? {
+        guard let data = try SharedKeychain.read(service: service, account: slot.rawValue) else { return nil }
+        guard let item = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              item["binding"] is String, item["record"] is [String: Any] else { throw SharedSession.Invalid() }
+        return item
+    }
+
+    static func clearAll() -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return Slot.allCases.compactMap { slot in
+            let item = try? read(slot)
+            let record = item?["record"] as? [String: Any]
+            try? SharedKeychain.delete(service: service, account: slot.rawValue)
+            return record?["refreshToken"] as? String
+        }
     }
 }
 

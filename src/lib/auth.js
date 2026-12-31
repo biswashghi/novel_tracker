@@ -7,8 +7,8 @@ import { containingAppPlatform, getExtensionApi, requireStorageLocal } from "./e
 import { getAuthPlatform } from "./auth-platform.js";
 import { platformFetch } from "./platform-http.js";
 import { AUTH_PROVIDERS, AUTH_ISSUER } from "./config.js";
-
-export const AUTH_STORAGE_KEY = "novel-tracker:auth";
+import { AUTH_STORAGE_KEY, HANDOFF } from "./sync-protocol.js";
+export { AUTH_STORAGE_KEY };
 export const AUTH_CONFIG = Object.freeze({
   issuer: AUTH_ISSUER,
   clientId: "novel-tracker-extension",
@@ -112,7 +112,7 @@ function tokenRecord(tokens, previous = {}, requestedProvider = "") {
 function endServerSession(refreshToken) {
   if (!refreshToken) return;
   return platformFetch(`${AUTH_CONFIG.issuer}/protocol/openid-connect/logout`, {
-    method: "POST",
+    method: "POST", timeoutMs: HANDOFF.requestMs, signal: AbortSignal.timeout(HANDOFF.requestMs),
     headers: { "content-type": "application/x-www-form-urlencoded" },
     // A string, not URLSearchParams: Safari's native HTTP bridge forwards
     // only string bodies, so the object used to arrive empty and the
@@ -272,6 +272,16 @@ export async function signIn({ provider: providerId = "", hasLocalData = false }
   return activateTokens(tokenRecord(tokenPayload, {}, provider.id), hasLocalData, platform);
 }
 
+async function replaceLogin(auth, tokens, platform) {
+  const previous = auth.sessionId;
+  activate(auth, tokens);
+  await writeAuth(auth);
+  await persistSafariSession(tokens, platform);
+  if (previous && platform.kind !== "safari-native") {
+    await clearSyncSession(previous, getApiClientIdentity()).catch(() => {});
+  }
+}
+
 async function activateTokens(tokens, hasLocalData, platform) {
   if (!tokens.subject) throw new Error("Sign-in token did not identify an account");
 
@@ -285,9 +295,7 @@ async function activateTokens(tokens, hasLocalData, platform) {
     return publicAccount(auth);
   }
 
-  activate(auth, tokens);
-  await writeAuth(auth);
-  await persistSafariSession(tokens, platform);
+  await replaceLogin(auth, tokens, platform);
   return publicAccount(auth);
 }
 
@@ -302,9 +310,7 @@ export async function confirmPendingAccount(pendingId) {
     activate(auth, sharedTokens(shared));
     await writeAuth(auth);
   } else {
-    activate(auth, auth.pending);
-    await writeAuth(auth);
-    await persistSafariSession(auth.active, platform);
+    await replaceLogin(auth, auth.pending, platform);
   }
   return publicAccount(auth);
 }
@@ -414,17 +420,12 @@ export async function signOut(account) {
   const auth = await readAuth();
   checkAccount(auth, account);
   const active = auth.active;
-  // Read the secondary credential while the native login is still verifiable.
-  const clearing = clearSyncSession(auth.sessionId, getApiClientIdentity()).catch(() => {});
-  if (active && platform.kind === "safari-native") {
-    await clearing;
-    checkAccount(await readAuth(), publicAccount(auth));
-  }
   auth.active = null;
   auth.pending = null;
   await writeAuth(auth);
   if (active && platform.kind === "safari-native") await platform.clearSharedSession(active);
   endServerSession(active?.refreshToken);
-  await clearing;
+  // Safari retires both device slots when it clears the shared Keychain.
+  if (platform.kind !== "safari-native") await clearSyncSession(auth.sessionId, getApiClientIdentity()).catch(() => {});
   return publicAccount(auth);
 }

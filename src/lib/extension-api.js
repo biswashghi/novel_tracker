@@ -2,6 +2,17 @@ export function getExtensionApi() {
   return globalThis.browser || globalThis.chrome || null;
 }
 
+// Transport and storage are capabilities. The public platform label is
+// descriptive and cannot grant permission to use either identity adapter.
+export function browserCapabilities(api = getExtensionApi()) {
+  const app = containingAppPlatform(api);
+  const interactive = Boolean(api?.identity?.getRedirectURL && api.identity.launchWebAuthFlow);
+  const messaging = Boolean(api?.runtime?.sendNativeMessage);
+  const native = messaging && Boolean(app || isSafariExtension(api) || !api?.identity);
+  const platform = app || (native ? "safari" : api?.runtime?.getBrowserInfo ? "firefox" : "chrome");
+  return { app, platform, native, interactive, messaging };
+}
+
 export function getStorageLocal() {
   return getExtensionApi()?.storage?.local || null;
 }

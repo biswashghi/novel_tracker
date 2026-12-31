@@ -6,7 +6,7 @@ import { READING_TIME_KEY, remapReadingTime } from "./reading-time.js";
 import { platformFetch } from "./platform-http.js";
 import { getStorageLocal, requireStorageLocal } from "./extension-api.js";
 import { disconnectSyncAccount, getSyncState, queueLibrary, markAccountSynced, mergeSyncResult, prepareSyncForAccount, saveSyncState } from "./storage.js";
-import { activeRejections } from "./sync-reconcile.js";
+import { syncReadiness } from "./sync-reconcile.js";
 import { SyncClient } from "./sync-client.js";
 import { API_BASE_URL } from "./config.js";
 import { getApiClientIdentity } from "./api-client-identity.js";
@@ -133,12 +133,12 @@ async function synchronize() {
     await syncLibrary(client, account.subject, guard);
     const state = await getSyncState();
     await guard();
-    if (state.pendingMutations.length) {
+    const { pending, rejected } = syncReadiness(state);
+    if (pending) {
       // Request the next pass without awaiting our own queued task.
       runQueuedSync();
       return;
     }
-    const rejected = activeRejections(state);
     if (rejected.length) {
       const reasons = [...new Set(rejected.map((item) => item.reason))].join(", ");
       const remedy = rejected.some(({ reason }) => reason === "stale-generation")
@@ -148,7 +148,7 @@ async function synchronize() {
         `${rejected.length} change${rejected.length === 1 ? "" : "s"} kept locally (${reasons}). ${remedy}`));
     }
     // Migration is optional. It cannot turn a completed library sync into an error.
-    await auth.afterSync?.(state).catch(() => {});
+    await auth.afterSync?.(state).catch(() => console.warn("Optional sync session adoption deferred"));
     await guard();
     return writeMeta(syncStatus(SYNC_STATUS.saved));
   } catch (error) {

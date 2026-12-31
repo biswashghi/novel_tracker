@@ -1,0 +1,48 @@
+import { randomUUID } from "node:crypto";
+import { importPKCS8, SignJWT } from "jose";
+import { apiClientHeaders } from "../src/lib/api-version.js";
+import { HANDOFF } from "../src/lib/sync-protocol.js";
+import { client, origin, retirementAudience, ticketSeconds } from "./handoff-policy.mjs";
+
+const pollMs = 15_000;
+const batchSize = 10;
+
+export async function retirementSender(config, version, send = fetch) {
+  const key = await importPKCS8(config.signer, "ES256");
+  return async subjectHash => {
+    const ticket = await new SignJWT({})
+      .setProtectedHeader({ alg: "ES256", typ: "nt-sync-retire+jwt" })
+      .setIssuer(origin).setAudience(retirementAudience).setSubject(subjectHash)
+      .setJti(randomUUID()).setIssuedAt().setExpirationTime(ticketSeconds + "s").sign(key);
+    const response = await send(retirementAudience, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(HANDOFF.requestMs),
+      headers: { ...apiClientHeaders({ version, platform: "integration" }),
+        "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: client, ticket }).toString()
+    });
+    if (!response.ok || (await response.json()).ok !== true) throw Error("Retirement pending");
+  };
+}
+
+// Claim before sending. A crash, outage or lost acknowledgement only delays
+// delivery. Replays are harmless, including after re-registration.
+export async function drainRetirements(database, deliver) {
+  const { rows } = await database.query(`UPDATE sync_retirements SET retry_at=now()+interval '2 minutes'
+    WHERE subject_digest IN (SELECT subject_digest FROM sync_retirements WHERE retry_at<=now()
+      ORDER BY retry_at LIMIT $1 FOR UPDATE SKIP LOCKED)
+    RETURNING encode(subject_digest,'hex') AS hash`, [batchSize]);
+  const results = await Promise.allSettled(rows.map(async ({ hash }) => {
+    await deliver(hash);
+    await database.query("DELETE FROM sync_retirements WHERE subject_digest=decode($1,'hex')", [hash]);
+  }));
+  if (results.some(result => result.status === "rejected")) throw Error("Retirement pending");
+}
+
+export async function startRetirements(app, database, config, version) {
+  const send = await retirementSender(config, version);
+  const run = () => drainRetirements(database, send).catch(() => app.log.warn("Sync identity cleanup pending"));
+  const timer = setInterval(run, pollMs);
+  timer.unref();
+  app.addHook("onClose", async () => clearInterval(timer));
+  void run();
+}

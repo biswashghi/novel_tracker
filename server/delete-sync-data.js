@@ -1,9 +1,13 @@
-export async function deleteSyncData(database, subject, { deleteIdentity } = {}) {
+export async function deleteSyncData(database, subject, { deleteIdentity, retireSync = false } = {}) {
   const client = await database.connect();
   try {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [subject]);
     if (deleteIdentity) {
+      if (retireSync) {
+        await client.query(`INSERT INTO sync_retirements(subject_digest)
+          VALUES (sha256(convert_to($1,'UTF8'))) ON CONFLICT DO NOTHING`, [subject]);
+      }
       await client.query("DELETE FROM kindle_sessions WHERE subject = $1", [subject]);
       await client.query(
         `INSERT INTO account_deletions (subject_digest, expires_at)

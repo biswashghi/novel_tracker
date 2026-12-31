@@ -1,5 +1,5 @@
-import { getExtensionApi } from "./extension-api.js";
-import { sendNativeMessage } from "./safari-native-messaging.js";
+import { browserCapabilities, getExtensionApi } from "./extension-api.js";
+import { nativeSessionRequest, sendNativeMessage } from "./safari-native-messaging.js";
 
 export const SAFARI_OAUTH_REDIRECT_URI = "noveltracker://oauth/callback";
 
@@ -14,8 +14,6 @@ function webExtensionIdentityPlatform(identity) {
     }
   };
 }
-
-const SESSION_READ_TIMEOUT_MS = 5000;
 
 function safariNativePlatform(runtime) {
   async function request(message) {
@@ -38,32 +36,23 @@ function safariNativePlatform(runtime) {
       return response.callbackUrl;
     },
     async sharedSession() {
-      // A suspended native handler can leave every queued session read waiting.
-      // Bound only the lookup, so a late reply cannot resume session adoption.
-      let timer;
-      try {
-        const timeout = new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error("Safari session lookup timed out")), SESSION_READ_TIMEOUT_MS);
-        });
-        const response = await Promise.race([request({ type: "novel-tracker.auth.get" }), timeout]);
-        return response?.session || null;
-      } finally {
-        clearTimeout(timer);
-      }
+      const response = await nativeSessionRequest(runtime, { type: "novel-tracker.auth.get" });
+      return response?.session || null;
     },
     async storeSharedSession(session, expected = null) {
-      await request({ type: "novel-tracker.auth.store", session, expected });
+      await nativeSessionRequest(runtime, { type: "novel-tracker.auth.store", session, expected });
     },
     async clearSharedSession(expected) {
-      await request({ type: "novel-tracker.auth.clear", expected });
+      await nativeSessionRequest(runtime, { type: "novel-tracker.auth.clear", expected });
     }
   };
 }
 
 export function getAuthPlatform(api = getExtensionApi()) {
-  if (api?.identity?.getRedirectURL && api.identity?.launchWebAuthFlow) {
+  const { interactive, native, messaging } = browserCapabilities(api);
+  if (interactive && !native) {
     return webExtensionIdentityPlatform(api.identity);
   }
-  if (api?.runtime?.sendNativeMessage) return safariNativePlatform(api.runtime);
+  if (messaging) return safariNativePlatform(api.runtime);
   throw new Error("This browser does not provide an interactive authentication adapter");
 }

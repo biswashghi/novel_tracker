@@ -97,7 +97,7 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
     }
 
     func signOut() throws {
-        try SharedSession.clear()
+        NativeHTTP.endSyncSessions(try SharedSession.clear(), platform: Self.clientPlatform)
         sessionChanged()
     }
 

@@ -1,14 +1,16 @@
+import { SYNC_PLATFORMS, SYNC_PROVIDERS } from "../src/lib/sync-protocol.js";
 import { createHash } from "node:crypto";
 
 // Explicit version matrix. Never treat a malformed or prerelease version as a release.
 const releases = new Map([
   ["1.8.2", new Set(["chrome"])],
-  ["1.8.3", new Set(["chrome", "firefox", "safari", "safari-ios-app"])],
+  ["1.8.3", new Set(SYNC_PLATFORMS)],
 ]);
+export const releaseMatrix = () => Array.from(releases, ([version, platforms]) => [version, [...platforms]]);
 export const supportsHandoff = (version, platform) => releases.get(version)?.has(platform) === true;
-export const digest = (value) => createHash("sha256").update(value).digest("hex");
+export const digest = (value, encoding = "hex") => createHash("sha256").update(value).digest(encoding);
 const validDigest = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-export const providerSupported = (provider) => ["google", "apple"].includes(provider);
+export const providerSupported = (provider) => SYNC_PROVIDERS.includes(provider);
 
 export function bindingFor({ subject, provider, upstream }) {
   if (!providerSupported(provider) || ![subject, upstream].every((s) => typeof s === "string" && s.trim())) {
@@ -26,7 +28,7 @@ export function approvedBindings(config) {
   const pins = new Set();
   let entries;
   if (config?.mode === "owner-v1") {
-    entries = ["google", "apple"].map((provider) => ({
+    entries = SYNC_PROVIDERS.map((provider) => ({
       provider,
       subjectHash: config.subjects?.[provider],
       pin: config.pins?.[provider],
@@ -51,4 +53,21 @@ export function approvedBindings(config) {
     pins.add(pin);
   }
   return (subject) => (typeof subject === "string" && subject ? approved.get(digest(subject)) : undefined);
+}
+
+// Import approval also covers fields written only on first creation.
+// A changed source requires a fresh review, never a silent overwrite.
+export function importPlan(entries) {
+  const bindings = entries.map(entry => {
+    const { email, created } = entry;
+    if (!email || email !== email.trim().toLowerCase() || !email.includes("@") ||
+        !Number.isSafeInteger(Number(created)) || Number(created) <= 0) throw Error("Invalid identity");
+    return { ...bindingFor(entry), profile: digest(JSON.stringify([email, Number(created)])) };
+  });
+  const plan = { mode: "approved-v1", bindings };
+  approvedBindings(plan);
+  for (const key of [entry => entry.email, entry => JSON.stringify([entry.provider, entry.upstream])]) {
+    if (new Set(entries.map(key)).size !== entries.length) throw Error("Duplicate identity");
+  }
+  return plan;
 }

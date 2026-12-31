@@ -80,7 +80,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling, ASW
     private func clearSession(_ message: [String: Any], context: NSExtensionContext) {
         do {
             try SharedSession.checkExpected(message, allowMissing: true)
-            try SharedSession.clear()
+            NativeHTTP.endSyncSessions(try SharedSession.clear(), platform: "safari")
             complete(context, payload: ["cleared": true])
         }
         catch { complete(context, error: error.localizedDescription) }

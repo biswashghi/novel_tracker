@@ -207,3 +207,34 @@ for file in novel-monitor.py novel-tracker-monitor.service novel-tracker-monitor
 done
 grep -Fq 'systemctl enable --now novel-tracker-monitor.timer' "$ROOT_DIR/scripts/remote/deploy-production.sh"
 echo "Remote deployment orchestration test passed."
+
+# Deployment must preserve a configured pilot or stop before recreation.
+(
+  source "$ROOT_DIR/scripts/remote/deploy-production.sh"
+  APP_DIR=/fixture
+  PREVIOUS_IMAGE=previous
+  compose() {
+    if [[ "$1" == ps ]]; then echo fixture; else [[ "$matching" == yes ]]; fi
+  }
+  sudo() {
+    case "$*" in
+      "docker inspect"*) echo "$mount" ;;
+      "test -f /etc/novel-better-auth/sync/rollout.json") [[ "$configured" == yes ]] ;;
+      "test -s "*|"test -f "*|"cp "*) return 0 ;;
+      *) return 1 ;;
+    esac
+  }
+  mount=/app/server/index.js
+  configured=no
+  if select_sync_overlay; then exit 1; fi
+  mount=/run/nt-sync/rollout.json
+  if select_sync_overlay; then exit 1; fi
+  configured=yes
+  select_sync_overlay
+  test "$SYNC_OVERLAY" = /fixture/compose.sync.yml
+  test "$SYNC_PREVIOUS" = /fixture/compose.sync.yml.previous
+  matching=no
+  if check_sync_revision; then exit 1; fi
+  matching=yes
+  check_sync_revision
+)

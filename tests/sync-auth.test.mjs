@@ -8,7 +8,7 @@ import { accountDisplay, syncStatus, SYNC_STATUS } from "../src/lib/sync-status.
 import { tokenDeadline, needsRefresh } from "../src/lib/session-policy.js";
 
 const issuer = API_BASE_URL + "/better-auth";
-const identity = { platform: "chrome", version: "1.8.2" };
+const identity = { platform: "chrome", version: "1.8.3" };
 const account = { sessionId: "one", subject: "reader", provider: "google" };
 const state = { libraryId: "library", syncAccountSubject: "reader", cursor: "24", pendingMutations: [] };
 const offer = "x-novel-tracker-sync-auth";
@@ -30,7 +30,7 @@ function setup({ platform = "chrome", provider = "google", claims, data, noOffer
     const headers = new Headers(init.headers);
     calls.push(new URL(url).pathname);
     if (url.endsWith("/first")) return Response.json({}, { headers: noOffer ? {} : { [offer]: "owner-v1" } });
-    assert.equal(headers.get("x-novel-tracker-client-version"), "1.8.2");
+    assert.equal(headers.get("x-novel-tracker-client-version"), identity.version);
     assert.equal(headers.get("x-novel-tracker-client-platform"), platform);
     assert.equal(headers.get("x-novel-tracker-api-version"), "1");
     if (url.includes("/v1/sync")) {
@@ -128,7 +128,7 @@ test("a removed verifier retries with the original session and cannot re-enroll 
   assert.equal(await auth.getAccessToken({ forceRefresh: true }), "keycloak");
   await auth.fetchImpl(API_BASE_URL + "/first", {});
   await auth.afterSync(state);
-  assert.equal(store.size, 0);
+  assert.ok(store.has(SYNC_SESSION_KEY));
 });
 
 test("token deadlines preserve zero and allow for skew and the refresh round trip", () => {
@@ -227,7 +227,7 @@ test("a rejected refresh clears only the expired grant and keeps the Keycloak se
   const { pass, attempt, store } = setup();
   await attempt();
   store.get(SYNC_SESSION_KEY).expiresAt = 0;
-  globalThis.fetch = async () => new Response("", { status: 403 });
+  globalThis.fetch = async () => Response.json({ error: "invalid_grant" }, { status: 403 });
   assert.equal(await pass().getAccessToken(), "keycloak");
   assert.equal(store.has(SYNC_SESSION_KEY), false);
 });
@@ -245,4 +245,150 @@ test("an empty account can upgrade without creating a library, but a local-only 
   assert.deepEqual(calls, ["/first"]);
   await attempt(blank);
   assert.notEqual(await pass().getAccessToken(), "keycloak");
+});
+
+test("an unreadable session is not an invitation to enroll again", async () => {
+  const { attempt, calls, store } = setup();
+  await attempt();
+  const previous = store.get(SYNC_SESSION_KEY);
+  const storage = browser.storage.local;
+  const read = storage.get;
+  storage.get = async () => {
+    storage.get = read;
+    throw new Error("storage suspended");
+  };
+  await attempt();
+  assert.deepEqual(store.get(SYNC_SESSION_KEY), previous);
+  assert.equal(calls.filter(path => path.endsWith("/exchange")).length, 1);
+});
+
+test("a failed readback cannot select a discarded candidate", async () => {
+  const { attempt, pass, store, calls } = setup();
+  const storage = browser.storage.local;
+  const read = storage.get;
+  storage.get = async key => {
+    if (store.has(SYNC_SESSION_KEY)) {
+      storage.get = read;
+      throw Error("read unavailable");
+    }
+    return read(key);
+  };
+  await assert.rejects(attempt());
+  assert.equal(await pass().getAccessToken(), "keycloak");
+  assert.equal(calls.at(-1), "/better-auth/extension/end");
+});
+
+test("a concurrent replacement survives a failed adoption", async () => {
+  const { attempt, store } = setup();
+  const storage = browser.storage.local;
+  const write = storage.set;
+  storage.set = async values => {
+    await write(values);
+    store.set(SYNC_SESSION_KEY, { sessionId: "other", refreshToken: "other" });
+    throw Error("late failure");
+  };
+  await assert.rejects(attempt());
+  assert.equal(store.get(SYNC_SESSION_KEY).sessionId, "other");
+});
+
+test("retained Undo history is not an actionable sync blocker", async () => {
+  const copy = { ...state, novels: { book: { lifecycle: "deleted" } },
+    rejectedChanges: [{ mutation: { novelId: "book", type: "novel.patch" }, reason: "stale-generation" }] };
+  const { attempt, store } = setup({changed: copy});
+  await attempt(copy);
+  assert.ok(store.has(SYNC_SESSION_KEY));
+  assert.equal(copy.rejectedChanges.length, 1);
+});
+
+test("a dependency outage or ambiguous refusal preserves the grant", async () => {
+  for (const status of [403, 503]) {
+    const { attempt, store, pass } = setup();
+    await attempt();
+    const saved = store.get(SYNC_SESSION_KEY);
+    saved.expiresAt = 0;
+    globalThis.fetch = async () => Response.json({ error: "unavailable" }, {status});
+    assert.equal(await pass().getAccessToken(), "keycloak");
+    assert.deepEqual(store.get(SYNC_SESSION_KEY), saved);
+  }
+});
+
+test("an acknowledged promotion survives a lost response and a failed telemetry probe", async () => {
+  const { attempt, store, pass } = setup();
+  const storage = browser.storage.local;
+  const write = storage.set;
+  storage.set = async values => {
+    await write(values);
+    if (values[SYNC_SESSION_KEY].provisional === false) throw Error("lost reply");
+  };
+  const send = globalThis.fetch;
+  globalThis.fetch = (url, init) => new Headers(init.headers).get(offer) === "committed"
+    ? Promise.reject(Error("offline")) : send(url, init);
+  await attempt();
+  const saved = store.get(SYNC_SESSION_KEY);
+  assert.equal(saved.provisional, false);
+  assert.equal(await pass().getAccessToken(), saved.accessToken);
+});
+
+test("a suspended provisional write and a late logout cannot replace another login", async () => {
+  const { attempt, store, pass } = setup();
+  await attempt();
+  const saved = store.get(SYNC_SESSION_KEY);
+  saved.provisional = true;
+  assert.equal(await pass().getAccessToken(), "keycloak");
+  assert.equal(store.has(SYNC_SESSION_KEY), false);
+  store.set(SYNC_SESSION_KEY, { ...saved, provisional: false, sessionId: "another" });
+  await clearSyncSession(account.sessionId, identity);
+  assert.equal(await pass().getAccessToken(), "keycloak");
+  assert.equal(store.get(SYNC_SESSION_KEY).sessionId, "another");
+});
+
+test("503 retries only the explicit pre-handler refusal, never an ambiguous write", async () => {
+  const { SyncClient } = await import("../src/lib/sync-client.js");
+  for (const retry of [true, false]) {
+    const headers = retry ? { "x-novel-tracker-retry-auth": "legacy" } : {};
+    const tokens = [];
+    const client = new SyncClient({
+      baseUrl: API_BASE_URL, clientIdentity: identity,
+      getAccessToken: options => options?.forceRefresh ? "legacy" : "active",
+      fetchImpl: async (_, init) => {
+        tokens.push(init.headers.authorization);
+        return tokens.length === 1 ? new Response("", { status: 503, headers }) : Response.json({});
+      }
+    });
+    const send = client.request("/v1/sync/mutations", { method: "POST", body: "{}" });
+    if (retry) await send;
+    else await assert.rejects(send, /503/);
+    assert.deepEqual(tokens, retry ? ["Bearer active", "Bearer legacy"] : ["Bearer active"]);
+  }
+});
+
+test("a delayed promotion cannot overwrite a change of account after staging", async () => {
+  const { pass, store } = setup();
+  const session = pass({
+    guard: async () => {
+      const record = store.get(SYNC_SESSION_KEY);
+      if (record?.provisional) {
+        store.set(SYNC_SESSION_KEY, { sessionId: "replacement", refreshToken: "new" });
+        throw Error("account changed");
+      }
+    }
+  });
+  await session.getAccessToken();
+  await session.fetchImpl(API_BASE_URL + "/first", {});
+  await assert.rejects(session.afterSync(state), /account changed/);
+  assert.equal(store.get(SYNC_SESSION_KEY).sessionId, "replacement");
+});
+
+test("overlapping rotations commit only against the last observed credential", async () => {
+  const { syncSessionStore } = await import("../src/lib/sync-session-store.js");
+  const { attempt, store } = setup();
+  await attempt();
+  const slot = syncSessionStore(account.sessionId);
+  const old = await slot.read();
+  const rotate = value => slot.replace(old, { ...old, refreshToken: value }, async () => {});
+  const [first, second] = await Promise.allSettled([rotate("first"), rotate("second")]);
+  assert.equal(first.status, "fulfilled");
+  assert.equal(second.status, "rejected");
+  assert.equal(store.get(SYNC_SESSION_KEY).refreshToken, "first");
+  assert.equal(await slot.discard(old), false);
 });

@@ -3,41 +3,34 @@ import { join } from "node:path";
 import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-export function build(root, upgrade = false) {
-  if (upgrade) {
-    // Redirect only transport in this disposable build. The issuer and audience stay identical.
-    const script = join(root, "scripts/build.mjs"),
-      http = join(root, "src/lib/platform-http.js");
-    writeFileSync(
-      script,
-      readFileSync(script, "utf8").replace(
-        'API_BASE_URL = "http://localhost:8792";',
-        'API_BASE_URL = "https://api.novel.bghimire.com";',
-      ),
-    );
-    // Unpacked Chromium profiles can reuse the previous worker script cache on startup.
-    const manifest = join(root, "src/manifest.json"),
-      m = JSON.parse(readFileSync(manifest, "utf8"));
-    writeFileSync(
-      join(root, "src/background-upgrade.js"),
-      readFileSync(join(root, "src", m.background.service_worker)),
-    );
-    m.background.service_worker = "background-upgrade.js";
-    writeFileSync(manifest, JSON.stringify(m));
-    writeFileSync(
-      http,
-      readFileSync(http, "utf8").replace(
-        "return fetch(url, options);",
-        'return fetch(url.replace("https://api.novel.bghimire.com",url.includes("/better-auth/")?"http://localhost:18894":"http://localhost:8792"),options);',
-      ),
-    );
-  }
+export function build(root, version) {
   writeFileSync(join(root, "src/pilot.html"), "<!doctype html><title>Isolated upgrade</title>");
-  execFileSync(
-    process.execPath,
-    ["scripts/build.mjs", "--env=local", "--version-override=" + (upgrade ? "1.8.3" : "1.8.1.2")],
-    { cwd: root },
-  );
+  execFileSync(process.execPath, ["scripts/build.mjs", "--env=local", "--version-override=" + version], { cwd: root });
+  const dist = join(root, "dist");
+  const manifest = join(dist, "manifest.json");
+  const m = JSON.parse(readFileSync(manifest, "utf8"));
+  // Separate worker names also defeat the unpacked worker script cache.
+  const entry = "lab-" + version + ".js";
+  writeFileSync(join(dist, entry), 'import "./loopback.js"; import "./' + m.background.service_worker + '";');
+  m.background.service_worker = entry;
+  writeFileSync(manifest, JSON.stringify(m));
+  writeFileSync(join(dist, "lib/config.js"), `
+    export const API_BASE_URL = "https://api.novel.bghimire.com";
+    export const AUTH_ISSUER = "http://localhost:8793/realms/novel-tracker";
+    export const AUTH_PROVIDERS = [{id:"keycloak",label:"Sign in",idpHint:"",icon:"user"}];
+  `);
+  writeFileSync(join(dist, "loopback.js"), `
+    const send = globalThis.fetch.bind(globalThis);
+    globalThis.fetch = (url, init) => {
+      const target = new URL(url);
+      if (target.origin === "https://api.novel.bghimire.com") {
+        const port = target.pathname.startsWith("/better-auth/") ? 18894 : 8792;
+        return send("http://localhost:" + port + target.pathname + target.search, init);
+      }
+      if (target.hostname !== "localhost") throw Error("Nonlocal test request");
+      return send(url, init);
+    };
+  `);
 }
 export async function runBrowser(root, provider, phase, tokens, subject, allowed) {
   const dist = join(root, "dist");
@@ -94,8 +87,8 @@ export async function runBrowser(root, provider, phase, tokens, subject, allowed
           before.subject === subject && before.provider === provider && before.signedIn,
           "old session unavailable",
         );
-        if (phase === "upgrade") {
-          requireState(chrome.runtime.getManifest().version === "1.8.3", "upgrade build not loaded");
+        if (phase === "upgrade" || phase === "pilot") {
+          requireState(chrome.runtime.getManifest().version === (phase === "pilot" ? "1.8.2" : "1.8.3"), "upgrade build not loaded");
           const original = await raw();
           requireState(!original.active.issuer, "not legacy");
           await msg("sync-now");

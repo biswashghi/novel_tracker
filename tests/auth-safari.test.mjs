@@ -301,3 +301,29 @@ for (const [owner, upgraded] of [["", false], ["", true], ["previous", true]]) {
     assert.equal(await auth.getAccessToken(), "");
   });
 }
+
+test("local Safari sign-out finishes even when remote logout is suspended", async () => {
+  keychain = session("reader");
+  const account = await auth.getAccountStatus();
+  const send = browser.runtime.sendNativeMessage;
+  const gate = Promise.withResolvers();
+  browser.runtime.sendNativeMessage = async (app, message) => {
+    if (message.type === "novel-tracker.http.request") {
+      assert.ok(message.timeoutMs);
+      return gate.promise;
+    }
+    return send(app, message);
+  };
+  try {
+    const result = await Promise.race([
+      auth.signOut(account),
+      new Promise(resolve => setTimeout(() => resolve(null), 200))
+    ]);
+    assert.equal(result?.signedIn, false);
+    assert.equal(keychain, null);
+    assert.equal(store.get(auth.AUTH_STORAGE_KEY).active, null);
+  } finally {
+    gate.resolve({ status: 204, body: "" });
+    browser.runtime.sendNativeMessage = send;
+  }
+});

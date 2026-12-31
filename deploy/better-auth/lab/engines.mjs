@@ -1,7 +1,7 @@
 // Exercise shipped JS inside real engines, substituting extension APIs and
 // routing every network request to the disposable services on loopback.
 import { firefox, webkit } from "@playwright/test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 
@@ -13,6 +13,8 @@ export async function testEngines(repo, entries, seeds, home) {
   ]) {
     mkdirSync(join(home, "Library/Application Support/Firefox/Profiles"), { recursive: true });
     mkdirSync(join(home, "Downloads"), { recursive: true });
+    const dist = join(repo, "dist-" + platforms[0]);
+    const version = JSON.parse(readFileSync(join(dist, "manifest.json"))).version;
     const browser = await engine.launch({
       timeout: 20000,
       ...(engine === firefox ? { env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home } } : {}),
@@ -30,7 +32,7 @@ export async function testEngines(repo, entries, seeds, home) {
             if (url.pathname === "/")
               return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Test</title>" });
             if (/^\/(lib|sites)\/([a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.js$/.test(url.pathname))
-              return route.fulfill({ contentType: "text/javascript", path: join(repo, "src", url.pathname) });
+              return route.fulfill({ contentType: "text/javascript", path: join(dist, url.pathname) });
             if (url.pathname.startsWith("/better-auth/extension/")) return route.continue();
             if (!url.pathname.startsWith("/v1/sync")) return route.abort();
             const response = await route.fetch({
@@ -41,7 +43,7 @@ export async function testEngines(repo, entries, seeds, home) {
           });
           await page.goto(host);
           const result = await page.evaluate(
-            async ({ platform, subject, provider, token }) => {
+            async ({ platform, subject, provider, token, version }) => {
               const origin = "https://api.novel.bghimire.com";
               const realFetch = globalThis.fetch.bind(globalThis);
               globalThis.fetch = (url, init) => realFetch(url.replace(origin, location.origin), init);
@@ -53,7 +55,7 @@ export async function testEngines(repo, entries, seeds, home) {
                 },
               };
               let slot;
-              const runtime = { getManifest: () => ({ version: "1.8.3" }) };
+              const runtime = { getManifest: () => ({ version }) };
               globalThis.browser = {
                 runtime,
                 storage: {
@@ -137,7 +139,7 @@ export async function testEngines(repo, entries, seeds, home) {
             },
             {
               platform,
-              subject: entry.subject,
+              version, subject: entry.subject,
               provider: entry.provider,
               token: seeds.get(entry.provider).access_token,
             },

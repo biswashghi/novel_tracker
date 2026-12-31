@@ -1,9 +1,19 @@
+import Fastify from "fastify";
+import { registerRequestAuth } from "../server/request-auth.js";
+import { readFileSync } from "node:fs";
+import { exportSPKI } from "jose";
+import { HANDOFF, SYNC_PLATFORMS, PKCE_LENGTH, isVerifier } from "../src/lib/sync-protocol.js";
+import { randomValue } from "../src/lib/session-policy.js";
+import { configuration } from "../server/sync-configuration.mjs";
+import { retirementSender, drainRetirements } from "../server/sync-retirement.js";
+import { retirementAudience, ticketSeconds } from "../server/handoff-policy.mjs";
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPair, exportPKCS8, jwtVerify, SignJWT } from "jose";
 import { approvedBindings, bindingFor, supportsHandoff } from "../server/sync-rollout.mjs";
 import { enrollment, readConfiguration } from "../server/sync-offer.js";
-import { syncVerifier } from "../server/sync-access.js";
+import { syncVerifier, VerificationUnavailable } from "../server/sync-access.js";
 
 const origin = "https://api.novel.bghimire.com";
 const keycloak = "https://auth.example/realms/local";
@@ -118,6 +128,9 @@ test("sync authorization checks the signature, active binding, rollout and route
   const legacy = await token("outside", keycloak, "api");
   assert.equal((await verify(legacy, request)).payload.sub, "outside");
   const bearer = await token(request.userSubject);
+  const unavailable = async () => { throw Error("offline"); };
+  await assert.rejects(syncVerifier(old, config, unavailable)(bearer, request), VerificationUnavailable);
+  await assert.rejects(syncVerifier({ ...old, database: { query: unavailable } }, config, publicKey)(bearer, request), VerificationUnavailable);
   const push = { method: "POST", routeOptions: { url: "/v1/sync/mutations" } };
   for (const route of [request, push])
     assert.equal((await verify(bearer, route)).payload.sub, request.userSubject);
@@ -129,4 +142,99 @@ test("sync authorization checks the signature, active binding, rollout and route
   await assert.rejects(
     syncVerifier({ ...old, database: { query: async () => ({ rows: [] }) } }, config, publicKey)(bearer, request),
   );
+});
+
+test("each stable release needs an explicit enrollment decision and Swift wire parity", () => {
+  const { version } = JSON.parse(readFileSync("package.json"));
+  for (const platform of SYNC_PLATFORMS) assert.ok(supportsHandoff(version, platform), platform + " " + version);
+  const swift = readFileSync("safari-native/NativeHTTP.swift", "utf8");
+  for (const value of [HANDOFF.ticket, HANDOFF.offer, HANDOFF.retry, HANDOFF.client, HANDOFF.requestMs,
+    HANDOFF.path + HANDOFF.extension + "end", request.routeOptions.url]) assert.ok(swift.includes(String(value)));
+  const verifier = randomValue(HANDOFF.verifierBytes);
+  assert.equal(verifier.length, PKCE_LENGTH);
+  assert.ok(isVerifier(verifier));
+  assert.ok(!isVerifier(verifier + "0"));
+  assert.ok(!isVerifier("!".repeat(PKCE_LENGTH)));
+});
+
+test("one configuration revision controls both processes including pause and rollback", async () => {
+  const pair = await generateKeyPair("ES256", { extractable: true });
+  const verify = await exportSPKI(pair.publicKey), signer = await exportPKCS8(pair.privateKey);
+  const revisions = new Set();
+  for (const operation of ["disabled", "verify-only", "enroll"]) {
+    const manifest = { operation, cohort: { mode: config.mode, bindings }, verify };
+    const api = configuration(manifest, signer);
+    assert.equal(api.revision, configuration(manifest).revision);
+    assert.equal(api.enrollment, operation === "enroll");
+    assert.equal(api.writes, operation !== "disabled");
+    revisions.add(api.revision);
+  }
+  assert.equal(revisions.size, 3);
+  assert.throws(() => configuration({ operation: "open" }));
+  const other = await generateKeyPair("ES256", { extractable: true });
+  const wrong = await exportPKCS8(other.privateKey);
+  assert.throws(() => configuration({ operation: "enroll", cohort: config, verify }, wrong));
+});
+
+test("retirement retries a lost acknowledgement with a distinct signed purpose", async () => {
+  const { publicKey, privateKey } = await generateKeyPair("ES256", { extractable: true });
+  let acknowledged = false, deleted = false;
+  const hash = bindings[0].subjectHash;
+  const db = { query: async sql => {
+    if (sql.startsWith("DELETE")) deleted = true;
+    return { rows: [{ hash }] };
+  } };
+  const send = await retirementSender({ signer: await exportPKCS8(privateKey) }, "1.8.3", async (url, init) => {
+    assert.equal(url, retirementAudience);
+    const ticket = new URLSearchParams(init.body).get("ticket");
+    const { payload } = await jwtVerify(ticket, publicKey, { audience: url, typ: "nt-sync-retire+jwt" });
+    assert.equal(payload.sub, hash);
+    assert.equal(payload.exp - payload.iat, ticketSeconds);
+    return Response.json({ ok: acknowledged });
+  });
+  await assert.rejects(drainRetirements(db, send));
+  assert.equal(deleted, false);
+  acknowledged = true;
+  await drainRetirements(db, send);
+  assert.equal(deleted, true);
+});
+
+test("an unavailable verifier short-circuits before any mutation handler runs", async () => {
+  const app = Fastify();
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const token = await new SignJWT({ sid: "session", client_id: HANDOFF.client })
+    .setProtectedHeader({ alg: "RS256", typ: "at+jwt" })
+    .setIssuer(origin + HANDOFF.path).setAudience(origin).setSubject(request.userSubject)
+    .setIssuedAt().setExpirationTime("1m").sign(privateKey);
+  let writes = 0;
+  const unavailable = { query: async () => { throw Error("offline"); } };
+  await registerRequestAuth(app, { database: unavailable, jwks: publicKey, issuer: keycloak,
+    audience: "api", rollout: { ...config, enrollment: false }, keys: publicKey });
+  app.post("/v1/sync/mutations", async () => { writes++; return {}; });
+  try {
+    const response = await app.inject({ method: "POST", url: "/v1/sync/mutations",
+      headers: { authorization: "Bearer " + token } });
+    assert.equal(response.statusCode, 503);
+    assert.equal(response.headers[HANDOFF.retry], HANDOFF.legacyRetry);
+    assert.equal(writes, 0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("near-expiry primary tokens cannot outlive their ticket", async () => {
+  const { publicKey, privateKey } = await generateKeyPair("ES256", { extractable: true });
+  const offer = await enrollment(db, { ...config, signer: await exportPKCS8(privateKey) }, keycloak);
+  const now = Math.floor(Date.now() / 1000);
+  const result = new Map();
+  for (const remaining of [5, 20, 600]) {
+    result.clear();
+    await offer({ ...request, headers: { [HANDOFF.challenge]: randomValue(HANDOFF.verifierBytes) },
+      verifiedSync: { ...request.verifiedSync, exp: now + remaining } }, { header: (k,v) => result.set(k,v) });
+    if (remaining === 5) assert.equal(result.size, 0);
+    else {
+      const { payload } = await jwtVerify(result.get(HANDOFF.ticket), publicKey);
+      assert.equal(payload.exp, Math.min(payload.iat + ticketSeconds, now + remaining));
+    }
+  }
 });

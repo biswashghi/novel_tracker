@@ -15,7 +15,7 @@ import { checkpointEdit, fieldEdit, planLibraryEdit } from "./library-edits.js";
 import { changedFields, novelFields } from "./library-fields.js";
 export { MAX_NOTES_LENGTH, normalizeTags, normalizeNotes, normalizeRating } from "./library-fields.js";
 import { MAX_SYNC_ID_LENGTH } from "./sync-policy.js";
-import { activeRejections, recoveryCopies, remapMutation } from "./sync-reconcile.js";
+import { activeRejections, syncReadiness, recoveryCopies, remapMutation } from "./sync-reconcile.js";
 import { canLink } from "./linked-novels.js";
 import { isWorkNavigation } from "../sites/identity.js";
 
@@ -173,7 +173,7 @@ export async function mergeSyncResult(base, result, novelIdMappings = []) {
 // Records what the linked account now holds, so a later switch back to it
 // can skip the re-upload (see prepareSyncForAccount).
 export async function markAccountSynced(state) {
-  if (state.pendingMutations.length || activeRejections(state).length) {
+  if (!syncReadiness(state).ready) {
     await saveSyncState(state);
     return state;
   }

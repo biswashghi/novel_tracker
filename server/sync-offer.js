@@ -3,55 +3,45 @@
 import { currentBinding } from "./sync-access.js";
 import { approvedBindings, supportsHandoff, digest } from "./sync-rollout.mjs";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { HANDOFF, isVerifier } from "../src/lib/sync-protocol.js";
+import { API_ROUTES } from "../src/lib/api-version.js";
+import { origin, keycloak, issuer, client, exchangeAudience, ticketSeconds, minimumValiditySeconds } from "./handoff-policy.mjs";
 import { importPKCS8, SignJWT } from "jose";
-const origin = "https://api.novel.bghimire.com";
-const audience = origin + "/better-auth/extension/exchange";
-const kc = "https://auth.novel.bghimire.com/realms/novel-tracker";
-const protocol = "owner-v1";
-const challengePattern = /^[\w-]{43}$/;
-const ticketLifetimeSeconds = 45;
-const minimumValiditySeconds = 5;
+export { readConfiguration } from "./sync-configuration.mjs";
 
-const offerHeader = "x-novel-tracker-sync-auth";
+function supportsRequest(req) {
+  return req.routeOptions.url === API_ROUTES.pullSync && req.method === "GET" && req.userSubject &&
+    supportsHandoff(req.apiClientVersion, req.apiClientPlatform);
+}
 
-export async function enrollment(database, config, sourceIssuer = kc) {
+function eligible(claims, source, provider, now) {
+  return claims?.iss === source && claims.typ === "Bearer" && claims.azp === "novel-tracker-extension" &&
+    claims.sid && (!claims.provider || claims.provider === provider) && claims.exp > now + minimumValiditySeconds;
+}
+
+export async function enrollment(database, config, sourceIssuer = keycloak) {
   if (!config?.writes || !config.enrollment) return async () => {};
   const approved = approvedBindings(config);
   const signer = await importPKCS8(config.signer, "ES256");
   return async (req, reply) => {
-    if (
-      !supportsHandoff(req.apiClientVersion, req.apiClientPlatform) ||
-      req.routeOptions.url !== "/v1/sync" ||
-      req.method !== "GET" ||
-      !req.userSubject
-    )
-      return;
+    if (!supportsRequest(req)) return;
     const binding = approved(req.userSubject);
     if (!binding) return;
     const { provider } = binding;
     const claims = req.verifiedSync;
-    if (claims?.iss === origin + "/better-auth") {
-      if (req.headers[offerHeader] === "committed") console.info("Extension confirmed sync session");
+    if (claims?.iss === issuer) {
+      if (req.headers[HANDOFF.offer] === HANDOFF.committed) console.info("Sync commit notice received");
       return;
     }
     const now = Math.floor(Date.now() / 1000);
-    if (
-      claims?.iss !== sourceIssuer ||
-      claims.typ !== "Bearer" ||
-      claims.azp !== "novel-tracker-extension" ||
-      !claims.sid ||
-      (claims.provider && claims.provider !== provider) ||
-      !(claims.exp > now + minimumValiditySeconds)
-    )
-      return;
-    const challenge = req.headers["x-novel-tracker-challenge"];
+    if (!eligible(claims, sourceIssuer, provider, now)) return;
+    const challenge = req.headers[HANDOFF.challenge];
     reply.header("cache-control", "private, no-store");
     if (!challenge) {
-      reply.header(offerHeader, protocol);
+      reply.header(HANDOFF.offer, HANDOFF.protocol);
       return;
     }
-    if (!challengePattern.test(challenge)) return;
+    if (!isVerifier(challenge)) return;
     const upstream = await currentBinding(database, req.userSubject, binding);
     if (!upstream) return;
     const { rows } = await database.query(
@@ -69,25 +59,16 @@ export async function enrollment(database, config, sourceIssuer = kc) {
       platform: req.apiClientPlatform,
       version: req.apiClientVersion,
       challenge,
-      client_id: "novel-tracker-owner",
+      client_id: client,
     })
       .setProtectedHeader({ alg: "ES256", typ: "nt-sync-exchange+jwt" })
       .setIssuer(origin)
-      .setAudience(audience)
+      .setAudience(exchangeAudience)
       .setSubject(req.userSubject)
       .setJti(randomUUID())
       .setIssuedAt(now)
-      .setExpirationTime(Math.min(claims.exp, now + ticketLifetimeSeconds))
+      .setExpirationTime(Math.min(claims.exp, now + ticketSeconds))
       .sign(signer);
-    reply.header("x-novel-tracker-ticket", ticket);
-  };
-}
-export function readConfiguration() {
-  if (process.env.NT_MIGRATION !== "approved-v1") return null;
-  const config = JSON.parse(readFileSync("/run/nt-pilot/enroll.json", "utf8"));
-  return {
-    ...config,
-    writes: process.env.NT_OWNER_SYNC === "read-write",
-    enrollment: process.env.NT_SYNC_INVITES === "enabled",
+    reply.header(HANDOFF.ticket, ticket);
   };
 }

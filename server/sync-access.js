@@ -2,9 +2,17 @@ import { createRemoteJWKSet, decodeJwt, jwtVerify } from "jose";
 import { API_ROUTES } from "../src/lib/api-version.js";
 import { approvedBindings } from "./sync-rollout.mjs";
 
-const audience = "https://api.novel.bghimire.com";
-const issuer = audience + "/better-auth";
-const client = "novel-tracker-owner";
+import { issuer, client, accessPolicy } from "./handoff-policy.mjs";
+export class VerificationUnavailable extends Error {}
+
+async function dependency(operation) {
+  try {
+    return await operation();
+  } catch {
+    throw new VerificationUnavailable();
+  }
+}
+
 const jwksTimeoutMs = 3000;
 
 function requireAccess(ok) {
@@ -30,7 +38,7 @@ export async function currentBinding(database, subject, binding) {
 
 export function syncVerifier({ database, jwks, issuer: legacy, audience: legacyAudience }, config, keys) {
   const original = (token) => jwtVerify(token, jwks, { issuer: legacy, audience: legacyAudience });
-  if (!config) return original;
+  if (!config || config.operation === "disabled") return original;
   const approved = approvedBindings(config);
   const signingKeys = keys ?? createRemoteJWKSet(new URL(issuer + "/jwks"), { timeoutDuration: jwksTimeoutMs });
   return async (token, request) => {
@@ -40,18 +48,13 @@ export function syncVerifier({ database, jwks, issuer: legacy, audience: legacyA
       (path === API_ROUTES.pullSync && request.method === "GET") ||
         (config.writes === true && path === API_ROUTES.pushMutations && request.method === "POST"),
     );
-    const verified = await jwtVerify(token, signingKeys, {
-      issuer,
-      audience,
-      algorithms: ["RS256"],
-      typ: "at+jwt",
-      requiredClaims: ["sub", "exp", "iat", "sid", "client_id"],
-      maxTokenAge: "5m",
-    });
+    const resolve = typeof signingKeys === "function"
+      ? (...args) => dependency(() => signingKeys(...args)) : signingKeys;
+    const verified = await jwtVerify(token, resolve, accessPolicy);
     const { sub, sid, client_id } = verified.payload;
     const binding = approved(sub);
     requireAccess(binding && client_id === client && typeof sid === "string" && sid);
-    requireAccess(await currentBinding(database, sub, binding));
+    requireAccess(await dependency(() => currentBinding(database, sub, binding)));
     return verified;
   };
 }

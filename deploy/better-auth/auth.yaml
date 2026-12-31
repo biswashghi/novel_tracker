@@ -1,9 +1,73 @@
-# The issuer keeps only the public verification key. Import approval is
-# deliberately absent on a normal serving container.
 services:
-  auth:
+  db:
+    image: postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_buffers=16MB", "-c", "max_connections=12", "-c", "work_mem=1MB", "-c", "maintenance_work_mem=16MB"]
+    mem_limit: 160m
+    cpus: 0.4
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin
+      POSTGRES_DB: better_auth
     volumes:
-      - ./pilot/browser/handoff.mjs:/srv/pilot/handoff.mjs:ro
-      - ./pilot/browser/bridge.mjs:/srv/pilot/bridge.mjs:ro
-      - ./pilot/browser/sync-rollout.mjs:/server/sync-rollout.mjs:ro
-      - ./pilot/browser/import.mjs:/srv/pilot/import-identities.mjs:ro
+      - data:/var/lib/postgresql/data
+      - ./lab/init-db.sh:/docker-entrypoint-initdb.d/10-bootstrap.sh:ro
+    secrets: [admin, runtime]
+    networks:
+      private:
+        aliases: [nt-ba-db]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "better_auth"]
+      interval: 10s
+      start_interval: 2s
+      start_period: 30s
+      timeout: 4s
+      retries: 5
+    logging: &logs
+      driver: json-file
+      options: {max-size: "4m", max-file: "2"}
+  auth:
+    image: ${BA_ISSUER_IMAGE:?set the immutable issuer image digest}
+    restart: unless-stopped
+    command: ["node", "--max-old-space-size=112", "service.mjs"]
+    working_dir: /app/deploy/better-auth
+    environment: {NODE_ENV: production, NT_SYNC_DIRECTORY: /run/nt-sync}
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    pids_limit: 64
+    mem_limit: 224m
+    cpus: 0.5
+    volumes:
+      - ${BA_SECRET_DIR:?set the secret directory}/sync/rollout.json:/run/nt-sync/rollout.json:ro
+    secrets: [runtime, auth]
+    networks:
+      private:
+      edge:
+        aliases: [novel-better-auth]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/better-auth/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 30s
+      start_period: 30s
+      start_interval: 3s
+      timeout: 6s
+      retries: 4
+    logging: *logs
+networks:
+  private: {internal: true}
+  edge:
+    name: ${BA_EDGE_NETWORK:?set the existing edge network}
+    external: true
+volumes:
+  data:
+secrets:
+  auth:
+    file: ${BA_SECRET_DIR:?set the secret directory}/auth
+  runtime:
+    file: ${BA_SECRET_DIR:?set the secret directory}/runtime
+  admin:
+    file: ${BA_SECRET_DIR:?set the secret directory}/admin

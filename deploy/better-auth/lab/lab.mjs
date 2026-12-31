@@ -1,19 +1,18 @@
 // Disposable localhost stack only. No installed browser profile or production credentials.
 import { createServer } from "node:http";
-import { bindingFor } from "../../../server/sync-rollout.mjs";
+import { configuration } from "../../../server/sync-configuration.mjs";
+import { retirementSender, drainRetirements } from "../../../server/sync-retirement.js";
+import { deleteSyncData } from "../../../server/delete-sync-data.js";
+import { bindingFor, importPlan } from "../../../server/sync-rollout.mjs";
 import { spawn, execFileSync } from "node:child_process";
-import { cpSync, readFileSync, writeFileSync, mkdtempSync, symlinkSync, rmSync } from "node:fs";
+import { cpSync, readFileSync, mkdtempSync, symlinkSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { createRemoteJWKSet, generateKeyPair, jwtVerify, exportPKCS8, exportSPKI } from "jose";
 import pg from "pg";
-import { betterAuth } from "better-auth";
-import { jwt } from "better-auth/plugins";
-import { oauthProvider } from "@better-auth/oauth-provider";
-import { registerClient } from "../bridge.mjs";
-import { getMigrations } from "better-auth/db/migration";
+import { initializeIssuer } from "../runtime.mjs";
 import { importIdentities } from "../import.mjs";
 import { testEngines } from "./engines.mjs";
 import { build, runBrowser } from "./browser.mjs";
@@ -21,7 +20,7 @@ import { build, runBrowser } from "./browser.mjs";
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const dir = process.env.BA_SECRET_DIR;
 const read = (name) => readFileSync(join(dir, name), "utf8").trim();
-import { extensionPlugin, extensionHandoff } from "../handoff.mjs";
+import { extensionHandoff } from "../handoff.mjs";
 const root = mkdtempSync(join(tmpdir(), "nt-lab-"));
 const origin = "https://api.novel.bghimire.com",
   issuer = origin + "/better-auth";
@@ -83,86 +82,78 @@ try {
       provider,
       email: user.email,
       subject: check.sub,
-      upstream: "fixture-" + provider,
+      upstream: 'fixture-雪-"\\-' + provider,
       created: Date.now(),
     };
     entries.push(entry);
     seeds.set(provider, seed);
   }
   stage = "import";
-  const options = {
-    baseURL: origin,
-    basePath: "/better-auth",
-    secret,
-    database: db,
-    telemetry: { enabled: false },
-    logger: { disabled: true },
-    advanced: { useSecureCookies: true, cookiePrefix: "nt_ba" },
-    plugins: [
-      extensionPlugin,
-      jwt({ jwt: { issuer }, jwks: { keyPairConfig: { alg: "RS256" } } }),
-      oauthProvider({
-        loginPage: "/disabled",
-        consentPage: "/disabled",
-        resources: [origin],
-        scopes: ["openid", "profile", "email", "offline_access"],
-        accessTokenExpiresIn: 300,
-        enforcePerClientResources: true,
-      }),
-    ],
-  };
-  await (await getMigrations(options)).runMigrations();
-  const auth = betterAuth(options);
+  const auth = await initializeIssuer(db, secret);
   const extra = { ...entries[0], subject: "unused", email: "extra@example.org", upstream: "other-google" };
+  const approved = importPlan(entries);
+  const apply = rows => importIdentities(db, rows, importPlan(rows));
   assert.equal((await importIdentities(db, [...entries, extra])).newBindings, 3);
-  assert.equal((await importIdentities(db, entries, true)).newBindings, 2);
-  assert.equal((await importIdentities(db, entries)).existing, 2);
-  await assert.rejects(importIdentities(db, [{ ...extra, email: entries[0].email }], true));
-  assert.equal((await importIdentities(db, [...entries, extra], true)).newBindings, 1);
+  await assert.rejects(importIdentities(db, entries, true));
+  for (const drift of [{email:"changed@example.org"}, {created: 1}, {upstream:"changed"}]) {
+    await assert.rejects(importIdentities(db, [{...entries[0], ...drift}, entries[1]], approved));
+  }
+  assert.equal((await importIdentities(db, entries, approved)).newBindings, 2);
+  assert.equal((await apply(entries)).existing, 2);
+  const busy = await db.connect();
+  try {
+    const conflict = {...extra, subject:"collision", upstream:"collision", email: entries[0].email};
+    await assert.rejects(apply([extra, conflict]));
+    assert.equal((await importIdentities(db, [extra])).newBindings, 1);
+  } finally { busy.release(); }
+  assert.equal((await apply([...entries, extra])).newBindings, 1);
   assert.equal((await importIdentities(db, [...entries, extra])).existing, 3);
   console.log("Idempotent multi-reader import, dry run and collision refusal passed");
-  await registerClient(auth);
   const jwks = await (await auth.handler(new Request(issuer + "/jwks"))).json();
   assert.ok(jwks.keys[0].n && !jwks.keys[0].d);
   stage = "isolated sync API";
   const cfg = { mode: "approved-v1", bindings: entries.map(bindingFor), verify: await exportSPKI(publicKey) };
+  const manifest = { operation: "enroll", cohort: {mode: cfg.mode, bindings: cfg.bindings}, verify: cfg.verify };
+  const signer = await exportPKCS8(privateKey);
+  const issuerConfig = configuration(manifest);
+  const offline = await extensionHandoff(auth, { connect: async () => { throw Error("offline"); } }, issuerConfig);
+  const refresh = {
+    url: "/better-auth/extension/refresh", method: "POST",
+    headers: {"content-type":"application/x-www-form-urlencoded", "x-novel-tracker-client-version":"1.8.3",
+      "x-novel-tracker-client-platform":"chrome", "x-novel-tracker-api-version":"1"},
+    async *[Symbol.asyncIterator]() { yield "client_id=novel-tracker-owner&refresh_token=missing"; }
+  };
+  const result = async handler => {
+    let outcome;
+    await handler(refresh, (status, body) => { outcome = [status, JSON.parse(body).error]; });
+    return outcome;
+  };
+  assert.deepEqual(await result(offline), [503, "unavailable"]);
+  assert.deepEqual(await result(await extensionHandoff(auth, db, issuerConfig)), [403, "invalid_grant"]);
+  assert.deepEqual(await result(await extensionHandoff(auth, db,
+    configuration({...manifest, operation:"disabled"}))), [503, "unavailable"]);
+  console.log("Issuer distinguishes database outage, disabled service and expired grant");
   for (const e of entries) {
     await admin.query(
       "INSERT INTO federated_identity (identity_provider,user_id,realm_id,federated_user_id,federated_username) SELECT $1,id,realm_id,$2,username FROM user_entity WHERE id=$3",
       [e.provider, e.upstream, e.subject],
     );
   }
-  cpSync(join(repo, "server"), join(root, "server"), { recursive: true });
-  const entrypoint = join(root, "server/index.js");
-  const source = readFileSync(entrypoint, "utf8")
-    .replace('host: "0.0.0.0"', 'host: "127.0.0.1"')
-    .replace("const rollout = readConfiguration();", "const rollout = JSON.parse(process.env.TESTCFG);")
-    .replace("jwks, issuer, audience }, rollout);", "jwks, issuer, audience }, rollout, localKeys);")
-    .replace(
-      "await offer(request, reply);",
-      'await offer(request, reply);if(request.verifiedSync?.iss?.endsWith("/better-auth") && request.method==="POST")console.error("fixture-write")',
-    );
-  writeFileSync(
-    entrypoint,
-    `import {createLocalJWKSet} from "jose";
-const localKeys=createLocalJWKSet(${JSON.stringify(jwks)});
-` + source,
-  );
   let writes = 0;
-  apiProcess = spawn(process.execPath, ["server/index.js"], {
-    cwd: root,
-    stdio: ["ignore", "ignore", "pipe"],
+  apiProcess = spawn(process.execPath, ["deploy/better-auth/lab/api.mjs"], {
+    cwd: repo,
+    stdio: ["ignore", "ignore", "pipe", "ipc"],
     env: {
       PATH: process.env.PATH,
       PORT: "8792",
       KEYCLOAK_AUDIENCE: "novel-tracker-api",
       KEYCLOAK_ISSUER: kc,
-      TESTCFG: JSON.stringify({ ...cfg, enrollment: true, writes: true, signer: await exportPKCS8(privateKey) }),
+      TESTCFG: JSON.stringify({ manifest, signer, jwks }),
       DATABASE_URL: "postgres://postgres:" + read("admin") + "@127.0.0.1:18892/postgres",
     },
   });
+  apiProcess.on("message", msg => { if (msg.event === "verified-write") writes++; });
   apiProcess.stderr.on("data", (data) => {
-    if (data.toString().includes("fixture-write")) writes++;
     const msg = data.toString().match(/(Error|SyntaxError|TypeError): [^\n]+/);
     if (msg)
       console.error(
@@ -185,6 +176,8 @@ const localKeys=createLocalJWKSet(${JSON.stringify(jwks)});
     await sleep(150);
   }
   assert.ok(apiProcess.exitCode === null && (await fetch(api + "/ready")).ok);
+  const ready = await (await fetch(api + "/ready")).json();
+  assert.equal(ready.syncRevision, issuerConfig.revision);
   const outside = await fetch(kc + "/protocol/openid-connect/token", {
     method: "POST",
     redirect: "error",
@@ -217,7 +210,7 @@ const localKeys=createLocalJWKSet(${JSON.stringify(jwks)});
   await testAccess(seeds.get("apple").access_token, "1.8.2", "firefox");
   await testAccess(seeds.get("google").access_token, "1.8.1", "chrome");
   console.log("No invitation for outside account, 1.8.2 Firefox or older Chrome");
-  const route = await extensionHandoff(auth, db, cfg);
+  const route = await extensionHandoff(auth, db, issuerConfig);
   local = createServer(async (req, res) => {
     if (req.headers.origin && allowed.has(req.headers.origin)) {
       res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
@@ -243,14 +236,20 @@ const localKeys=createLocalJWKSet(${JSON.stringify(jwks)});
     local.listen(18894, "127.0.0.1", resolve);
   });
   const cursors = new Map();
-  for (const phase of ["seed", "upgrade", "restart"]) {
+  for (const phase of ["seed", "pilot", "upgrade", "restart"]) {
     stage = phase;
+    if (phase === "pilot") {
+      const archive = execFileSync("git", ["archive", "366f683", "src", "scripts", "package.json"],
+        { cwd: repo, maxBuffer: 64 * 1024 * 1024 });
+      execFileSync("tar", ["-xf", "-"], { cwd: root, input: archive });
+    }
     if (phase === "upgrade") {
       for (const part of ["src", "scripts", "package.json"])
         cpSync(join(repo, part), join(root, part), { recursive: true });
     }
-    if (phase !== "restart") build(root, phase === "upgrade");
+    if (phase !== "restart") build(root, {seed:"1.8.1.2",pilot:"1.8.2",upgrade:"1.8.3"}[phase]);
     for (const e of entries) {
+      if (phase === "pilot" && e.provider === "apple") continue;
       const cursor = await runBrowser(
         root,
         e.provider,
@@ -271,13 +270,43 @@ const localKeys=createLocalJWKSet(${JSON.stringify(jwks)});
   );
   assert.equal(writes, 2);
   stage = "Firefox and WebKit transport";
-  await testEngines(repo, entries, seeds, join(root, "engine-home"));
+  cpSync(join(repo, "safari-native/app-bridge.js"), join(root, "safari-native/app-bridge.js"));
+  for (const target of ["firefox", "safari"]) {
+    execFileSync(process.execPath, ["scripts/build.mjs", "--target=" + target], { cwd: root });
+  }
+  await testEngines(root, entries, seeds, join(root, "engine-home"));
   assert.equal(writes, 8);
   assert.equal(
     (await db.query("SELECT count(*) n FROM ba.extension_handoff WHERE refresh_hash IS NULL")).rows[0].n,
     "6",
   );
   console.log("Both fixtures passed upgrade, browser restart, refresh and write");
+  stage = "retirement";
+  const subject = entries[0].subject;
+  const count = async (pool, table) => Number((await pool.query("SELECT count(*) n FROM " + table)).rows[0].n);
+  const users = 'ba."user"';
+  await deleteSyncData(admin, extra.subject, { retireSync: true });
+  await assert.rejects(deleteSyncData(admin, subject, { retireSync: true, deleteIdentity: async () => { throw Error("offline"); } }));
+  assert.equal(await count(admin, "sync_retirements"), 0);
+  assert.equal(await count(admin, "sync_states"), 2);
+  await deleteSyncData(admin, subject, { retireSync: true, deleteIdentity: async () => {} });
+  assert.equal(await count(admin, "sync_states"), 1);
+  await assert.rejects(drainRetirements(admin, async () => { throw Error("offline"); }));
+  assert.equal(await count(admin, "sync_retirements"), 1);
+  assert.equal(await count(db, users), 3);
+  await admin.query("UPDATE sync_retirements SET retry_at=now()");
+  const send = retirementSender(configuration(manifest, signer), "1.8.3",
+    (url, init) => fetch("http://127.0.0.1:18894" + new URL(url).pathname, init));
+  await drainRetirements(admin, await send);
+  assert.equal(await count(admin, "sync_retirements"), 0);
+  assert.equal(await count(db, users), 2);
+  assert.equal(await count(db, "ba.account"), 2);
+  assert.equal(await count(db, "ba.extension_handoff WHERE provider='google'"), 0);
+  await assert.rejects(apply(entries));
+  assert.equal((await apply([{...entries[0], subject:"new-subject"}])).newBindings, 1);
+  await (await send)(approved.bindings[0].subjectHash);
+  assert.equal(await count(db, users), 3);
+  console.log("Reset, rollback, offline retirement, retry, stale import and re-registration passed");
 } catch (e) {
   console.error(
     "Lab stopped",

@@ -1,0 +1,15 @@
+**
+!package.json
+!deploy/
+!deploy/better-auth/
+!deploy/better-auth/package*.json
+!deploy/better-auth/*.mjs
+!deploy/better-auth/migrations/*.sql
+!server/
+!server/handoff-policy.mjs
+!server/migrations.js
+!server/sync-rollout.mjs
+!server/sync-configuration.mjs
+!src/lib/config.js
+!src/lib/api-version.js
+!src/lib/sync-protocol.js
