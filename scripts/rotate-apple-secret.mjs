@@ -33,13 +33,9 @@ export function appleProvider(appleConfig, clientSecret) {
     storeToken: true,
     addReadTokenRoleOnCreate: true,
     linkOnly: false,
-    // The stock flow is correct here. Its duplicate-account check looks users up
-    // by email only when the realm forbids duplicate emails; because
-    // configure-keycloak.sh allows them, an Apple sign-in whose address matches
-    // an existing Google account creates a separate user instead of
-    // interrupting with "account already exists" — which is both the intended
-    // product behaviour and unusable inside an extension popup.
-    firstBrokerLoginFlowAlias: "first broker login",
+    // Inherit the realm's first-login policy for new providers. When rotating
+    // an existing provider, preserve any explicit first-login flow via the
+    // previous representation. Resetting it can reopen legacy registration.
     config: {
       issuer: APPLE_ISSUER,
       // The Apple provider handles Apple's form_post callback and the one-time

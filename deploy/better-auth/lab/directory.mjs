@@ -15,6 +15,7 @@ import { firefoxIdentity } from "./firefox.mjs";
 import { loginFixture } from "./login.mjs";
 
 export async function exerciseDirectory({ root, auth, db, admin, signer, manifest, extra, secret, jwks, useTransport }) {
+  const google = { provider:"google", upstream:"new-google", email:"new-google@example.org" };
   const apple = { provider:"apple", upstream:"new-apple", email:"new-apple@example.org" };
   const config = configuration({ ...manifest, directory:true, enrollmentPlatforms:SYNC_PLATFORMS,
     cohort:{mode:"imported-v1"}, registration:{legacyCreationStopped:true, reserved:[providerKey("apple","held")]} });
@@ -36,6 +37,7 @@ export async function exerciseDirectory({ root, auth, db, admin, signer, manifes
   await assert.rejects(directory.resolve("apple", { upstream:"held", email:apple.email, verified:true }));
   await assert.rejects(directory.resolve("apple", { ...apple, verified:false }));
   await assert.rejects(directory.resolve("google", { upstream:"collision", email:extra.email, verified:true }));
+
   const fixture = await loginFixture(auth, db, config, secret, [extra, apple]);
   useTransport(fixture, await extensionHandoff(auth, db, config, fixture.login));
   await firefoxIdentity(root,fixture.authorize);
@@ -53,7 +55,9 @@ export async function exerciseDirectory({ root, auth, db, admin, signer, manifes
     return { rows:[] };
   } } }, api, createLocalJWKSet(jwks));
   const request = { method:"GET", routeOptions:{url:"/v1/sync"} };
-  for (const entry of [extra, apple]) {
+  for (const entry of [extra, google, apple]) {
+    const provider = entry === google ? await loginFixture(auth, db, config, secret, [google]) : fixture;
+    useTransport(provider, await extensionHandoff(auth, db, config, provider.login));
     const info = { version:"1.8.3", platform:"firefox" };
     async function post(action, fields) {
       const response = await send(issuer + "/extension/" + action, { method:"POST",
@@ -68,7 +72,7 @@ export async function exerciseDirectory({ root, auth, db, admin, signer, manifes
       const code_verifier = "a".repeat(43);
       const start = await post("login-start", {provider:entry.provider, redirect_uri:redirect,
         state:"s".repeat(43), code_challenge:digest(code_verifier,"base64url")});
-      const callback = await fixture.authorize(issuer + "/authorize?request=" + start.request);
+      const callback = await provider.authorize(issuer + "/authorize?request=" + start.request);
       assert.equal(callback.split("?")[0],redirect);
       const code = new URL(callback).searchParams.get("code");
       return post("login", { code, code_verifier });
@@ -88,12 +92,14 @@ export async function exerciseDirectory({ root, auth, db, admin, signer, manifes
     const { payload } = await verify(tokens.access_token, request);
     assert.equal(payload.provider,entry.provider);
     assert.equal(payload.sub,owner);
-    assert.equal(request.directoryIdentity.local, entry === apple);
+    assert.equal(request.directoryIdentity.local, entry !== extra);
     if (entry === extra) assert.equal(payload.sub,extra.subject);
     else {
       assert.match(payload.sub,/^ba-/);
       assert.equal((await lookup(payload.sub)).eligible,false);
-      assert.equal((await directory.resolve("apple", apple)).id,payload.sub);
+      assert.equal((await directory.resolve(entry.provider, entry)).id,payload.sub);
+    }
+    if (entry === apple) {
       await (await appleRevoker(api,info.version,send))(digest(payload.sub));
       assert.equal(fixture.revoked(),1);
     }
@@ -104,12 +110,12 @@ export async function exerciseDirectory({ root, auth, db, admin, signer, manifes
     await db.query("DELETE FROM ba.disabled_subjects WHERE subject_hash=$1",[digest(payload.sub)]);
     await post("end", {refresh_token:rotated.refresh_token});
     await assert.rejects(verify(rotated.access_token, request), /denied/);
-    if (entry === apple) {
+    if (entry !== extra) {
       await deleteSyncData(admin,payload.sub,{localAccount:true,retireSync:true});
       assert.equal((await admin.query("SELECT 1 FROM sync_retirements")).rowCount,1);
       await drainRetirements(admin,await retirementSender(api,info.version,send));
       assert.equal(await directory.bySubject(payload.sub),null);
     }
   }
-  console.log("Reviewed Safari, iOS and Firefox login, new Apple registration, disable, refresh, logout, revocation and retirement passed");
+  console.log("Reviewed Safari, iOS and Firefox login, new Google and Apple registration, disable, refresh, logout, revocation and retirement passed");
 }

@@ -14,7 +14,7 @@ test("Apple provisioning uses the POST-capable provider and keeps revocation set
   assert.equal(provider.enabled, true);
   assert.equal(provider.storeToken, true);
   assert.equal(provider.addReadTokenRoleOnCreate, true);
-  assert.equal(provider.firstBrokerLoginFlowAlias, "first broker login");
+  assert.equal(provider.firstBrokerLoginFlowAlias, undefined);
   assert.equal(provider.config.teamId, "TEAM123456");
   assert.equal(provider.config.keyId, "KEY1234567");
   assert.equal(provider.config.clientId, "app.noveltracker.signin");
@@ -100,4 +100,23 @@ test("a failed Apple creation leaves no generic fallback and can be retried", as
   };
   await assert.rejects(upsertAppleProvider(admin, config, "signed-jwt", "admin-token", request), /Migrating.*failed \(500\)/);
   assert.deepEqual(calls, ["GET", "GET", "DELETE", "POST"]);
+});
+
+test("rotating Apple credentials preserves the registration policy after cutover", async () => {
+  for (const flow of [undefined, "nt-existing-links-only"]) {
+    const existing = { alias: "apple", providerId: "apple", config: { clientSecret: "old" } };
+    if (flow) existing.firstBrokerLoginFlowAlias = flow;
+    let update;
+    const result = await upsertAppleProvider(admin, config, "new", "admin-token", async (url, options) => {
+      if (url.endsWith("/providers/apple")) return json({ id: "apple" });
+      assert.ok(url.endsWith("/instances/apple"));
+      if (!options.method) return json(existing);
+      assert.equal(options.method, "PUT");
+      update = JSON.parse(options.body);
+      return new Response(null, { status: 204 });
+    });
+    assert.equal(result, "Refreshed");
+    assert.equal(update.firstBrokerLoginFlowAlias, flow);
+    assert.equal(update.config.clientSecret, "new");
+  }
 });

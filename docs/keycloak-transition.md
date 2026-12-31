@@ -8,7 +8,7 @@ Chrome 1.8.2 can adopt a secondary sync credential. Version 1.8.3 on Chrome, Fir
 
 Use the [signed-client checks](../deploy/better-auth/README.md#apple-release-checks) before approving the four-store release. Test Safari with a large local history. If a previous account switch ran out of storage, confirm the local owner before continuing. Never approve a real cross-account merge to test a migration.
 
-Use the [directory runbook](../deploy/better-auth/README.md#optional-browser-directory) to expand from the reviewed pilot to verified imports. Reconcile provider links, disablement, deletions and all exceptions first. Keep new registration off in Better Auth while Keycloak can create accounts. New users, unimported identities, older clients and Kindle still require Keycloak. Reconcile later registrations before importing them. Keep the issuer available in verify-only mode if enrollment must pause.
+Use the [directory runbook](../deploy/better-auth/README.md#optional-browser-directory) to expand from the reviewed pilot to verified imports. Reconcile provider links, disablement, deletions and all exceptions first. Keep new registration off in Better Auth while Keycloak can create accounts. At cutover, [stop first broker logins](../deploy/better-auth/README.md#registration-cutover) and reconcile any intervening registrations. After cutover only Better Auth creates new accounts. Existing linked users can still use Keycloak on older clients and Kindle. A new account requires 1.8.3 and cannot sign in on a Keycloak-only client. Keep the issuer available in verify-only mode if enrollment must pause.
 
 ## Sequence and exit criteria
 
