@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
@@ -16,11 +15,9 @@ export async function withReaderScan(sites, scan) {
     "compose", "-p", project, "-f", "compose.kindle-scan.yml", ...args
   ], { env, timeout: 90000 });
 
-  // Send only this fixed module as code. Public fixture data goes over
-  // stdin, and no checkout or host directory is mounted in the container.
-  const script = await readFile(new URL("./kindle-probe.mjs", import.meta.url), "utf8");
+  // The image contains the same probe used by the VPS deployment check.
   async function probe(novel) {
-    const job = compose("exec", "-T", "-w", "/app/scripts", "renderer", "node", "--input-type=module", "-e", script);
+    const job = compose("exec", "-T", "renderer", "node", "server/kindle/probe.js", "sample");
     job.child.stdin.on("error", () => {}); // execFile reports container failures
     job.child.stdin.end(JSON.stringify({ url: novel.url, label: novel.lastReadChapterLabel }));
     const { stdout } = await job;

@@ -13,6 +13,16 @@ Production deploys only on a manual run of the *Novel Tracker API* workflow
 (Actions → *Run workflow* on `main`), approved through the `production`
 GitHub environment. The run refuses to deploy a commit whose push build did
 not succeed, resolves that push's image digest, and never rebuilds.
+Before updating services, the VPS compares reader settings in the previous
+and candidate API images under the deployment lock. It runs the
+[Kindle checks](kindle.md#reader-compatibility) in a temporary
+`novel-tracker-kindle-scan` Compose project with its own renderer and proxy.
+The candidate image supplies the public samples and host allowlist.
+The check has no library or database access. A first install checks all
+configured readers. An existing install requires its previous image locally.
+If activation fails, check the workflow summary. Retry transient failures
+or keep the affected adapter at `kindleReader: { enabled: false }` until fixed.
+
 Deployment updates only the `novel-tracker`
 Compose project and `/opt/shared-caddy/apps/novel-tracker.caddy`; it never recreates
 the proxy. It waits for Keycloak, configures the API audience mapper, repairs the
