@@ -26,7 +26,7 @@ Both primary and handed-off credentials use the same client and route permission
 
 ## Optional browser directory
 
-The deployed owner configuration does not enable this mode. A browser-wide release uses `"cohort": { "mode": "imported-v1" }`, `"directory": true`, `"interactive": true` and `"enrollmentPlatforms": ["chrome", "firefox"]`. Keep the existing verification key. Do not include a subjects or bindings list. A smaller rollout can still use `approved-v1`. The same release matrix applies.
+A four-platform release uses `"cohort": { "mode": "imported-v1" }`, `"directory": true`, `"interactive": true` and `"enrollmentPlatforms": ["chrome", "firefox", "safari", "safari-ios-app"]`. Keep the existing verification key. Do not include a subjects or bindings list. A smaller rollout can still use `approved-v1`. The same release matrix applies.
 
 1. Start the issuer with the new schema while keeping the prior enrollment policy. Back up both databases and review the private import plan. Resolve or hold conflicting links and unlinked records. Apply the reviewed import to all eligible accounts, including existing pilot users. A dry run leaves the directory unchanged.
 2. Check that every imported account has exactly one matching provider pin in `ba.imported_identities`. Only a committed import can write that pin. Existing rows with missing pins, changed upstream IDs, disabled accounts and retired subjects cannot enroll. Keep new registration off during legacy creation.

@@ -2,9 +2,13 @@
 
 **End state.** Better Auth is the only issuer for Google, Apple and the Kindle device flow. One extension client supports login, refresh, sync, chapter lookup and account actions. The API no longer reads Keycloak tables, contacts the broker or needs its keys. A reader keeps the existing opaque subject and all data attached to it. No library export, copy, reset or re-upload is required.
 
-**Current boundary.** Production remains a two-owner Chrome trial. PR 143 includes an opt-in browser directory, paired Safari and iOS enrollment and separate registration controls. The Apple uploads for 1.8.3 remain on hold pending [signed-client checks](../deploy/better-auth/README.md#apple-release-checks). Neither is enabled by the existing manifest. A successful silent handoff on 1.8.2 gives Chrome a secondary sync grant. It does not replace that version’s login UI. In the 1.8.3 owner pilot, a returning approved profile can go directly through Better Auth after logout. New profiles with no routing hint, unapproved readers, old versions and Kindle still use Keycloak. Existing API verification still checks the Keycloak identity. Do not shut it down yet.
+## Browser rollout for 1.8.3
 
-**Before expanding beyond the trial.** Follow the [browser directory runbook](../deploy/better-auth/README.md#optional-browser-directory). Exercise the actual store clients, verify administrative disable and relink handling, and resolve identity conflicts without merging by email. Keep registration off during coexistence with independent legacy creation. Keep the Apple distribution jobs on hold. The 1.8.3 release plan holds iOS and macOS uploads, including TestFlight. Browser-wide enrollment uses the reviewed import ledger and needs no separate account list.
+Chrome 1.8.2 can adopt a secondary sync credential. Version 1.8.3 on Chrome, Firefox, macOS and iOS can promote a verified session and sign in directly on a fresh profile. Publishing a package does not grant access. Both services must agree on the signed-in user's immutable provider binding and the rollout revision.
+
+Use the [signed-client checks](../deploy/better-auth/README.md#apple-release-checks) before approving the four-store release. Test Safari with a large local history. If a previous account switch ran out of storage, confirm the local owner before continuing. Never approve a real cross-account merge to test a migration.
+
+Use the [directory runbook](../deploy/better-auth/README.md#optional-browser-directory) to expand from the reviewed pilot to verified imports. Reconcile provider links, disablement, deletions and all exceptions first. Keep new registration off in Better Auth while Keycloak can create accounts. New users, unimported identities, older clients and Kindle still require Keycloak. Reconcile later registrations before importing them. Keep the issuer available in verify-only mode if enrollment must pause.
 
 ## Sequence and exit criteria
 

@@ -1,1 +1,1 @@
-This update adds support for a gradual sync sign-in upgrade. Your current account and library stay in place while Novel Tracker verifies the new session.
+Novel Tracker now checks your account and library before upgrading your sign-in. Safari also has more room to sync large reading histories. When switching accounts, review the destination before choosing to merge libraries.
