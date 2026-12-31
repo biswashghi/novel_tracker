@@ -72,20 +72,25 @@ for (const site of SITES) {
     assert.equal(id, site.identity.work(novel.novelHomeUrl));
     const fetchImpl = async (url, options) => {
       requests.push({ url, options });
-      return new Response(body);
+      return options.headers["if-none-match"] === "stored"
+        ? new Response(null, { status: 304 })
+        : new Response(body, { headers: { etag: "stored" } });
     };
-    const { outcome, data } = await discover({ site: site.id, work_id: id, etag: "stored" }, fetchImpl);
+    const row = { site: site.id, work_id: id };
+    const { data, etag, outcome } = await discover(row, fetchImpl);
     assert.equal(outcome, "ok");
+    const refreshed = await discover({ ...row, etag, snapshot: data }, fetchImpl);
+    assert.equal(refreshed.outcome, backend.conditional ? "unchanged" : "ok");
     const cache = await checkNewChapters({ novels: [novel], fetchImpl, lookup: async () => { throw new Error("offline"); } });
-    assert.equal(requests.length, 2);
+    assert.equal(requests.length, 3);
     for (const { url, options } of requests) {
       assert.equal(url, source.publicUrl(id));
       assert.equal(options.credentials, "omit");
       assert.equal(options.redirect, "error");
       assert.ok(options.signal);
     }
-    assert.equal(requests[0].options.headers["if-none-match"], backend.conditional ? "stored" : undefined);
-    assert.deepEqual(cache.novels.test.recent, data.recent);
+    assert.equal(requests[1].options.headers["if-none-match"], backend.conditional ? "stored" : undefined);
+    assert.deepEqual(cache.novels.test.recent, refreshed.data.recent);
     assert.equal(newChapters(novel, cache.novels.test).count, 1);
     assert.equal(newChapters({ ...novel, lastReadChapterUrl: chapter(2) }, cache.novels.test), null);
     let direct = 0;

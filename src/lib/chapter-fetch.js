@@ -27,14 +27,17 @@ export async function readBody(response) {
 export async function fetchChapters(source, id, fetchImpl, previous = {}, shutdown) {
   const url = source.publicUrl(id);
   const headers = {};
-  if (source.policy.conditional && previous.etag) headers["if-none-match"] = previous.etag;
-  if (source.policy.conditional && previous.modified) headers["if-modified-since"] = previous.modified;
+  // A 304 can only refresh a snapshot that still matches this adapter.
+  const revalidate = source.policy.conditional && (previous.etag || previous.modified) &&
+    validSnapshot(previous.snapshot, source, id);
+  if (revalidate && previous.etag) headers["if-none-match"] = previous.etag;
+  if (revalidate && previous.modified) headers["if-modified-since"] = previous.modified;
   let response;
   try {
     const timeout = AbortSignal.timeout(source.policy.timeoutSeconds * 1000);
     const signal = shutdown ? AbortSignal.any([timeout, shutdown]) : timeout;
     response = await fetchImpl(url, { headers, credentials: "omit", redirect: "error", signal });
-    if (response.status === 304 && previous.snapshot) {
+    if (response.status === 304 && revalidate) {
       return { outcome: "unchanged", data: previous.snapshot, etag: previous.etag, modified: previous.modified };
     }
     if (!response.ok) {

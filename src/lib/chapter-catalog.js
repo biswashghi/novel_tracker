@@ -1,3 +1,4 @@
+import { isStorableText } from "./record-text.js";
 import { SITES } from "../sites/index.js";
 
 export const CATALOG_BATCH = 12;
@@ -21,7 +22,7 @@ export function validSnapshot(value, source, id) {
   const { keys, recent } = value || {};
   if (!Array.isArray(keys) || !keys.length || keys.length > 5000 ||
       !Array.isArray(recent) || recent.length !== Math.min(20, keys.length) ||
-      !keys.every((key) => typeof key === "string" && key.length && key.length <= 300) ||
+      !keys.every((key) => isStorableText(key) && key.length && key.length <= 300) ||
       new Set(keys).size !== keys.length) return false;
   const host = source.host.replace(/^www\./, "");
   return recent.every((chapter, index) => {
@@ -32,9 +33,9 @@ export function validSnapshot(value, source, id) {
       // never accept a recommendation for a different work on the same site.
       const work = source.identity.work(url);
       if (work && work !== id) return false;
-      return typeof url === "string" && url.length <= 2048 && link.protocol === "https:" &&
+      return isStorableText(url) && url.length <= 2048 && link.protocol === "https:" &&
         !link.username && !link.password && !link.port && link.hostname.replace(/^www\./, "") === host &&
-        typeof label === "string" && label.length <= 512 && typeof publishedAt === "string" && publishedAt.length <= 64 &&
+        isStorableText(label) && label.length <= 512 && isStorableText(publishedAt) && publishedAt.length <= 64 &&
         key === keys.at(index - recent.length) && source.identity.chapter(url) === key;
     } catch {
       return false;

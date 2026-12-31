@@ -1,6 +1,6 @@
 import { AUTH_STORAGE_KEY } from "./auth.js";
 import { getExtensionApi } from "./extension-api.js";
-import { isSnapshotUrl, MAX_BOOKMARK_TEXT } from "./library-fields.js";
+import { isSnapshotUrl, limitText } from "./library-fields.js";
 import { sendNativeMessage } from "./safari-native-messaging.js";
 
 /**
@@ -14,8 +14,8 @@ export function lastTrackedStatus(novel, source, now = new Date()) {
   if (!isSnapshotUrl(chapterUrl)) return null;
   return {
     ...(novel.id ? { novelId: novel.id } : {}),
-    title: String(novel.title || "").trim().slice(0, MAX_BOOKMARK_TEXT),
-    chapterLabel: String(novel.lastReadChapterLabel || "").trim().slice(0, MAX_BOOKMARK_TEXT),
+    title: limitText(String(novel.title || "").trim()),
+    chapterLabel: limitText(String(novel.lastReadChapterLabel || "").trim()),
     chapterUrl,
     source: source === "auto" ? "auto" : "manual",
     at: now.toISOString()

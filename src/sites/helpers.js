@@ -1,3 +1,5 @@
+import { isStorableText } from "../lib/record-text.js";
+
 // Shared by the sites' new-chapter sources (site.js). Pure functions only:
 // these run in the background, the build and the tests.
 
@@ -10,7 +12,10 @@ export function pathMatch(url, pattern) {
 }
 
 // One malformed reference must not fail the whole feed.
-const codePoint = (value) => (Number.isInteger(value) && value <= 0x10ffff ? String.fromCodePoint(value) : "\uFFFD");
+function codePoint(value) {
+  const text = Number.isInteger(value) && value > 0 && value <= 0x10ffff ? String.fromCodePoint(value) : "";
+  return text && isStorableText(text) ? text : "\uFFFD";
+}
 
 export function decodeEntities(text) {
   return String(text || "")

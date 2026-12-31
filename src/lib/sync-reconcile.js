@@ -1,5 +1,5 @@
 import { applyMutationBatch, observeClock, pickKnownFields, setById } from "./sync-core.js";
-import { fitsMutationLimit } from "./sync-policy.js";
+import { mutationPayloadProblem } from "./sync-policy.js";
 
 export function remapMutation(item, mappings) {
   const novelId = mappings.get(item.novelId) || item.novelId;
@@ -59,8 +59,7 @@ export function preflight(state) {
   const failures = [];
   const pendingMutations = [];
   for (const mutation of state.pendingMutations) {
-    const reason = blocked.has(key(mutation)) ? "missing-novel"
-      : fitsMutationLimit(mutation) ? "" : "payload-too-large";
+    const reason = blocked.has(key(mutation)) ? "missing-novel" : mutationPayloadProblem(mutation);
     if (!reason) pendingMutations.push(mutation);
     else {
       failures.push({ mutation, reason });

@@ -2,6 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { changedFields, normalizeNotes, normalizeRating, normalizeTags, novelFields } from "../src/lib/library-fields.js";
 
+test("text limits preserve complete emoji at the boundary and omit a split pair", () => {
+  assert.deepEqual(normalizeTags(["x".repeat(39) + "📚", "b".repeat(38) + "📚"]), ["x".repeat(39), "b".repeat(38) + "📚"]);
+  assert.equal(normalizeNotes("a".repeat(3999) + "📚"), "a".repeat(3999));
+});
+
 test("field normalization keeps bounds, unknown state and creation defaults", () => {
   const input = { lastReadChapterUrl: "https://www.example.test/book", title: " Book ",
     notes: "x".repeat(5000), tags: "One, one, , Two   words", rating: 7 };

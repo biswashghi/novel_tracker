@@ -38,6 +38,18 @@ function withNovel(novelId, title, state = createSyncState({ deviceId: "local-de
   }).state;
 }
 
+test("a local edit with a null character stays recoverable without blocking the next book", async () => {
+  const local = withNovel("good", "Ordinary 📚", withNovel("bad", "Imported\u0000title"));
+  const [bad, good] = local.pendingMutations;
+  const client = syncClient(async (_, { body }) => {
+    assert.deepEqual(JSON.parse(body).mutations.map(m => m.novelId), ["good"]);
+    return Response.json({ acknowledgedMutationIds: [good.mutationId] });
+  });
+  const { state } = await client.push(local);
+  assert.deepEqual(state.pendingMutations, []);
+  assert.deepEqual(state.rejectedChanges, [{ mutation: bad, reason: "invalid-mutation" }]);
+});
+
 test("push adopts canonical server state and removes acknowledged local duplicates", async () => {
   const local = withNovel("local-novel", "Novel");
   const client = syncClient(async () => Response.json({

@@ -9,7 +9,7 @@ import {
   materializeNovel,
   purgeExpiredTombstonesInPlace
 } from "../src/lib/sync-core.js";
-import { clampMutationClock, fitsMutationLimit, MAX_SYNC_ID_LENGTH } from "../src/lib/sync-policy.js";
+import { clampMutationClock, mutationPayloadProblem, MAX_SYNC_ID_LENGTH } from "../src/lib/sync-policy.js";
 export { MAX_MUTATIONS_PER_BATCH, MAX_MUTATION_JSON_BYTES } from "../src/lib/sync-policy.js";
 
 // Tombstones count: they hold their id until purged.
@@ -68,8 +68,7 @@ function structuralProblem(original) {
     !Number.isInteger(Number(original.generation)) || Number(original.generation) < 1 ||
     typeof original.payload !== "object" || original.payload === null
   ) return "invalid-mutation";
-  if (!fitsMutationLimit(original)) return "payload-too-large";
-  return "";
+  return mutationPayloadProblem(original);
 }
 
 const mappingKey = (deviceId, novelId) => `${deviceId}\u0000${novelId}`;
