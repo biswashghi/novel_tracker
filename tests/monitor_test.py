@@ -19,6 +19,9 @@ if "--compose" in sys.argv:
     PROBES = {key: service.get("healthcheck") for key, service in SERVICES.items()}
 
     class ProbeTest(unittest.TestCase):
+        def test_monitor_covers_the_production_stack(self):
+            self.assertEqual(set(monitor.SERVICES), set(SERVICES))
+
         def test_reader_isolation(self):
             api = SERVICES["api"]
             self.assertEqual(api["environment"]["KINDLE_READER_ENABLED"], "1")
@@ -104,6 +107,8 @@ class MonitorTest(unittest.TestCase):
             first, previous = monitor.snapshot(now, {})
             self.assertIn("backup-missing-or-stale", first["alerts"])
             self.assertIn("api-unhealthy", first["alerts"])
+            self.assertIn("renderer-unhealthy", first["alerts"])
+            self.assertIn("egress-unhealthy", first["alerts"])
             self.assertNotIn("cpuBusyPct", first)
             dump.with_suffix(".dump.sha256").touch()
             counters.update(ticks=110, idle=97, iowait=3, rx_bytes=210)
