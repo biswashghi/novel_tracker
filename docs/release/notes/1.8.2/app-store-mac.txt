@@ -1,0 +1,1 @@
+This update improves how Novel Tracker tracks sign-in and sync status. You can keep using your existing account and library.

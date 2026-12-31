@@ -34,8 +34,10 @@
     else delete node.dataset.type;
   }
 
+  const themeKey = "novel-tracker:theme";
   let saved = {};
   globalThis.novelAppearance = {
+    themeKey,
     apply,
     current: () => ({ ...saved }),
     save(value) {
@@ -52,7 +54,7 @@
     }
   };
   try {
-    const theme = localStorage.getItem("novel-tracker:theme");
+    const theme = localStorage.getItem(themeKey);
     if (theme === "light" || theme === "dark") root.dataset.theme = theme;
     saved = JSON.parse(localStorage.getItem(key)) || { accent: localStorage.getItem(legacyKey) };
     apply(root, saved);

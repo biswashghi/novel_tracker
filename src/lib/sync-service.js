@@ -1,3 +1,5 @@
+import { syncAuthorization } from "./sync-auth.js";
+import { SYNC_STATUS, syncStatus } from "./sync-status.js";
 import { createSerialQueue } from "./serial-queue.js";
 import { assertCurrentAccount, getAccessToken, getAccountStatus, signOut } from "./auth.js";
 import { READING_TIME_KEY, remapReadingTime } from "./reading-time.js";
@@ -67,11 +69,7 @@ async function writeMeta(patch) {
 
 export async function getSyncStatus() {
   const result = await requireStorageLocal().get(SYNC_META_KEY);
-  return result[SYNC_META_KEY] || {
-    state: "local-only",
-    lastSyncedAt: "",
-    lastError: ""
-  };
+  return result[SYNC_META_KEY] || { ...syncStatus(SYNC_STATUS.local), lastSyncedAt: "" };
 }
 
 export async function syncLibrary(client, subject, guard = async () => {}) {
@@ -121,12 +119,17 @@ export function createApiClient(account) {
 async function synchronize() {
   const account = await getAccountStatus();
   if (!account.signedIn) {
-    return writeMeta({ state: "local-only", lastError: "" });
+    return writeMeta(syncStatus(SYNC_STATUS.local));
   }
-  await writeMeta({ state: "syncing", lastError: "" });
+  await writeMeta(syncStatus(SYNC_STATUS.busy));
   try {
-    const client = createApiClient(account);
     const guard = () => assertCurrentAccount(account);
+    const identity = getApiClientIdentity();
+    const auth = syncAuthorization({
+      account, identity, guard, readState: getSyncState,
+      legacy: (options) => getAccessToken({ ...options, account })
+    });
+    const client = new SyncClient({ baseUrl: API_BASE_URL, clientIdentity: identity, ...auth });
     await syncLibrary(client, account.subject, guard);
     const state = await getSyncState();
     await guard();
@@ -141,14 +144,15 @@ async function synchronize() {
       const remedy = rejected.some(({ reason }) => reason === "stale-generation")
         ? "Export JSON to review edits made before a restore."
         : "Edit and save the affected book to retry.";
-      return writeMeta({
-        state: "error",
-        lastError: `${rejected.length} change${rejected.length === 1 ? "" : "s"} kept locally (${reasons}). ${remedy}`
-      });
+      return writeMeta(syncStatus(SYNC_STATUS.failed,
+        `${rejected.length} change${rejected.length === 1 ? "" : "s"} kept locally (${reasons}). ${remedy}`));
     }
-    return writeMeta({ state: "synced", lastSyncedAt: new Date().toISOString(), lastError: "" });
+    // Migration is optional. It cannot turn a completed library sync into an error.
+    await auth.afterSync?.(state).catch(() => {});
+    await guard();
+    return writeMeta(syncStatus(SYNC_STATUS.saved));
   } catch (error) {
-    await writeMeta({ state: "error", lastError: error?.message || "Synchronization failed" });
+    await writeMeta(syncStatus(SYNC_STATUS.failed, error?.message));
     throw error;
   }
 }
@@ -178,5 +182,5 @@ export async function deleteAccount() {
     await signOut(account);
     await disconnectSyncAccount();
   });
-  return writeMeta({ state: "local-only", lastSyncedAt: "", lastError: "" });
+  return writeMeta({ ...syncStatus(SYNC_STATUS.local), lastSyncedAt: "" });
 }

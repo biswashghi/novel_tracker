@@ -1,3 +1,4 @@
+import { accountDisplay } from "./sync-status.js";
 import { element, icon, sendMessage } from "./ui.js";
 import { getExtensionApi, containingAppPlatform } from "./extension-api.js";
 import { requireFirefoxSyncDataConsent } from "./firefox-data-consent.js";
@@ -74,34 +75,11 @@ export function initAccount({ refresh, formatRelativeDate }) {
     setVisible(syncNowButton, signedIn);
     setVisible(accountDetails, signedIn);
 
+    const display = accountDisplay(account, sync, formatRelativeDate);
+    accountTitle.textContent = display.title;
+    syncDetail.textContent = display.detail;
     syncIndicator?.classList.remove("syncing", "error", "signed-out");
-
-    if (signedIn) {
-      accountTitle.textContent = account.name || account.email || "Novel Tracker account";
-    } else {
-      accountTitle.textContent = "On this device";
-      syncIndicator?.classList.add("signed-out");
-    }
-
-    if (account.sharedPending) {
-      syncDetail.textContent = "Review account before syncing";
-    } else if (!signedIn) {
-      syncDetail.textContent = "No account needed";
-    } else if (sync.state === "syncing") {
-      syncDetail.textContent = "Synchronizing…";
-      syncIndicator?.classList.add("syncing");
-    } else if (sync.state === "error") {
-      syncDetail.textContent = sync.lastError ? `Sync paused · ${sync.lastError}` : "Sync paused";
-      syncIndicator?.classList.add("error");
-    } else if (sync.lastError) {
-      // Synced, but the server refused some changes (e.g. schema drift).
-      syncDetail.textContent = `Synced ${formatRelativeDate(sync.lastSyncedAt)} · ${sync.lastError}`;
-      syncIndicator?.classList.add("error");
-    } else if (sync.lastSyncedAt) {
-      syncDetail.textContent = `Synced ${formatRelativeDate(sync.lastSyncedAt)}`;
-    } else {
-      syncDetail.textContent = "Ready to sync";
-    }
+    if (display.indicator) syncIndicator?.classList.add(display.indicator);
   }
 
   async function refreshAccount() {

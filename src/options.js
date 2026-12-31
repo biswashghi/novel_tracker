@@ -1,10 +1,11 @@
+import { initReadingSettings } from "./lib/reading-settings.js";
 // Reads only. Every mutation goes through the background service worker so
 // there is exactly one writer for the sync blob (see background.js).
 import { initAppearance } from "./appearance.js";
 import { createCoverLoader } from "./lib/home-cover.js";
 import { actionButton, element, icon, relativeTime, sendMessage } from "./lib/ui.js";
 import { appendStatusOptions, createEditForm, editorChanges } from "./lib/library-editor.js";
-import { DEFAULT_STATUS, STATUS_LABELS } from "./lib/library-fields.js";
+import { DEFAULT_STATUS, STATUS_LABELS, limitText } from "./lib/library-fields.js";
 import { getLibraryView, isLibraryStorageKey } from "./lib/storage.js";
 import { exportNovelsJson, MAX_IMPORT_BYTES } from "./lib/backup.js";
 import { AUTH_STORAGE_KEY } from "./lib/auth.js";
@@ -21,7 +22,7 @@ import { siteForUrl } from "./sites/index.js";
 import { resumePoint } from "./sites/identity.js";
 
 import { getExtensionApi, getStorageLocal } from "./lib/extension-api.js";
-import { NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTER_SITE_NAMES, NEW_CHAPTERS_KEY } from "./lib/new-chapters.js";
+import { NEW_CHAPTER_SETTINGS_KEY, NEW_CHAPTERS_KEY } from "./lib/new-chapters.js";
 import { estimateMinutes, formatMinutes, READING_TIME_KEY, readingSecondsThisWeek } from "./lib/reading-time.js";
 import { initAccount } from "./lib/account-ui.js";
 
@@ -72,7 +73,6 @@ const importJsonButton = document.querySelector("#import-json");
 const importFileInput = document.querySelector("#import-file");
 
 let novels = [];
-let newChapterChecks = true;
 let animateEntrance = true;
 
 /* =========================================================
@@ -226,20 +226,25 @@ function iconButton(label, action, iconName, className = "") {
    CARD
 ========================================================= */
 
+const NOTE_PREVIEW_LIMIT = 160;
+const COVER_INITIALS = 2;
+const HUE_RANGE = 360;
+const TITLE_HASH_MULTIPLIER = 31;
+
 function createCard(novel, { expanded = false, preview = false }) {
   const article = element("article", "card");
   article.dataset.id = novel.id;
 
   // Keep a book recognisable across sorts, devices and failed image loads.
   let hue = 0;
-  for (const char of novel.title) hue = (hue * 31 + char.codePointAt(0)) % 360;
+  for (const char of novel.title) hue = (hue * TITLE_HASH_MULTIPLIER + char.codePointAt(0)) % HUE_RANGE;
   article.style.setProperty("--book-hue", String(hue));
 
   const fallbackCover = novel.title
     .split(/\s+/)
     .filter((word) => /[\p{L}\p{N}]/u.test(word))
-    .slice(0, 2)
-    .map((part) => part[0] || "")
+    .slice(0, COVER_INITIALS)
+    .map((part) => Array.from(part)[0] || "")
     .join("")
     .toUpperCase();
 
@@ -346,7 +351,7 @@ function createCard(novel, { expanded = false, preview = false }) {
 
   // Notes preview
   if (novel.notes) {
-    const preview = novel.notes.length > 160 ? `${novel.notes.slice(0, 160)}…` : novel.notes;
+    const preview = novel.notes.length > NOTE_PREVIEW_LIMIT ? `${limitText(novel.notes, NOTE_PREVIEW_LIMIT)}…` : novel.notes;
     content.append(element("div", "notes-preview", preview));
   }
 
@@ -599,10 +604,9 @@ async function refresh() {
   ]);
   if (version !== refreshVersion) return;
   readingTime = stored[READING_TIME_KEY] || {};
-  newChapterSettings = stored[NEW_CHAPTER_SETTINGS_KEY] || {};
-  newChapterChecks = newChapterSettings.enabled !== false;
-  renderNewChapterToggle();
-  const checked = newChapterChecks ? stored[NEW_CHAPTERS_KEY]?.novels || {} : {};
+  const settings = stored[NEW_CHAPTER_SETTINGS_KEY] || {};
+  readingSettings.render(settings);
+  const checked = settings.enabled !== false ? stored[NEW_CHAPTERS_KEY]?.novels || {} : {};
   const deleted = view.deleted;
   ({ novels, works: groups } = buildLibraryView(view.novels, checked));
   populateTagFilter(novels);
@@ -760,6 +764,10 @@ showPage();
    EXPORT
 ========================================================= */
 
+function exportDate() {
+  return new Date().toISOString().split("T")[0];
+}
+
 exportJsonButton.addEventListener("click", async () => {
   let text;
   try {
@@ -768,7 +776,7 @@ exportJsonButton.addEventListener("click", async () => {
     window.alert(error.message);
     return;
   }
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = exportDate();
   downloadTextFile(`novel-tracker-backup-${stamp}.json`, text);
 });
 
@@ -776,7 +784,7 @@ exportCsvButton.addEventListener("click", async () => {
   // A byte-order mark so Excel opens the UTF-8 file with titles intact.
   const { novels: items } = await getLibraryView();
   items.sort((a, b) => a.title.localeCompare(b.title));
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = exportDate();
   downloadTextFile(`novel-tracker-library-${stamp}.csv`, `\uFEFF${novelsToCsv(items)}`, "text/csv;charset=utf-8");
 });
 
@@ -814,115 +822,10 @@ importFileInput.addEventListener("change", async (event) => {
   }
 });
 
-/* =========================================================
-   THEME
-========================================================= */
-
-// theme-init.js applies the saved choice before first paint; this only
-// cycles it. Stored in localStorage (shared by the popup and this page, which
-// are the same extension origin) so it is a per-browser preference and never syncs.
-const THEME_KEY = "novel-tracker:theme";
-const THEME_CHOICES = ["system", "light", "dark"];
-const THEME_LABELS = { system: "match system", light: "light", dark: "dark" };
-const themeToggle = document.querySelector("#theme-toggle");
+// Settings
 document.querySelector("#request-site").href = siteRequestUrl("");
 document.querySelector("#request-feature").href = FEATURE_REQUEST_URL;
-document.querySelector("#new-chapter-sites").textContent = `On ${NEW_CHAPTER_SITE_NAMES.length} sites, every few hours`;
-const READING_SETTINGS_KEY = "novel-tracker:reading-settings";
-const countWhenMostlyReadInput = document.querySelector("#count-when-mostly-read");
-const checkNewChaptersInput = document.querySelector("#check-new-chapters");
-const notifyNewChaptersInput = document.querySelector("#notify-new-chapters");
-let newChapterSettings = {};
-
-// Safari has no notifications API, so the build leaves the permission out.
-const canNotify = Boolean(getExtensionApi()?.runtime?.getManifest?.()?.optional_permissions?.includes("notifications"));
-document.querySelector("#notify-new-chapters-row").hidden = !canNotify;
-
-const chapterCatalogInput = document.querySelector("#chapter-catalog");
-chapterCatalogInput.addEventListener("change", () => saveNewChapterSettings({ catalog: chapterCatalogInput.checked }));
-
-function renderNewChapterToggle() {
-  chapterCatalogInput.disabled = !newChapterChecks;
-  chapterCatalogInput.checked = newChapterChecks && newChapterSettings.catalog === true;
-  checkNewChaptersInput.checked = newChapterChecks;
-  notifyNewChaptersInput.checked = newChapterChecks && Boolean(newChapterSettings.notify);
-  notifyNewChaptersInput.disabled = !newChapterChecks;
-}
-
-async function saveNewChapterSettings(patch) {
-  newChapterSettings = { ...newChapterSettings, ...patch };
-  await getStorageLocal()?.set({ [NEW_CHAPTER_SETTINGS_KEY]: newChapterSettings });
-}
-
-checkNewChaptersInput.addEventListener("change", async () => {
-  newChapterChecks = checkNewChaptersInput.checked;
-  renderNewChapterToggle();
-  await saveNewChapterSettings({ enabled: newChapterChecks });
-  // Off means nothing fetched from the sites is kept either.
-  if (newChapterChecks) sendMessage("novel-tracker:check-new-chapters").catch(() => {});
-  else await getStorageLocal()?.remove(NEW_CHAPTERS_KEY);
-});
-
-notifyNewChaptersInput.addEventListener("change", async () => {
-  let notify = notifyNewChaptersInput.checked;
-  // Asked for here, in the click, because a permission request needs a user gesture.
-  if (notify) notify = await getExtensionApi().permissions.request({ permissions: ["notifications"] }).catch(() => false);
-  notifyNewChaptersInput.checked = notify;
-  await saveNewChapterSettings({ notify });
-});
-
-countWhenMostlyReadInput.addEventListener("change", async () => {
-  await getStorageLocal()?.set({ [READING_SETTINGS_KEY]: { countWhenMostlyRead: countWhenMostlyReadInput.checked } });
-});
-
-getStorageLocal()?.get(READING_SETTINGS_KEY).then((stored) => {
-  countWhenMostlyReadInput.checked = Boolean(stored?.[READING_SETTINGS_KEY]?.countWhenMostlyRead);
-}).catch(() => {});
-
-let themeFadeTimer = null;
-
-function readThemeChoice() {
-  try {
-    const saved = globalThis.localStorage?.getItem(THEME_KEY);
-    return THEME_CHOICES.includes(saved) ? saved : "system";
-  } catch {
-    return "system";
-  }
-}
-
-function applyThemeChoice(choice) {
-  if (choice === "system") {
-    delete document.documentElement.dataset.theme;
-  } else {
-    document.documentElement.dataset.theme = choice;
-  }
-
-  themeToggle.dataset.themeChoice = choice;
-  const label = `Theme: ${THEME_LABELS[choice]}`;
-  themeToggle.setAttribute("aria-label", label);
-  themeToggle.title = label;
-}
-
-themeToggle.addEventListener("click", () => {
-  // Cycle from what is shown, not from storage: if storage is unavailable a
-  // re-read would always say "system" and the toggle could never reach dark.
-  const current = themeToggle.dataset.themeChoice || "system";
-  const next = THEME_CHOICES[(THEME_CHOICES.indexOf(current) + 1) % THEME_CHOICES.length];
-  try {
-    globalThis.localStorage?.setItem(THEME_KEY, next);
-  } catch {
-    // Still switch for this page view even if it cannot be remembered.
-  }
-  // Fade every surface together for the switch only (see .theme-changing),
-  // rather than leaving colour transitions on everything all the time.
-  const root = document.documentElement;
-  root.classList.add("theme-changing");
-  window.clearTimeout(themeFadeTimer);
-  themeFadeTimer = window.setTimeout(() => root.classList.remove("theme-changing"), 420);
-  applyThemeChoice(next);
-});
-
-applyThemeChoice(readThemeChoice());
+const readingSettings = initReadingSettings();
 initAppearance(createCard);
 
 /* =========================================================

@@ -1,3 +1,6 @@
+import { getApiClientIdentity } from "./api-client-identity.js";
+import { activate, rememberSession, decodeJwtPayload, randomValue, sha256, tokenDeadline, needsRefresh, secondsRemaining } from "./session-policy.js";
+import { clearSyncSession } from "./sync-auth.js";
 import { createSerialQueue } from "./serial-queue.js";
 import { libraryOwnership } from "./library-store.js";
 import { containingAppPlatform, getExtensionApi, requireStorageLocal } from "./extension-api.js";
@@ -22,34 +25,6 @@ function resolveProvider(providerId) {
   const provider = AUTH_PROVIDERS.find((candidate) => candidate.id === providerId);
   if (!provider) throw new Error(`Unknown sign-in provider: ${providerId}`);
   return provider;
-}
-
-function base64Url(bytes) {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function randomValue(size = 32) {
-  const bytes = new Uint8Array(size);
-  globalThis.crypto.getRandomValues(bytes);
-  return base64Url(bytes);
-}
-
-async function sha256(value) {
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return base64Url(new Uint8Array(digest));
-}
-
-function decodeJwtPayload(token) {
-  try {
-    const encoded = String(token || "").split(".")[1];
-    if (!encoded) return {};
-    const padded = encoded.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(encoded.length / 4) * 4, "=");
-    return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(padded), (char) => char.charCodeAt(0))));
-  } catch {
-    return {};
-  }
 }
 
 async function readAuth() {
@@ -114,14 +89,11 @@ async function exchangeToken(parameters) {
 
 function tokenRecord(tokens, previous = {}, requestedProvider = "") {
   const claims = decodeJwtPayload(tokens.id_token || tokens.access_token);
-  // `?? 300`, not `|| 300`: a session imported from the app's keychain can
-  // arrive with 0 seconds left, and must refresh rather than pass as fresh.
-  const expiresIn = Number(tokens.expires_in ?? 300);
   return {
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token || previous.refreshToken || "",
     idToken: tokens.id_token || previous.idToken || "",
-    expiresAt: Date.now() + Math.max(0, expiresIn - 30) * 1000,
+    expiresAt: tokenDeadline(tokens.expires_in),
     subject: String(claims.sub || previous.subject || ""),
     email: String(claims.email || previous.email || ""),
     name: String(claims.name || claims.preferred_username || previous.name || ""),
@@ -242,19 +214,10 @@ function sharedTokens(shared) {
     access_token: shared.accessToken,
     refresh_token: shared.refreshToken,
     id_token: shared.idToken,
-    expires_in: Math.max(0, Math.ceil((Number(shared.expiresAt || 0) - Date.now()) / 1000))
+    expires_in: secondsRemaining(shared.expiresAt)
   }, shared);
   if (!tokens.subject || tokens.subject !== shared.subject) throw new Error("Shared account changed");
   return tokens;
-}
-
-function activate(auth, tokens) {
-  auth.active = tokens;
-  auth.sessionId = globalThis.crypto.randomUUID();
-  auth.pending = null;
-  auth.lastSubject = tokens.subject;
-  auth.lastEmail = tokens.email;
-  auth.lastProvider = tokens.provider;
 }
 
 async function persistSafariSession(session, platform) {
@@ -373,7 +336,6 @@ export async function cancelPendingAccount(pendingId) {
   return publicAccount(auth);
 }
 
-const TOKEN_EXPIRY_SKEW_MS = 30_000;
 let refreshInFlight = null;
 
 function sameSession(left, right) {
@@ -395,7 +357,7 @@ export async function getAccessToken({ forceRefresh = false, account } = {}) {
   const auth = await readCurrentAuth(platform);
   checkAccount(auth, account);
   if (!auth.active?.accessToken) return "";
-  if (!forceRefresh && auth.active.expiresAt > Date.now() + TOKEN_EXPIRY_SKEW_MS) return auth.active.accessToken;
+  if (!forceRefresh && !needsRefresh(auth.active)) return auth.active.accessToken;
   if (!auth.active.refreshToken) {
     const expired = auth.active;
     auth.active = null;
@@ -430,10 +392,7 @@ async function refreshTokens(session, platform, sessionId) {
     const next = tokenRecord(refreshed, session);
     const auth = await currentSession();
     if (!auth || next.subject !== session.subject) return "";
-    auth.active = next;
-    auth.lastSubject = auth.active.subject;
-    auth.lastEmail = auth.active.email;
-    auth.lastProvider = auth.active.provider;
+    rememberSession(auth, next);
     await writeAuth(auth);
     if (platform.kind === "safari-native") await platform.storeSharedSession(next, session);
     return next.accessToken;
@@ -460,5 +419,6 @@ export async function signOut(account) {
   await writeAuth(auth);
   if (active && platform.kind === "safari-native") await platform.clearSharedSession(active);
   endServerSession(active?.refreshToken);
+  await clearSyncSession(auth.sessionId, getApiClientIdentity()).catch(() => {});
   return publicAccount(auth);
 }
