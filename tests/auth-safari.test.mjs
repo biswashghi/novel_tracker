@@ -318,6 +318,27 @@ for (const [owner, upgraded] of [["", false], ["", true], ["previous", true]]) {
   });
 }
 
+test("a failed legacy merge cannot resume on upgrade when Safari gains more storage", async () => {
+  os = "mac";
+  // 1.6.0 stored the new login before trying to queue a large library.
+  // A quota error left the prior owner's library and cursor in storage.
+  keychain = session("apple");
+  const library = { version: 1, novelIds: ["book"], syncAccountSubject: "google", cursor: "42" };
+  store.set("novel-tracker:library", library);
+  store.set(auth.AUTH_STORAGE_KEY, { active: keychain, lastSubject: "apple" });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const account = await auth.getAccountStatus();
+    assert.equal(account.signedIn, false);
+    assert.equal(account.sharedPending, true);
+    assert.equal(await auth.getAccessToken(), "");
+    await auth.cancelPendingAccount(account.pendingId);
+    assert.deepEqual(store.get("novel-tracker:library"), library);
+  }
+  keychain = session("google", { provider: "google" });
+  assert.equal((await auth.getAccountStatus()).subject, "google");
+  assert.deepEqual(store.get("novel-tracker:library"), library);
+});
+
 test("local Safari sign-out finishes even when remote logout is suspended", async () => {
   keychain = session("reader");
   const account = await auth.getAccountStatus();
