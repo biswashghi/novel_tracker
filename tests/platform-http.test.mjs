@@ -76,3 +76,14 @@ test("Safari HTTP transport surfaces native message failures", async () => {
     globalThis.browser = previousBrowser;
   }
 });
+
+test("Safari stops waiting for a lost native reply when aborted", async () => {
+  const previous = globalThis.browser;
+  globalThis.browser = {runtime: { sendNativeMessage: () => new Promise(() => {}) }};
+  const abort = new AbortController();
+  try {
+    const result = platformFetch("https://api.novel.bghimire.com/v1/sync", {signal: abort.signal});
+    abort.abort();
+    await assert.rejects(result, {name: "AbortError"});
+  } finally { globalThis.browser = previous; }
+});

@@ -1,0 +1,39 @@
+# Disposable accounts only. Bind ports to the host loopback interface.
+services:
+  db:
+    image: postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+    environment:
+      POSTGRES_DB: better_auth
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin
+    volumes:
+      - ${BA_SECRET_DIR}/init-db.sh:/docker-entrypoint-initdb.d/10-bootstrap.sh:ro
+      - ${BA_SECRET_DIR}/admin:/run/secrets/admin:ro
+      - ${BA_SECRET_DIR}/runtime:/run/secrets/runtime:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "better_auth"]
+      interval: 2s
+      retries: 18
+    ports: ["127.0.0.1:18892:5432"]
+    networks:
+      lab: {}
+  keycloak:
+    image: novel-tracker-keycloak:local
+    command: start --optimized --import-realm
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/postgres
+      KC_DB_USERNAME: postgres
+      KC_DB_PASSWORD: ${LAB_DB_PASSWORD:?set disposable password}
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: http://localhost:8793
+      NOVEL_UNPACKED_ID: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      JAVA_OPTS_KC_HEAP: "-Xms64m -Xmx320m"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ${BA_SECRET_DIR}/realm.json:/opt/keycloak/data/import/novel-tracker-realm.json:ro
+    ports: ["127.0.0.1:8793:8080"]
+    networks: [lab]
+networks:
+  lab: {}

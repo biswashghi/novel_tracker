@@ -105,6 +105,7 @@ native-library-test:
 	  "$$scratch/check"
 
 safari-test: native-library-test
+	bash tests/sync-keychain.sh
 	npm run package:safari
 	set -e; project="build/safari-xcode/Novel Tracker/Novel Tracker.xcodeproj"; \
 	  xcodebuild -project "$$project" -scheme "Novel Tracker (macOS)" -configuration Debug CODE_SIGNING_ALLOWED=NO build; \

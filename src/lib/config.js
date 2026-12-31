@@ -18,8 +18,8 @@ export const AUTH_ISSUER = "https://auth.novel.bghimire.com/realms/novel-tracker
 //
 // Apple is required by App Store guideline 4.8 (it collects only name and
 // email, offers private email relay, and does not track for advertising).
-// It is brokered through Keycloak like Google is, so the OAuth/PKCE flow is
-// identical for both and works in every browser, not just Safari.
+// Both providers remain available through Keycloak and the optional
+// Better Auth returning login with the original library subject.
 //
 // Local/e2e realms don't federate anything, so `--env=local` builds replace
 // this with a single hint-less entry and let Keycloak show its own login form

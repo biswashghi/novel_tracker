@@ -166,6 +166,9 @@ extension LibraryHost {
     /// The messages SafariWebExtensionHandler answers for the extension.
     private func answerNative(_ message: [String: Any], reply: @escaping (Any?, String?) -> Void) throws {
         switch message["type"] as? String {
+        case "novel-tracker.sync-session":
+            guard AppAccount.shared.subject == subject else { throw SharedSession.Changed() }
+            reply(try NativeHTTP.syncSession(message, slot: .app, platform: AppAccount.clientPlatform), nil)
         case "novel-tracker.auth.get":
             guard let session = try SharedSession.read(), session["subject"] as? String == subject else {
                 return reply(["session": NSNull()], nil)
@@ -175,13 +178,13 @@ extension LibraryHost {
             // A refresh that finishes after signing out must not undo it.
             guard let session = message["session"] as? [String: Any], session["subject"] as? String == subject,
                   AppAccount.shared.subject == subject else { return reply(["error": "The app signed out"], nil) }
-            try SharedSession.checkExpected(message)
-            try SharedSession.write(session)
+            guard let expected = message["expected"] as? [String: Any] else { throw SharedSession.Changed() }
+            try SharedSession.write(session, expected: expected)
             reply(["stored": true], nil)
         case "novel-tracker.auth.clear":
             if AppAccount.shared.subject == subject {
-                try SharedSession.checkExpected(message)
-                try AppAccount.shared.signOut()
+                guard let expected = message["expected"] as? [String: Any] else { throw SharedSession.Changed() }
+                try AppAccount.shared.signOut(expected: expected)
             }
             if accountDeleted { AppAccount.shared.eraseLibrary(of: subject) }
             reply(["cleared": true], nil)

@@ -74,9 +74,9 @@ manifest.version = versionOverride || pkg.version;
 if (versionName && target === "chrome") {
   manifest.version_name = versionName;
 }
-// Chrome caps storage.local at 10 MB, which a long reading history outgrows.
-// It shows no install prompt for this; Firefox's storage.local has no cap.
-if (target === "chrome") manifest.permissions.push("unlimitedStorage");
+// A first sync or approved merge temporarily stores the full history and
+// its outgoing mutations together. Both Chrome and Safari cap storage.local.
+if (target === "chrome" || target === "safari") manifest.permissions.push("unlimitedStorage");
 if (env === "local") {
   manifest.host_permissions = [
     ...(manifest.host_permissions || []),

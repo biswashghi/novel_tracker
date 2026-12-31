@@ -62,6 +62,12 @@ xcrun safari-web-extension-converter "$stage_dir" \
   --no-prompt
 
 generated_app_dir="$project_dir/Novel Tracker"
+# Check the converted manifest shared by the macOS and iOS extensions.
+node --input-type=module - "$generated_app_dir/Shared (Extension)/Resources/manifest.json" <<'NODE'
+import { readFileSync } from "node:fs";
+const { permissions } = JSON.parse(readFileSync(process.argv[2], "utf8"));
+if (!permissions.includes("unlimitedStorage")) throw Error("Safari needs unlimitedStorage for large library sync");
+NODE
 node "$root_dir/scripts/brand-safari.mjs" "$generated_app_dir"
 xcode_project="$generated_app_dir/Novel Tracker.xcodeproj/project.pbxproj"
 xcode_project_bundle="$generated_app_dir/Novel Tracker.xcodeproj"

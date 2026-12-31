@@ -10,6 +10,12 @@ export function remapMutation(item, mappings) {
 
 // Deleted books keep their local changes for Undo, but there is no card
 // the reader could edit. Older servers may also reject a redundant restore.
+export function syncReadiness(state) {
+  const pending = state.pendingMutations.length > 0;
+  const rejected = activeRejections(state);
+  return { pending, rejected, ready: !pending && !rejected.length };
+}
+
 export function activeRejections(state) {
   return (state.rejectedChanges || []).filter(({ mutation, reason }) =>
     state.novels[mutation.novelId]?.lifecycle === "active" &&

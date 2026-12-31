@@ -1,3 +1,4 @@
+import { HANDOFF } from "./sync-protocol.js";
 import { applyMutationBatch } from "./sync-core.js";
 import { API_ROUTES, apiClientHeaders } from "./api-version.js";
 
@@ -56,7 +57,10 @@ export class SyncClient {
     };
     let response = await send(await this.getAccessToken?.());
     // A token revoked or rotated server-side still looks unexpired here.
-    if (response.status === 401) response = await send(await this.getAccessToken?.({ forceRefresh: true }));
+    const unavailable = response.status === 503 && response.headers?.get?.(HANDOFF.retry) === HANDOFF.legacyRetry;
+    if (response.status === 401 || unavailable) {
+      response = await send(await this.getAccessToken?.({ forceRefresh: true }));
+    }
     if (response.status === 401) throw new Error("Sign in again to keep syncing (401)");
     if (!response.ok) throw new Error(`Sync request failed (${response.status})`);
     return response.json();

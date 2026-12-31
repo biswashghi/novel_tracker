@@ -8,9 +8,7 @@ private let apiVersion = "v1"
 private let clientID = "novel-tracker-extension"
 private let callbackURL = "noveltracker://oauth/callback"
 
-/// Mirrors `AUTH_PROVIDERS` in src/lib/config.js. Both providers are brokered
-/// by Keycloak, so one authorization-code + PKCE flow serves both and only
-/// `kc_idp_hint` differs — the app and the extension sign in the same way.
+/// Mirrors src/lib/config.js. The issuer selects eligible releases and readers.
 ///
 /// Sign in with Apple is required by App Store guideline 4.8. Because it is
 /// brokered rather than native, the same account also works from Chrome and
@@ -61,6 +59,7 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
     }
 
     func signIn(with provider: SignInProvider, from window: ASPresentationAnchor?) async throws {
+        if try await directoryLogin(provider, from: window) { return }
         let verifier = randomValue(byteCount: 48)
         let state = randomValue(byteCount: 24)
         var parts = URLComponents(string: "\(issuer)/protocol/openid-connect/auth")!
@@ -96,8 +95,44 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
         sessionChanged()
     }
 
-    func signOut() throws {
-        try SharedSession.clear()
+    private func directoryLogin(_ provider: SignInProvider, from window: ASPresentationAnchor?) async throws -> Bool {
+        guard try SharedSession.read() == nil else { throw SharedSession.Changed() }
+        let hint = SharedSession.loginHint() ?? ""
+        let verifier = randomValue(byteCount: 32), state = randomValue(byteCount: 32)
+        let fields = ["hint": hint, "provider": provider.id, "redirect_uri": callbackURL, "state": state,
+                      "code_challenge": Data(SHA256.hash(data: Data(verifier.utf8))).base64URL]
+        guard let start = try? await NativeHTTP.credential("login-start", fields, platform: Self.clientPlatform),
+              let ticket = start["request"] as? String else { return false }
+        var url = URLComponents(string: NativeHTTP.betterIssuer + "/authorize")!
+        url.queryItems = [.init(name: "request", value: ticket)]
+        let callback = try await authorize(url.url!, from: window)
+        let values = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems
+        guard callback.absoluteString.components(separatedBy: "?").first == callbackURL,
+              values?.first(where: { $0.name == "state" })?.value == state else { throw OAuthError.unverifiedResponse }
+        if values?.first(where: { $0.name == "error" })?.value == "use_keycloak" { return false }
+        guard let code = values?.first(where: { $0.name == "code" })?.value else { throw OAuthError.unverifiedResponse }
+        let tokens = try await NativeHTTP.credential("login", ["code": code, "code_verifier": verifier], platform: Self.clientPlatform)
+        guard let access = tokens["access_token"] as? String, let refresh = tokens["refresh_token"] as? String,
+              let subject = decodeJWT(access)["sub"] as? String, !subject.isEmpty,
+              Self.validLogin(tokens, provider.id, subject), session == nil else { throw OAuthError.unverifiedResponse }
+        try SharedSession.write(["accessToken": access, "refreshToken": refresh, "expiresAt": expiry(tokens),
+            "subject": subject, "email": tokens["email"] as? String ?? "", "provider": provider.id])
+        sessionChanged()
+        return true
+    }
+
+    private static func validLogin(_ tokens: [String: Any], _ provider: String, _ subject: String) -> Bool {
+        guard let access = tokens["access_token"] as? String, SharedSession.isBetterLogin(access),
+              tokens["provider"] as? String == provider, tokens["refresh_token"] is String else { return false }
+        let claims = decodeJWT(access)
+        let audiences = claims["aud"] as? [String] ?? [claims["aud"] as? String ?? ""]
+        return claims["sub"] as? String == subject && claims["client_id"] as? String == NativeHTTP.clientID &&
+            audiences.contains(apiBaseURL) && claims["sid"] is String &&
+            ((claims["exp"] as? NSNumber)?.doubleValue ?? 0) > Date().timeIntervalSince1970
+    }
+
+    func signOut(expected: [String: Any]? = nil) throws {
+        NativeHTTP.endSyncSessions(try SharedSession.clear(expected: expected), platform: Self.clientPlatform)
         sessionChanged()
     }
 
@@ -117,8 +152,9 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
         let (_, response) = try await URLSession.shared.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else { throw OAuthError.deletion }
         eraseLibrary(of: subject)
-        if self.subject == subject, session?["accessToken"] as? String == token {
-            try signOut()
+        if let current = session, current["subject"] as? String == subject, current["accessToken"] as? String == token {
+            try signOut(expected: current)
+            SharedSession.forgetLoginHint()
         }
     }
 
@@ -144,21 +180,27 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
     static let clientPlatform = "safari"
 #endif
 
-    /// Keycloak access tokens last minutes, and this screen may have been open
-    /// far longer, so the stored one is refreshed rather than sent to a 401.
+    /// Refresh through the issuer that created this login before deleting an account.
     private func accessToken() async throws -> String {
         guard var session, let access = session["accessToken"] as? String,
               let refresh = session["refreshToken"] as? String else { throw OAuthError.notSignedIn }
         if Date().timeIntervalSince1970 * 1000 < (session["expiresAt"] as? NSNumber)?.doubleValue ?? 0 { return access }
-        let tokens = try await requestTokens(["grant_type": "refresh_token", "client_id": clientID, "refresh_token": refresh])
+        let expected = session
+        let tokens: [String: Any]
+        if SharedSession.isBetterLogin(access) {
+            try SharedSession.reserveRefresh(expected)
+            tokens = try await NativeHTTP.credential("refresh", ["refresh_token": refresh], platform: Self.clientPlatform)
+            guard let provider = session["provider"] as? String, let owner = session["subject"] as? String,
+                  Self.validLogin(tokens, provider, owner), tokens["refresh_token"] as? String != refresh
+            else { throw OAuthError.unverifiedResponse }
+        } else {
+            tokens = try await requestTokens(["grant_type": "refresh_token", "client_id": clientID, "refresh_token": refresh])
+        }
         guard let refreshed = tokens["access_token"] as? String else { throw OAuthError.tokenExchange }
         session["accessToken"] = refreshed
         session["refreshToken"] = tokens["refresh_token"] as? String ?? refresh
         session["expiresAt"] = expiry(tokens)
-        guard self.subject == session["subject"] as? String,
-              self.session?["refreshToken"] as? String == refresh,
-              self.session?["accessToken"] as? String == access else { throw OAuthError.notSignedIn }
-        try SharedSession.write(session)
+        try SharedSession.write(session, expected: expected)
         return refreshed
     }
 

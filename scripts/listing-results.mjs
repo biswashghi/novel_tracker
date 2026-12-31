@@ -1,4 +1,4 @@
-// Runs only after the three protected publishers succeeded.
+// Runs after all publishers selected for this version have succeeded.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { delivered, report } from './listing-delivery.mjs';
 

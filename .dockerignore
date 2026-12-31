@@ -13,3 +13,7 @@ tests/*
 !tests/sites/
 tests/sites/*/*
 !tests/sites/*/live.js
+!deploy/better-auth/*.mjs
+!deploy/better-auth/package.json
+!deploy/better-auth/package-lock.json
+!deploy/better-auth/migrations/*.sql

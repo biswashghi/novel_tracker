@@ -50,6 +50,7 @@ upload "$ROOT_DIR/infra/novel-tracker-monitor.service" novel-tracker-monitor.ser
 upload "$ROOT_DIR/infra/novel-tracker-monitor.timer" novel-tracker-monitor.timer
 upload "$ROOT_DIR/compose.yml" novel-compose.yml
 upload "$ROOT_DIR/compose.production.yml" compose.production.yml
+upload "$ROOT_DIR/deploy/better-auth/api.yaml" compose.sync.yml
 upload "$ROOT_DIR/compose.kindle-scan.yml" compose.kindle-scan.yml
 upload "$ROOT_DIR/infra/keycloak-realm.json" novel-keycloak-realm.json
 upload "$ROOT_DIR/infra/novel-tracker-backup.service" novel-tracker-backup.service

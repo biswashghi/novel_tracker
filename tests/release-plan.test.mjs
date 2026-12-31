@@ -65,3 +65,10 @@ test("a missing notes directory reports every required file", () => {
   const plan = loadReleasePlan("9.9.9", workspace());
   assert.equal(plan.errors.length, 3);
 });
+
+test("a browser release can hold both Apple platforms without enabling TestFlight", () => {
+  const browser = { "release.json": JSON.stringify({ apple:"hold" }), "firefox.txt":"Notes" };
+  const plan = loadReleasePlan("1.2.0",workspace(browser));
+  assert.deepEqual(plan.errors,[]);
+  assert.equal(plan.apple,"hold");
+});

@@ -1,0 +1,8 @@
+# Optional API overlay. No code mounts or per-service enrollment switches.
+services:
+  api:
+    environment:
+      NT_SYNC_DIRECTORY: /run/nt-sync
+    volumes:
+      - /etc/novel-better-auth/sync/rollout.json:/run/nt-sync/rollout.json:ro
+      - /etc/novel-better-auth/sync/signer.pem:/run/nt-sync/signer.pem:ro

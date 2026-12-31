@@ -3,7 +3,7 @@ import path from 'node:path';
 
 export function changes(plan, digests, previous) {
   return Object.fromEntries(Object.entries(digests).map(([store, digest]) => {
-    const enabled = !(['ios', 'mac'].includes(store) && plan.apple === 'testflight');
+    const enabled = !(['ios', 'mac'].includes(store) && plan.apple !== 'app-store');
     return [store, enabled && (plan.screenshots === true ||
       (plan.screenshots !== false && previous[store] !== digest))];
   }));

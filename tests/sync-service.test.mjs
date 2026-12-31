@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { useLocalLibrary } from "./fixtures/library.js";
-import { getNovels, getSyncState, mergeSyncResult, saveSyncState, updateNovel, upsertNovel } from "../src/lib/storage.js";
+import { getNovels, getSyncState, mergeSyncResult, prepareSyncForAccount, saveSyncState, updateNovel, upsertNovel } from "../src/lib/storage.js";
 import { syncClient } from "./fixtures/sync.js";
 import { createQueuedTask, createSerialQueue, libraryWrites, syncLibrary } from "../src/lib/sync-service.js";
 
@@ -98,6 +98,31 @@ test("a read recorded while sync is on the network survives sync's save", async 
   assert.deepEqual(novels.map((item) => [item.id, item.lastReadChapterLabel]), [[canonicalId, "Chapter 2"]]);
   assert.ok(merged.pendingMutations.length > 0, "the read is still queued to push");
   assert.ok(merged.pendingMutations.every((item) => item.novelId === canonicalId));
+});
+
+test("a full local store stops a library merge before contacting the other account", async (t) => {
+  await upsertNovel({
+    title: "Original", sourceSite: "example.test", lastReadChapterUrl: "https://example.test/chapter/1",
+    lastReadChapterLabel: "Chapter 1"
+  });
+  const state = await getSyncState();
+  await saveSyncState({ ...state, syncAccountSubject: "original", cursor: "17", libraryId: "first" });
+  const before = await getSyncState();
+  const write = globalThis.localStorage.setItem;
+  const quota = t.mock.method(globalThis.localStorage, "setItem", (key, value) => {
+    if (JSON.parse(value).syncAccountSubject === "other") throw new Error("Exceeded storage quota");
+    write(key, value);
+  });
+  const network = t.mock.fn();
+  await assert.rejects(syncLibrary(syncClient(network), "other"), /quota/);
+  assert.equal(network.mock.callCount(), 0);
+  assert.deepEqual(await getSyncState(), before);
+  quota.mock.restore();
+  const linked = await prepareSyncForAccount("other");
+  assert.equal(linked.syncAccountSubject, "other");
+  assert.deepEqual(linked.novels, before.novels);
+  assert.ok(linked.pendingMutations.some(m => m.type === "checkpoint.record"));
+  assert.deepEqual(await getSyncState(), linked);
 });
 
 test("idle sync confirms the account after exactly one pass through all pages", async () => {

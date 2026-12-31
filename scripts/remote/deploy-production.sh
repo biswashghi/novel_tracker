@@ -14,8 +14,11 @@ KEYCLOAK_IMAGE=""
 PREVIOUS_KEYCLOAK=""
 RELEASE_SHA=""
 PREVIOUS_IMAGE=""
+SYNC_OVERLAY=""
+SYNC_PREVIOUS=""
 
 compose() {
+  if [[ -n "$SYNC_OVERLAY" ]]; then set -- -f "$SYNC_OVERLAY" "$@"; fi
   sudo docker compose -p novel-tracker --env-file "$ENV_FILE" \
     -f "$APP_DIR/compose.yml" -f "$APP_DIR/compose.production.yml" "$@"
 }
@@ -89,7 +92,47 @@ check_kindle_readers() (
   printf '%s' "$previous" | scan_compose exec -T renderer node server/kindle/probe.js deploy
 )
 
+# Refuse to silently replace a manually mounted pilot. Convert it once
+# under operator control before using the ordinary image deployment path.
+select_sync_overlay() {
+  local current mounts
+  if [[ -n "$PREVIOUS_IMAGE" ]]; then
+    current="$(compose ps -aq api)" || return 1
+    if [[ -n "$current" ]]; then
+      mounts="$(sudo docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "$current")" || return 1
+      if grep -Eq '^/app/(server|src)(/|$)|^/run/nt-pilot' <<<"$mounts"; then
+        echo "Manual sync mounts detected. Complete the reviewed image transition first." >&2
+        return 1
+      fi
+    fi
+  fi
+  if sudo test -f /etc/novel-better-auth/sync/rollout.json; then
+    sudo test -s /etc/novel-better-auth/sync/signer.pem || return 1
+    SYNC_OVERLAY="$APP_DIR/compose.sync.yml"
+    if sudo test -f "$SYNC_OVERLAY"; then
+      SYNC_PREVIOUS="$SYNC_OVERLAY.previous"
+      sudo cp "$SYNC_OVERLAY" "$SYNC_PREVIOUS" || return 1
+    fi
+  elif grep -q '^/run/nt-sync/' <<<"${mounts:-}"; then
+    echo "Missing active sync deployment manifest" >&2
+    return 1
+  fi
+}
+
+check_sync_revision() {
+  [[ -n "$SYNC_OVERLAY" ]] || return 0
+  compose exec -T api node --input-type=module -e '
+    import { readConfiguration } from "./server/sync-configuration.mjs";
+    const { revision, operation } = readConfiguration();
+    for (const url of ["http://127.0.0.1:3000/ready", "http://novel-better-auth:8081/better-auth/health"]) {
+      const response = await fetch(url, {signal: AbortSignal.timeout(3000), redirect:"error"});
+      const state = await response.json();
+      if (!response.ok || !state.ok || state.syncRevision !== revision || state.syncMode !== operation) process.exit(1);
+    }'
+}
+
 prepare_release() {
+  select_sync_overlay || return 1
   PREVIOUS_KEYCLOAK="$(sudo sed -n 's/^NOVEL_KEYCLOAK_IMAGE=//p' "$ENV_FILE")"
   # The first rollback also needs the previous command and provider mount.
   if [[ -n "$PREVIOUS_IMAGE" ]]; then
@@ -103,6 +146,9 @@ prepare_release() {
   sudo install -m 0644 "$STAGE_DIR/novel-tracker-monitor.timer" /etc/systemd/system/novel-tracker-monitor.timer
   sudo install -m 0644 "$STAGE_DIR/novel-compose.yml" "$APP_DIR/compose.yml"
   sudo install -m 0644 "$STAGE_DIR/compose.production.yml" "$APP_DIR/compose.production.yml"
+  if [[ -n "$SYNC_OVERLAY" ]]; then
+    sudo install -m 0644 "$STAGE_DIR/compose.sync.yml" "$SYNC_OVERLAY"
+  fi
   sudo install -m 0644 "$STAGE_DIR/novel-keycloak-realm.json" "$APP_DIR/infra/keycloak-realm.json"
   sudo install -m 0755 "$STAGE_DIR/novel-configure-keycloak.sh" "$APP_DIR/scripts/configure-keycloak.sh"
   sudo install -m 0755 "$STAGE_DIR/novel-backup-vps.sh" "$APP_DIR/scripts/backup-vps.sh"
@@ -143,6 +189,11 @@ restore_release_config() {
   for file in compose.yml compose.production.yml; do
     sudo cp "$APP_DIR/$file.previous" "$APP_DIR/$file" || return 1
   done
+  if [[ -n "$SYNC_PREVIOUS" ]]; then
+    sudo cp "$SYNC_PREVIOUS" "$SYNC_OVERLAY" || return 1
+  else
+    SYNC_OVERLAY=""
+  fi
   set_env NOVEL_API_IMAGE "$PREVIOUS_IMAGE" || return 1
   set_env NOVEL_KEYCLOAK_IMAGE "$PREVIOUS_KEYCLOAK"
 }
@@ -195,7 +246,7 @@ deploy_release() {
 wait_for_health() {
   local attempt
   for attempt in $(seq 1 60); do
-    if compose exec -T renderer busybox wget -qO- http://127.0.0.1:3090/ready </dev/null >/dev/null &&
+    if check_sync_revision && compose exec -T renderer busybox wget -qO- http://127.0.0.1:3090/ready </dev/null >/dev/null &&
       sudo docker exec shared-caddy wget -qO- "http://novel-api:3000/ready" </dev/null >/dev/null &&
       sudo docker exec shared-caddy wget -qO- \
         "http://novel-auth:8080/realms/novel-tracker/.well-known/openid-configuration" </dev/null >/dev/null; then

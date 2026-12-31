@@ -13,6 +13,7 @@ RUN apk upgrade --no-cache \
     && rm -f /usr/local/bin/npm /usr/local/bin/npx
 COPY --chown=node:node src ./src
 COPY --chown=node:node server ./server
+COPY --chown=node:node deploy/better-auth/export.mjs ./deploy/better-auth/export.mjs
 COPY --chown=node:node scripts/rotate-apple-secret.mjs ./scripts/rotate-apple-secret.mjs
 COPY --from=lightpanda /bin/lightpanda /usr/local/bin/lightpanda
 USER node

@@ -1,14 +1,17 @@
 import { getApiClientIdentity } from "./api-client-identity.js";
 import { activate, rememberSession, decodeJwtPayload, randomValue, sha256, tokenDeadline, needsRefresh, secondsRemaining } from "./session-policy.js";
+import { isBetterSession, interactiveLogin, refreshLogin } from "./interactive-login.js";
+import { ISSUER, revoke } from "./sync-transport.js";
 import { clearSyncSession } from "./sync-auth.js";
+import { primaryWrite } from "./sync-session-store.js";
 import { createSerialQueue } from "./serial-queue.js";
 import { libraryOwnership } from "./library-store.js";
 import { containingAppPlatform, getExtensionApi, requireStorageLocal } from "./extension-api.js";
 import { getAuthPlatform } from "./auth-platform.js";
 import { platformFetch } from "./platform-http.js";
 import { AUTH_PROVIDERS, AUTH_ISSUER } from "./config.js";
-
-export const AUTH_STORAGE_KEY = "novel-tracker:auth";
+import { AUTH_STORAGE_KEY, HANDOFF } from "./sync-protocol.js";
+export { AUTH_STORAGE_KEY };
 export const AUTH_CONFIG = Object.freeze({
   issuer: AUTH_ISSUER,
   clientId: "novel-tracker-extension",
@@ -32,15 +35,27 @@ async function readAuth() {
   return result[AUTH_STORAGE_KEY] || { active: null, pending: null, lastSubject: "", lastEmail: "", lastProvider: "" };
 }
 
-async function writeAuth(auth) {
-  await requireStorageLocal().set({ [AUTH_STORAGE_KEY]: auth });
-  return auth;
+async function writeAuth(auth, saveShared) {
+  // A delayed refresh or login must never restore a signed-out or replaced
+  // primary. Session IDs stay stable across refresh, write revisions do not.
+  return primaryWrite(async () => {
+    const storage = requireStorageLocal();
+    const stored = (await storage.get(AUTH_STORAGE_KEY))[AUTH_STORAGE_KEY];
+    if (stored?.revision !== auth.revision) throw Error("Account changed during authentication");
+    // Commit a new Safari login to the authoritative Keychain first. A
+    // competing app sign-in must not leave this profile locally authorized.
+    if (saveShared) await saveShared();
+    auth.revision = crypto.randomUUID();
+    await storage.set({ [AUTH_STORAGE_KEY]: auth });
+    return auth;
+  });
 }
 
 function publicAccount(auth) {
   const token = auth.active;
   return {
     signedIn: Boolean(token?.accessToken),
+    ...(isBetterSession(token) ? { directLogin: true } : {}),
     sessionId: auth.sessionId || "",
     pendingId: auth.pending ? auth.pendingId || "" : "",
     sharedPending: Boolean(auth.pending?.fromApp),
@@ -109,10 +124,12 @@ function tokenRecord(tokens, previous = {}, requestedProvider = "") {
  * Ends the identity provider's session for a refresh token we are letting
  * go of. Best effort: the local sign-out has already happened either way.
  */
-function endServerSession(refreshToken) {
+export function endServerSession(session) {
+  if (isBetterSession(session)) return revoke({ ...session, issuer: ISSUER }, getApiClientIdentity());
+  const refreshToken = session?.refreshToken;
   if (!refreshToken) return;
   return platformFetch(`${AUTH_CONFIG.issuer}/protocol/openid-connect/logout`, {
-    method: "POST",
+    method: "POST", timeoutMs: HANDOFF.requestMs, signal: AbortSignal.timeout(HANDOFF.requestMs),
     headers: { "content-type": "application/x-www-form-urlencoded" },
     // A string, not URLSearchParams: Safari's native HTTP bridge forwards
     // only string bodies, so the object used to arrive empty and the
@@ -179,12 +196,12 @@ async function syncSafariSession(auth, platform) {
   }
 
   const appSessionEnded = !shared?.accessToken || shared.subject !== auth.active?.subject;
-  if (auth.active?.accessToken && appSessionEnded && (shared?.accessToken || await appOwnsSession(platform))) {
-    const refreshToken = auth.active.refreshToken;
+  if (auth.active?.accessToken && appSessionEnded && (shared?.accessToken || isBetterSession(auth.active) || await appOwnsSession(platform))) {
+    const ended = auth.active;
     auth.active = null;
     auth.pending = null;
     await writeAuth(auth);
-    endServerSession(refreshToken);
+    endServerSession(ended);
   }
 
   if (auth.pending?.fromApp && auth.pending.subject !== shared?.subject) {
@@ -240,6 +257,18 @@ export async function signIn({ provider: providerId = "", hasLocalData = false }
   }
 
   const redirectUri = oauthRedirectUri(platform.redirectUri("oauth2"));
+  const before = await readAuth();
+  const direct = await interactiveLogin(platform, provider.id, redirectUri, before.lastSubject);
+  if (direct) {
+    const tokens = tokenRecord(direct, { email: direct.email }, provider.id);
+    const current = await readAuth();
+    if (current.sessionId !== before.sessionId || current.pendingId !== before.pendingId ||
+        current.active?.accessToken !== before.active?.accessToken) {
+      await endServerSession(tokens);
+      throw Error("Account changed during sign-in");
+    }
+    return activateTokens(tokens, hasLocalData, platform);
+  }
   const verifier = randomValue(64);
   const state = randomValue(24);
   const authorize = new URL(`${AUTH_CONFIG.issuer}/protocol/openid-connect/auth`);
@@ -272,6 +301,15 @@ export async function signIn({ provider: providerId = "", hasLocalData = false }
   return activateTokens(tokenRecord(tokenPayload, {}, provider.id), hasLocalData, platform);
 }
 
+async function replaceLogin(auth, tokens, platform) {
+  const previous = auth.sessionId;
+  activate(auth, tokens);
+  await writeAuth(auth, () => persistSafariSession(tokens, platform));
+  if (previous && platform.kind !== "safari-native") {
+    await clearSyncSession(previous, getApiClientIdentity()).catch(() => {});
+  }
+}
+
 async function activateTokens(tokens, hasLocalData, platform) {
   if (!tokens.subject) throw new Error("Sign-in token did not identify an account");
 
@@ -285,9 +323,7 @@ async function activateTokens(tokens, hasLocalData, platform) {
     return publicAccount(auth);
   }
 
-  activate(auth, tokens);
-  await writeAuth(auth);
-  await persistSafariSession(tokens, platform);
+  await replaceLogin(auth, tokens, platform);
   return publicAccount(auth);
 }
 
@@ -302,9 +338,7 @@ export async function confirmPendingAccount(pendingId) {
     activate(auth, sharedTokens(shared));
     await writeAuth(auth);
   } else {
-    activate(auth, auth.pending);
-    await writeAuth(auth);
-    await persistSafariSession(auth.active, platform);
+    await replaceLogin(auth, auth.pending, platform);
   }
   return publicAccount(auth);
 }
@@ -322,7 +356,7 @@ export async function cancelPendingAccount(pendingId) {
   // Keep the message alive during logout, without delaying local cancellation
   // or revoking the account that was already active on this device.
   const logout = pendingToken && pendingToken !== auth.active?.refreshToken
-    ? endServerSession(pendingToken)
+    ? endServerSession(pending)
     : undefined;
   const platform = getAuthPlatform();
   if (pending && platform.kind === "safari-native") {
@@ -384,17 +418,22 @@ async function refreshTokens(session, platform, sessionId) {
     return auth.sessionId === sessionId && sameSession(auth.active, session) ? auth : null;
   }
   try {
-    const refreshed = await exchangeToken({
+    const direct = isBetterSession(session);
+    if (direct && platform.kind === "safari-native") await platform.reserveRefresh(session);
+    const refreshed = direct ? await refreshLogin(session) : await exchangeToken({
       grant_type: "refresh_token",
       client_id: AUTH_CONFIG.clientId,
       refresh_token: session.refreshToken
     });
     const next = tokenRecord(refreshed, session);
     const auth = await currentSession();
-    if (!auth || next.subject !== session.subject) return "";
+    if (!auth || next.subject !== session.subject) {
+      if (isBetterSession(next)) await endServerSession(next);
+      return "";
+    }
+    if (platform.kind === "safari-native") await platform.storeSharedSession(next, session);
     rememberSession(auth, next);
     await writeAuth(auth);
-    if (platform.kind === "safari-native") await platform.storeSharedSession(next, session);
     return next.accessToken;
   } catch (error) {
     // Offline or a server fault: the session may still be good, so keep it.
@@ -418,7 +457,14 @@ export async function signOut(account) {
   auth.pending = null;
   await writeAuth(auth);
   if (active && platform.kind === "safari-native") await platform.clearSharedSession(active);
-  endServerSession(active?.refreshToken);
-  await clearSyncSession(auth.sessionId, getApiClientIdentity()).catch(() => {});
+  // Safari schedules revocation while clearing the shared Keychain. Keep
+  // web-extension workers alive for the bounded end request after local logout.
+  if (!isBetterSession(active)) endServerSession(active);
+  if (platform.kind !== "safari-native") {
+    await Promise.all([
+      isBetterSession(active) && endServerSession(active),
+      clearSyncSession(auth.sessionId, getApiClientIdentity()).catch(() => {})
+    ]);
+  }
   return publicAccount(auth);
 }

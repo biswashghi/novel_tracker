@@ -1,7 +1,18 @@
 # Sync API Contract
 
-All endpoints require a Keycloak access token for the `novel-tracker-api`
-audience. Requests and responses are JSON.
+Every endpoint accepts a Keycloak bearer for the `novel-tracker-api` audience.
+Requests and responses are JSON. The optional [Better Auth pilot](../deploy/better-auth/README.md)
+also accepts signed access tokens for the API origin from the one registered
+extension client. The API rechecks the subject, provider binding, account status
+and deletion marker. In the sync-only configuration, that issuer can use only
+the sync routes. The interactive owner configuration also accepts that same
+client on the existing catalog and account routes. No v1 request body changes.
+
+For a Better Auth verifier dependency failure before the handler runs, the API
+returns `503` with `x-novel-tracker-retry-auth: legacy`. A client retaining its
+original Keycloak login can retry once. A generic server error or lost response
+cannot trigger immediate replay. Keep pending mutations and use the normal
+receipt protocol on the next pass.
 
 ## Version and client identity
 
@@ -281,21 +292,22 @@ does not accept deactivating or disconnecting as a substitute.
 
 Steps run in this order, chosen for their failure modes:
 
-1. If the access token's `provider` claim is `apple`, read the stored Apple
-   refresh token from Keycloak's `broker/apple/token` endpoint and revoke it at
-   `appleid.apple.com/auth/revoke`. Apple requires this on account deletion, and
-   the stored token becomes unreadable once the user is gone — so it goes first.
-   A token Apple already rejects (`invalid_grant`) counts as revoked.
-2. Stage deletion of the synced data inside the subject transaction.
-3. Delete the Keycloak user through the admin API and commit the transaction.
+1. For Apple, revoke the provider grant before deleting any identity. The
+   primary Keycloak path reads the stored token from `broker/apple/token`.
+   For an approved Better Auth bearer, the API signs a purpose-specific request
+   for the issuer to revoke its encrypted Apple grant. Neither issuer receives
+   the other issuer's bearer. An Apple `invalid_grant` counts as revoked.
+2. Stage library deletion, the immediate deny marker and, on a configured
+   deployment, the issuer cleanup job in the same subject transaction.
+3. Delete the Keycloak identity through the admin API and commit. A failed
+   identity request rolls the library and the pending cleanup job back.
+4. The worker delivers an idempotent, signed cleanup request. The issuer removes
+   the subject, provider links, sessions, grants and stored Apple credential.
+   A delivery outage leaves a durable retry. A data-only reset skips this job.
 
-The identity is removed **last** on purpose: any earlier failure leaves the
-reader still signed in and able to retry the whole request, whereas deleting the
-user first would strand rows under a subject that can no longer authenticate.
-
-The route returns `503` without touching anything when the Keycloak admin
-credentials (or, for Apple accounts, the Apple credentials) are missing, rather
-than performing a partial deletion that silently leaves the account alive.
+Unavailable admin or provider prerequisites stop the deletion before commit.
+See the [transition plan](keycloak-transition.md) for removing the remaining
+Keycloak dependencies.
 
 ## Lifecycle rules
 
