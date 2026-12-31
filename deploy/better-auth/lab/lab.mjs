@@ -360,7 +360,7 @@ try {
   assert.equal(await count(db, users),2);
   console.log("Disposable Apple account deletion revoked the provider grant and denied the outstanding access token");
   stage = "independent identity directory";
-  await exerciseDirectory({ auth, db, admin, signer, manifest, extra, secret, jwks,
+  await exerciseDirectory({ root, auth, db, admin, signer, manifest, extra, secret, jwks,
     useTransport(next, handler) { direct = next; route = handler; }
   });
 } catch (e) {

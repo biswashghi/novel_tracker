@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, decodeJwt, jwtVerify } from "jose";
 import { API_ROUTES, API_VERSION, API_CONTRACTS } from "../src/lib/api-version.js";
-import { approvedBindings, providerSupported } from "./sync-rollout.mjs";
+import { allImported, approvedBindings, validBinding } from "./sync-rollout.mjs";
 
 import { issuer, client, accessPolicy } from "./handoff-policy.mjs";
 export class VerificationUnavailable extends Error {}
@@ -47,7 +47,7 @@ export function syncVerifier({ database, jwks, issuer: legacy, audience: legacyA
   return async (token, request) => {
     if (decodeJwt(token).iss !== issuer) return original(token);
     const path = request.routeOptions.url;
-    const extensionAction = config.interactive && (config.directory || config.mode === "owner-v1") && config.writes &&
+    const extensionAction = config.interactive && config.writes &&
       Object.values(API_CONTRACTS[API_VERSION].endpoints).some(route => route.path === path && route.method === request.method);
     requireAccess(extensionAction ||
       (path === API_ROUTES.pullSync && request.method === "GET") ||
@@ -61,9 +61,13 @@ export function syncVerifier({ database, jwks, issuer: legacy, audience: legacyA
     requireAccess(client_id === client && typeof sid === "string" && sid && typeof sub === "string" && sub);
     if (config.directory) {
       const entry = await dependency(() => readIdentity(sub, { sid, revision: config.revision }));
-      requireAccess(entry.active && providerSupported(entry.provider));
-      requireAccess(entry.local === true ? !binding && sub.startsWith("ba-") :
-        binding && entry.pin === binding.pin && entry.provider === binding.provider);
+      requireAccess(entry.active === true && validBinding(entry));
+      if (entry.local === true) {
+        requireAccess(!binding && sub.startsWith("ba-"));
+      } else {
+        requireAccess(entry.local === false && !sub.startsWith("ba-"));
+        if (!allImported(config)) requireAccess(binding && entry.pin === binding.pin && entry.provider === binding.provider);
+      }
       // These two tables are owned by the app, independent of the legacy realm.
       // Deny access immediately, including while an issuer retirement retries.
       const blocked = await dependency(() => database.query(`SELECT 1 FROM account_deletions

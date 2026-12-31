@@ -14,7 +14,7 @@ export async function registerRequestAuth(app, { database, jwks, issuer, audienc
   const readIdentity = rollout?.directory ? await directoryReader(rollout, version) : undefined;
   const verifyAccess = syncVerifier({ database, jwks, issuer, audience, readIdentity }, rollout, keys);
   if (rollout) {
-    const offer = await enrollment(database, rollout, issuer);
+    const offer = await enrollment(database, rollout, issuer, readIdentity);
     app.addHook("onSend", async (request, reply, body) => {
       if (reply.statusCode === 200) {
         if (onSyncWrite && request.routeOptions.url === API_ROUTES.pushMutations && request.method === "POST" && request.verifiedSync?.iss === syncIssuer) onSyncWrite();

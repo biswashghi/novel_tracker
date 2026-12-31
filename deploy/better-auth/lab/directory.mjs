@@ -8,23 +8,45 @@ import { directoryReader, appleRevoker, retirementSender, drainRetirements } fro
 import { apiClientHeaders } from "../../../src/lib/api-version.js";
 import { HANDOFF } from "../../../src/lib/sync-protocol.js";
 import { issuer } from "../../../server/handoff-policy.mjs";
+import { importIdentities } from "../import.mjs";
 import { identityDirectory } from "../directory.mjs";
 import { extensionHandoff } from "../handoff.mjs";
+import { firefoxIdentity } from "./firefox.mjs";
 import { loginFixture } from "./login.mjs";
 
-export async function exerciseDirectory({ auth, db, admin, signer, manifest, extra, secret, jwks, useTransport }) {
+export async function exerciseDirectory({ root, auth, db, admin, signer, manifest, extra, secret, jwks, useTransport }) {
   const apple = { provider:"apple", upstream:"new-apple", email:"new-apple@example.org" };
   const config = configuration({ ...manifest, directory:true, enrollmentPlatforms:["chrome","firefox"],
-    cohort:importPlan([extra]), registration:{legacyCreationStopped:true, reserved:[providerKey("apple","held")]} });
+    cohort:{mode:"imported-v1"}, registration:{legacyCreationStopped:true, reserved:[providerKey("apple","held")]} });
   const directory = identityDirectory(db, config);
+  // Old pilot rows require real import validation. They cannot be admitted
+  // just because a matching provider row already exists in Better Auth.
+  await db.query("DELETE FROM ba.imported_identities WHERE subject=$1",[extra.subject]);
+  assert.equal(await directory.bySubject(extra.subject),null);
+  assert.equal((await importIdentities(db,[extra])).existing,1);
+  assert.equal(await directory.bySubject(extra.subject),null);
+  await importIdentities(db,[extra],importPlan([extra]));
+  assert.equal((await directory.bySubject(extra.subject)).id,extra.subject);
+  const another = {...extra,subject:"third-reader",upstream:"third-google",email:"third@example.org"};
+  await importIdentities(db,[another],importPlan([another]));
+  assert.equal((await directory.bySubject(another.subject)).id,another.subject);
+  await db.query('UPDATE ba.account SET "accountId"=$1 WHERE "userId"=$2',["changed-link",another.subject]);
+  assert.equal(await directory.bySubject(another.subject),null);
+  await assert.rejects(importIdentities(db,[another],importPlan([another])));
   await assert.rejects(directory.resolve("apple", { upstream:"held", email:apple.email, verified:true }));
   await assert.rejects(directory.resolve("apple", { ...apple, verified:false }));
   await assert.rejects(directory.resolve("google", { upstream:"collision", email:extra.email, verified:true }));
   const fixture = await loginFixture(auth, db, config, secret, [extra, apple]);
   useTransport(fixture, await extensionHandoff(auth, db, config, fixture.login));
+  await firefoxIdentity(root,fixture.authorize);
   const send = (url, init) => fetch("http://127.0.0.1:18894" + new URL(url).pathname, init);
   const api = { ...config, signer };
   const readIdentity = await directoryReader(api, "1.8.3", send);
+  const lookup = sub => readIdentity(sub,{revision:config.revision,purpose:"enrollment"});
+  assert.equal((await lookup(extra.subject)).eligible,true);
+  assert.equal((await lookup(another.subject)).eligible,false);
+  assert.equal((await lookup("unknown")).eligible,false);
+  await assert.rejects(readIdentity(extra.subject,{purpose:"enrollment",revision:"stale"}));
   const verify = syncVerifier({ readIdentity, database:{ async query(sql) {
     assert.match(sql, /account_deletions/);
     assert.doesNotMatch(sql, /user_entity|federated_identity/);
@@ -52,6 +74,7 @@ export async function exerciseDirectory({ auth, db, admin, signer, manifest, ext
     if (entry === extra) assert.equal(payload.sub,extra.subject);
     else {
       assert.match(payload.sub,/^ba-/);
+      assert.equal((await lookup(payload.sub)).eligible,false);
       assert.equal((await directory.resolve("apple", apple)).id,payload.sub);
       await (await appleRevoker(api,info.version,send))(digest(payload.sub));
       assert.equal(fixture.revoked(),1);

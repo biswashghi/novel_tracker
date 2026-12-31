@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { approvedBindings, bindingFor, digest, emailKey, providerKey, providerSupported } from "../../server/sync-rollout.mjs";
+import { allImported, approvedBindings, bindingFor, digest, emailKey, providerKey, providerSupported } from "../../server/sync-rollout.mjs";
 import { check, transaction } from "./grants.mjs";
 
 // A federated account is addressed by provider and immutable upstream ID.
 // Never fall back to email lookup for a match. Email can only block creation.
-const identity = `SELECT u.id, u.email, a."providerId" provider, a."accountId" upstream, l.pin local_pin,
+const identity = `SELECT u.id, u.email, a."providerId" provider, a."accountId" upstream, l.pin local_pin, i.pin imported_pin,
     EXISTS(SELECT FROM ba.apple_revocation WHERE subject=u.id) apple_token
   FROM ba.account a JOIN ba."user" u ON u.id=a."userId"
   LEFT JOIN ba.local_identities l ON l.subject=u.id
+  LEFT JOIN ba.imported_identities i ON i.subject=u.id
   WHERE u."emailVerified" AND (SELECT count(*) FROM ba.account WHERE "userId"=u.id)=1
     AND NOT EXISTS(SELECT FROM ba.disabled_subjects WHERE subject_hash=encode(sha256(convert_to(u.id,'UTF8')),'hex'))
     AND NOT EXISTS(SELECT FROM ba.retired_subjects WHERE subject_hash=encode(sha256(convert_to(u.id,'UTF8')),'hex'))`;
@@ -24,10 +25,12 @@ export function identityDirectory(db, config) {
   const reserved = new Set(config.registration?.reserved);
   function validate(rows) {
     if (rows.length !== 1) return null;
-    const { id, email, provider, upstream, local_pin, apple_token } = rows[0];
+    const { id, email, provider, upstream, local_pin, imported_pin, apple_token } = rows[0];
     const { pin } = bindingFor({ subject:id, provider, upstream });
     const local = Boolean(local_pin);
-    if (local ? !config.directory || local_pin !== pin : approved(id)?.pin !== pin) return null;
+    if (local && (!config.directory || imported_pin)) return null;
+    const expected = local ? local_pin : allImported(config) ? imported_pin : approved(id)?.pin;
+    if (expected !== pin) return null;
     return { id, email, provider, pin, local, appleToken: apple_token };
   }
   async function bySubject(subject, session) {

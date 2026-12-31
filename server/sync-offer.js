@@ -1,7 +1,7 @@
 // The feature is off without an explicit deployment. Incoming claims have already
 // passed the existing API verifier. The client never supplies a target user.
 import { currentBinding } from "./sync-access.js";
-import { approvedBindings, supportsHandoff, supportsLogin, digest } from "./sync-rollout.mjs";
+import { allImported, validBinding, approvedBindings, supportsHandoff, supportsLogin, digest } from "./sync-rollout.mjs";
 import { randomUUID } from "node:crypto";
 import { HANDOFF, isVerifier } from "../src/lib/sync-protocol.js";
 import { API_ROUTES } from "../src/lib/api-version.js";
@@ -19,17 +19,17 @@ function eligible(claims, source, provider, now) {
     claims.sid && (!claims.provider || claims.provider === provider) && claims.exp > now + minimumValiditySeconds;
 }
 
-export async function enrollment(database, config, sourceIssuer = keycloak) {
+export async function enrollment(database, config, sourceIssuer = keycloak, readIdentity) {
   if (!config?.writes || !config.enrollment) return async () => {};
   const approved = approvedBindings(config);
   const signer = await importPKCS8(config.signer, "ES256");
   return async (req, reply) => {
     if (!supportsRequest(req, config)) return;
-    const binding = approved(req.userSubject);
-    if (!binding) return;
-    const { provider } = binding;
     const claims = req.verifiedSync;
+    let binding = approved(req.userSubject);
     if (claims?.iss === issuer) {
+      if (allImported(config)) binding = req.directoryIdentity;
+      if (!binding || binding.local) return;
       if (config.directory && supportsLogin(req.apiClientVersion, req.apiClientPlatform, config)) {
         reply.header("cache-control", "private, no-store");
         reply.header(HANDOFF.offer, HANDOFF.primary);
@@ -37,6 +37,13 @@ export async function enrollment(database, config, sourceIssuer = keycloak) {
       if (req.headers[HANDOFF.offer] === HANDOFF.committed) console.info("Sync commit notice received");
       return;
     }
+    if (allImported(config)) {
+      if (claims?.iss !== sourceIssuer || claims.sub !== req.userSubject) return;
+      binding = await readIdentity(req.userSubject, { purpose: "enrollment", revision: config.revision });
+      if (binding?.eligible !== true || !validBinding(binding)) return;
+    }
+    if (!binding) return;
+    const { provider } = binding;
     const now = Math.floor(Date.now() / 1000);
     if (!eligible(claims, sourceIssuer, provider, now)) return;
     const challenge = req.headers[HANDOFF.challenge];

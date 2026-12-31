@@ -300,3 +300,36 @@ test("directory verifies the session and denies pending retirement without query
   await assert.rejects(access(token,catalog),/denied/);
   await assert.rejects(syncVerifier({...options,readIdentity:async()=>{throw Error("down")}},rollout,publicKey)(token,catalog),VerificationUnavailable);
 });
+
+test("all reviewed imports can enroll without a second list, including another Google reader", async () => {
+  const { publicKey, privateKey } = await generateKeyPair("ES256", { extractable:true });
+  const manifest = {operation:"enroll", cohort:{mode:"imported-v1"}, directory:true, interactive:true,
+    enrollmentPlatforms:["chrome","firefox"],verify:await exportSPKI(publicKey)};
+  const config = configuration(manifest, await exportPKCS8(privateKey));
+  assert.throws(() => configuration({...manifest,directory:false}));
+  assert.throws(() => configuration({...manifest,cohort:{...manifest.cohort,bindings:[]}}));
+  assert.throws(() => configuration({...manifest,enrollmentPlatforms:["safari"]}));
+  let eligible = true;
+  let lookups = 0;
+  const handle = await enrollment(db, config, keycloak, async (sub, proof) => {
+    lookups++;
+    assert.equal(sub,request.userSubject);
+    assert.deepEqual(proof,{purpose:"enrollment",revision:config.revision});
+    return {eligible,...bindings[2]};
+  });
+  async function offer(platform) {
+    const headers = new Map();
+    await handle({...request, verifiedSync:{...request.verifiedSync,sub:request.userSubject},apiClientPlatform:platform,
+      headers:{[HANDOFF.challenge]:randomValue(HANDOFF.verifierBytes)}},{header:(k,v)=>headers.set(k,v)});
+    return headers.get(HANDOFF.ticket);
+  }
+  for (const browser of ["chrome","firefox"]) {
+    const {payload} = await jwtVerify(await offer(browser),publicKey);
+    assert.equal(payload.sub,request.userSubject);
+    assert.equal(payload.provider,"google");
+  }
+  for (const browser of ["safari","safari-ios-app","unknown"]) assert.equal(await offer(browser),undefined);
+  assert.equal(lookups,2);
+  eligible=false;
+  assert.equal(await offer("chrome"),undefined);
+});

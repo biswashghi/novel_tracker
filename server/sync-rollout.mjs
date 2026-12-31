@@ -26,7 +26,11 @@ export function bindingFor({ subject, provider, upstream }) {
   return { provider, subjectHash: digest(subject), pin: digest("[" + tuple + "]") };
 }
 
-// A deployment chooses an explicit set, never "everyone matching this email".
+// Directory-wide enrollment trusts the reviewed import ledger. Never treat an
+// empty list, an unknown mode or an arbitrary Better Auth row as an approval.
+export const allImported = config => config?.mode === "imported-v1";
+export const validBinding = entry => providerSupported(entry?.provider) && validDigest(entry?.pin);
+
 // The original Chrome pilot remains readable without changing its secrets.
 export function approvedBindings(config) {
   const approved = new Map();
@@ -40,15 +44,14 @@ export function approvedBindings(config) {
     }));
   } else if (config?.mode === "approved-v1") {
     entries = config.bindings;
-  } else if (!config) {
+  } else if (!config || allImported(config)) {
     entries = [];
   }
   if (!Array.isArray(entries)) throw Error("Invalid rollout mode");
   for (const binding of entries) {
     const { provider, subjectHash, pin } = binding;
     if (
-      !providerSupported(provider) ||
-      !validDigest(pin) ||
+      !validBinding(binding) ||
       !validDigest(subjectHash) ||
       approved.has(subjectHash) ||
       pins.has(pin)

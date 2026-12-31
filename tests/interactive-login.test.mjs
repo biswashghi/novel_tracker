@@ -13,21 +13,22 @@ const issuer = API_BASE_URL + HANDOFF.path;
 const original = globalThis.fetch;
 test.afterEach(() => { globalThis.fetch = original; delete globalThis.browser; });
 
-function profile({provider="google", previous="reader", declined, wrongState, outside} = {}) {
+function profile({provider="google", previous="reader", firefox=false, declined, wrongState, outside} = {}) {
   const store = new Map([[AUTH_STORAGE_KEY, { active:null, lastSubject:previous }]]);
-  const redirect = "https://extension.chromiumapp.org/oauth2";
+  const redirect = firefox ? "http://127.0.0.1/mozoauth2/fixture" : "https://extension.chromiumapp.org/oauth2";
   const requests = [];
   let state, challenge, count = 0;
   globalThis.browser = {
     storage: browserStorage(store),
-    runtime: { getManifest: () => ({ version:"1.8.3" }) },
+    runtime: { ...(firefox && {getBrowserInfo:async () => ({})}), getManifest: () => ({ version:"1.8.3" }) },
     identity: {
-      getRedirectURL: () => redirect,
+      getRedirectURL: () => firefox ? "https://fixture.extensions.allizom.org/oauth2" : redirect,
       async launchWebAuthFlow({url}) {
         const page = new URL(url);
         if (url.startsWith(AUTH_ISSUER)) return redirect + "?code=old&state=" + page.searchParams.get("state");
         assert.equal(page.origin + page.pathname, issuer + HANDOFF.authorize);
         assert.equal(page.searchParams.get("request"), "opaque");
+        assert.equal(page.searchParams.get("redirect_uri"), firefox ? redirect : null);
         return redirect + (outside ? "?error=use_keycloak" : "?code=one-time") + "&state=" + (wrongState ? "wrong" : state);
       }
     }
@@ -133,4 +134,10 @@ test("an Apple reauthentication challenge preserves the active account and local
   await assert.rejects(deleteAccount(),/sign back in with Apple/);
   assert.deepEqual(store,before);
   assert.equal((await getAccountStatus()).subject,account.subject);
+});
+
+test("Firefox receives its loopback redirect in the actual browser launch URL", async () => {
+  const {requests} = profile({firefox:true,previous:""});
+  assert.equal((await signIn({provider:"google"})).directLogin,true);
+  assert.deepEqual(requests,["login-start","login"]);
 });

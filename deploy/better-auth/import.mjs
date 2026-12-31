@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { insertIdentity } from "./directory.mjs";
 import pg from "pg";
-import { importPlan, approvedBindings, digest } from "../../server/sync-rollout.mjs";
+import { importPlan, approvedBindings, bindingFor, digest } from "../../server/sync-rollout.mjs";
 import { pathToFileURL } from "node:url";
 function check(ok) {
   if (!ok) throw Error("Import conflict");
@@ -26,6 +26,10 @@ export async function importIdentities(pool, entries, approval) {
     let inserted = 0;
     for (const { provider, subject, upstream, email, created } of entries) {
       check(!(await db.query("SELECT 1 FROM ba.retired_subjects WHERE subject_hash=$1", [digest(subject)])).rowCount);
+      const { pin } = bindingFor({ subject, provider, upstream });
+      const prior = await db.query(`SELECT pin FROM ba.imported_identities WHERE subject=$1
+        UNION ALL SELECT NULL FROM ba.local_identities WHERE subject=$1`, [subject]);
+      check(!prior.rowCount || (prior.rowCount === 1 && prior.rows[0].pin === pin));
       const people = await db.query(
         'SELECT id,email,"emailVerified" AS verified FROM ba."user" WHERE id=$1 OR lower(email)=$2',
         [subject, email],
@@ -46,11 +50,13 @@ export async function importIdentities(pool, entries, approval) {
             link.providerId === provider &&
             link.accountId === upstream,
         );
-        continue;
+      } else {
+        inserted++;
+        if (apply) await insertIdentity(db, { subject, provider, email, upstream, created });
       }
-      inserted++;
-      if (!apply) continue;
-      await insertIdentity(db, { subject, provider, email, upstream, created });
+      if (apply && !prior.rowCount) {
+        await db.query("INSERT INTO ba.imported_identities(subject,pin) VALUES ($1,$2)", [subject,pin]);
+      }
     }
     return { mode: apply ? "apply" : "dry-run", newBindings: inserted, existing: entries.length - inserted };
   });

@@ -7,7 +7,7 @@ import {
   API_VERSION_NUMBER,
 } from "../../src/lib/api-version.js";
 import {
-  approvedBindings,
+  allImported,
   bindingFor,
   supportsHandoff,
   digest,
@@ -70,15 +70,23 @@ async function verifyProof(form, key, audience, typ) {
 
 export async function extensionHandoff(auth, db, config, login) {
   check(config && !config.signer);
-  const approved = approvedBindings(config);
   const key = await importSPKI(config.verify, "ES256");
   const directory = identityDirectory(db, config);
   const sessions = oauthSessions(auth, db, directory.bySubject);
 
   async function identity(form) {
     check(config.directory && config.writes);
-    const { sub, sid, revision } = await verifyProof(form, key, directoryAudience, directoryType);
-    check(sid && typeof sid === "string" && revision === config.revision);
+    const { sub, sid, revision, purpose } = await verifyProof(form, key, directoryAudience, directoryType);
+    check(revision === config.revision);
+    if (purpose === "enrollment") {
+      check(config.enrollment && allImported(config) && !sid);
+      const entry = await directory.bySubject(sub);
+      // The API still verifies the live legacy session and exact provider
+      // link before it will sign a ticket. This result cannot authorize sync.
+      if (!entry || entry.local) return { ok: true, eligible: false };
+      return { ok: true, eligible: true, provider: entry.provider, pin: entry.pin };
+    }
+    check(!purpose && sid && typeof sid === "string");
     const entry = await directory.bySubject(sub, sid);
     if (!entry) return { ok: true, active: false };
     const { provider, local, pin, appleToken } = entry;
@@ -96,9 +104,9 @@ export async function extensionHandoff(auth, db, config, login) {
       "nt-sync-exchange+jwt",
     );
     const { sub, provider } = payload;
-    const binding = approved(sub);
+    const binding = await directory.bySubject(sub);
     check(
-      binding &&
+      binding && !binding.local &&
         binding.provider === provider &&
         payload.version === version &&
         payload.platform === platform &&

@@ -1,7 +1,7 @@
 import { DIRECTORY_BROWSERS, SYNC_PLATFORMS } from "../src/lib/sync-protocol.js";
 import { readFileSync } from "node:fs";
 import { createPublicKey } from "node:crypto";
-import { approvedBindings, digest, releaseMatrix } from "./sync-rollout.mjs";
+import { allImported, approvedBindings, digest, releaseMatrix } from "./sync-rollout.mjs";
 
 export function configuration(manifest, signer) {
   const { operation, cohort, verify } = manifest;
@@ -20,7 +20,10 @@ export function configuration(manifest, signer) {
   // Broader login requires explicit browser selection and an authoritative,
   // reviewed Better Auth directory. Existing pilot manifests remain unchanged.
   const directory = manifest.directory === true;
-  if (directory && (cohort.mode !== "approved-v1" || !interactive ||
+  if (allImported(cohort) && (!directory || Object.keys(cohort).length !== 1)) {
+    throw Error("Imported identities require a directory without a second allowlist");
+  }
+  if (directory && ((!allImported(cohort) && cohort.mode !== "approved-v1") || !interactive ||
       !enrollmentPlatforms.length || enrollmentPlatforms.some(p => !DIRECTORY_BROWSERS.includes(p)))) {
     throw Error("Directory login requires reviewed browser enrollment");
   }

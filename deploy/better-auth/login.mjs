@@ -75,6 +75,7 @@ export function interactiveLogin({ db, config, providers, secret, redirectAllowe
   async function launch(search, reply) {
     const flow = await box.open("launch", search.get("request"));
     check(enabled(flow.version, flow.platform) && redirectAllowed(flow.platform, flow.redirect));
+    if (search.has("redirect_uri")) check(search.get("redirect_uri") === flow.redirect);
     const provider = providerFor(flow.provider);
     const challenge = { ...flow, verifier: random(), nonce: random(), csrf: random() };
     const target = await provider.createAuthorizationURL({

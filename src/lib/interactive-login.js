@@ -32,6 +32,9 @@ export async function interactiveLogin(platform, provider, redirect, lastSubject
   if (!start?.request) return;
   const url = new URL(ISSUER + HANDOFF.authorize);
   url.searchParams.set("request", start.request);
+  // Firefox selects its loopback callback from the launch URL. The encrypted
+  // request alone is opaque to browser.identity.launchWebAuthFlow.
+  if (identity.platform === "firefox") url.searchParams.set("redirect_uri", redirect);
   const callback = new URL(await platform.authorize(url.href));
   const params = callback.searchParams;
   if (callback.href.split("?")[0] !== redirect || params.get("state") !== state) {
