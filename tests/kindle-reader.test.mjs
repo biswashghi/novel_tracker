@@ -91,6 +91,7 @@ function library(link = url, { state, add } = fixtureLibrary()) {
 }
 
 for (const link of [
+  "https://novelfull.net/release-that-witch/chapter-1-from-today-onwards-i-am-a-royal-prince.html",
   "https://www.royalroad.com/fiction/123/test/chapter/456/arrival",
   "https://chikari.moe/novels/test/1", "https://chikari.moe/series/test/1",
   "https://wtr-lab.com/en/novel/123/test-book/chapter-2"

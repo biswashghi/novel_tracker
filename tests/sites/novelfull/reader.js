@@ -1,4 +1,5 @@
 export default {
+  kindle: "browser",
   home: "/test-book.html",
   path: "/test-book/chapter-{n}.html",
   header: '<h2><a class="truyen-title" href="/test-book.html">Test Book</a></h2>' +

@@ -8,7 +8,8 @@ const homeWork = pathId(bookRoute);
 
 export default defineSite({
   id: "novelfull",
-  kindleReader: true,
+  // Cloudflare challenges the production reader. Keep the browser link and scan eligibility.
+  kindleReader: { enabled: false },
   name: "NovelFull",
   hosts: ["novelfull.net"],
   subdomains: false,
