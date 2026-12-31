@@ -11,6 +11,12 @@ import { SCREENSHOT_SETS, loadReleasePlan, packageVersion } from './release-plan
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+const plan = loadReleasePlan(packageVersion());
+if (plan.apple === 'hold') {
+  console.error('Apple uploads are on hold for ' + plan.version);
+  process.exit(1);
+}
+
 // Must match exactly what safari-app/fastlane/Fastfile reads via ENV.fetch.
 const required = [
   'APP_STORE_CONNECT_KEY_ID',
@@ -71,7 +77,6 @@ if (invalidPlatforms.length > 0) {
   process.exit(1);
 }
 
-const plan = loadReleasePlan(packageVersion());
 if (plan.errors.length) {
   console.error(`Cannot publish Safari ${plan.version}; its release plan is incomplete:`);
   for (const error of plan.errors) console.error(`  - ${error}`);

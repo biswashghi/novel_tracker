@@ -12,6 +12,7 @@
 //                         which the release summary shows for pasting (the
 //                         Chrome Web Store API can't edit listings)
 //     release.json        optional overrides:
+//                           "apple": "hold"  skip both Apple uploads
 //                           "apple": "testflight"  stop at TestFlight
 //                             instead of submitting for App Review
 //                           "screenshots": true | false  always / never
@@ -23,13 +24,13 @@
 //   when the version differs from that ref's (i.e. in a release PR).
 //   scripts/publish-safari.mjs reads the plan through loadReleasePlan().
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-export const APPLE_DISTRIBUTIONS = Object.freeze(["app-store", "testflight"]);
+export const APPLE_DISTRIBUTIONS = Object.freeze(["app-store", "testflight", "hold"]);
 // App Store Connect's limit for "What's New in This Version". AMO's release
 // notes and the Chrome description allow more; the same cap keeps them brief.
 export const MAX_NOTES = 4000;
@@ -140,7 +141,12 @@ function main(argv) {
       for (const error of plan.errors) console.error(`  - ${error}`);
       return 1;
     }
-    const target = plan.apple === "testflight" ? "TestFlight only" : "submitted for App Review, released on approval";
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "apple=" + plan.apple + "\n");
+    const target = {
+      "hold": "uploads on hold for iOS and macOS",
+      "testflight": "TestFlight only",
+      "app-store": "submitted for App Review, released on approval"
+    }[plan.apple];
     console.log(`Release plan for ${version}: Apple ${target}.`);
     return 0;
   }

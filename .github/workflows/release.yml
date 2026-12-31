@@ -1,14 +1,14 @@
 name: Store release
 
-# Publishes to every store whenever main carries a package.json version that
+# Publishes to the selected stores whenever main carries a package.json version that
 # has no `v<version>` tag yet — i.e. after a version bump is merged. The tag
-# is created last, once every store accepted the build, so a failed publish
+# is created last, once every selected store accepted the build, so a failed publish
 # is fixed by merging a fix; the same version simply runs again.
 #
 # After production approval, Chrome and Firefox go to store review.
 # By default both Apple apps go to App Review with automatic release on
 # approval. Set "apple" to "testflight" in the version's release.json
-# to send Apple builds only to TestFlight.
+# to send Apple builds only to TestFlight. "hold" skips both Apple uploads.
 
 on:
   push:
@@ -29,6 +29,7 @@ jobs:
     outputs:
       version: ${{ steps.detect.outputs.version }}
       unreleased: ${{ steps.detect.outputs.unreleased }}
+      apple: ${{ steps.plan.outputs.apple }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - id: detect
@@ -48,6 +49,7 @@ jobs:
       # Notes and screenshot choices live in docs/release/notes/<version>/;
       # stop here, before anything is built or approved, if they're missing.
       - name: Check the release plan
+        id: plan
         if: steps.detect.outputs.unreleased == 'true'
         run: node scripts/release-plan.mjs check
 
@@ -178,7 +180,7 @@ jobs:
     name: Approve store publishing
     needs: [version, candidate]
     runs-on: ubuntu-latest
-    # One environment approval releases all three publishers below.
+    # One environment approval releases the publishers selected by the plan.
     environment: production
     steps:
       - run: echo "Publishing ${{ needs.version.outputs.version }} from ${{ github.sha }}"
@@ -267,7 +269,8 @@ jobs:
 
   publish-safari:
     name: Publish to App Store Connect
-    needs: [approve, candidate]
+    needs: [version, approve, candidate]
+    if: needs.version.outputs.apple == 'app-store' || needs.version.outputs.apple == 'testflight'
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -345,6 +348,11 @@ jobs:
   tag:
     name: Tag the released version
     needs: [version, publish-chrome, publish-firefox, publish-safari]
+    if: >-
+      always() && !cancelled() && needs.version.result == 'success' &&
+      needs.publish-chrome.result == 'success' && needs.publish-firefox.result == 'success' &&
+      ((needs.version.outputs.apple == 'hold' && needs.publish-safari.result == 'skipped') ||
+      (needs.version.outputs.apple != 'hold' && needs.publish-safari.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
       contents: write

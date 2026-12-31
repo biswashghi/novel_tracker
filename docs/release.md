@@ -42,7 +42,7 @@ The same pull request adds the version's release plan in
 | `app-store-mac.txt` | "What's New" for the Mac |
 | `firefox.txt` | Release notes on the Firefox Add-ons version |
 | `chrome.txt` (optional) | Text to paste into the Chrome listing; the release summary shows it |
-| `release.json` (optional) | `{ "apple": "testflight" }` to stop at TestFlight; `{ "screenshots": true \| false }` to always or never replace store screenshots |
+| `release.json` (optional) | `{ "apple": "hold" }` to skip both Apple uploads, `{ "apple": "testflight" }` to stop at TestFlight, `{ "screenshots": true \| false }` to always or never replace store screenshots |
 
 Keep each file under 4,000 characters (the App Store's limit), written for
 readers rather than for the code. `scripts/release-plan.mjs` checks them.
@@ -72,6 +72,8 @@ version already has a `v<version>` tag, and otherwise:
      instead, with the notes as "What to Test";
 5. creates the `v<version>` tag and a GitHub Release holding the manifest and
    the three ZIPs.
+
+For a Chrome and Firefox release with `"apple": "hold"`, the workflow still builds and validates the Safari package. It skips the entire App Store Connect publisher, including credentials, TestFlight and listing changes. Both browser publishers must succeed. The tag records the selected distribution for that version. To resume Apple publishing, use a later version with its own release plan.
 
 The tag is created **last**. If a publish step fails, no tag exists, so the fix
 is an ordinary pull request to `main` — the same version runs again on merge

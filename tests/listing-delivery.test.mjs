@@ -14,6 +14,9 @@ test('ordered listing hashes respect store overrides, locale and TestFlight', ()
   assert.ok(!Object.values(changes(plan, digests, digests)).some(Boolean));
   assert.ok(Object.values(changes({ ...plan, screenshots: true }, digests, digests)).every(Boolean));
   assert.ok(!Object.values(changes({ ...plan, screenshots: false }, digests, {})).some(Boolean));
+  assert.deepEqual(changes({ apple: 'hold', screenshots: true }, digests, {}), {
+    ios: false, mac: false, chrome: true, firefox: true
+  });
   assert.deepEqual(changes({ apple: 'testflight', screenshots: true }, digests, {}), {
     ios: false, mac: false, chrome: true, firefox: true
   });

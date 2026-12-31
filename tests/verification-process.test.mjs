@@ -131,3 +131,12 @@ test("the push job compares the pre-push registry and restricts each scan to one
   assert.match(workflow, /npm run scan:kindle -- "\$SITE_ID"/);
   assert.match(workflow, /fail-fast: false/);
 });
+
+test("holding Apple still requires both accepted browsers before tagging", () => {
+  assert.ok(releaseWorkflow.includes("apple: ${{ steps.plan.outputs.apple }}"));
+  const [, safari, tag] = releaseWorkflow.split(/\n  (?:publish-safari|tag):\n/);
+  assert.ok(safari.includes("if: needs.version.outputs.apple == 'app-store' || needs.version.outputs.apple == 'testflight'"));
+  assert.ok(tag.includes("needs.publish-chrome.result == 'success' && needs.publish-firefox.result == 'success'"));
+  assert.ok(tag.includes("needs.version.outputs.apple == 'hold' && needs.publish-safari.result == 'skipped'"));
+  assert.ok(tag.includes("needs.version.outputs.apple != 'hold' && needs.publish-safari.result == 'success'"));
+});
