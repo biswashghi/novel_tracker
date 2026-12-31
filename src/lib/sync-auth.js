@@ -30,7 +30,7 @@ function clean(state, account) {
 // an offer. Fallback disables both rotation and enrollment for this pass.
 export function syncAuthorization({ account, identity, legacy, guard, readState,
   store = syncSessionStore(account.sessionId), transport = syncTransport(account, identity, guard) }) {
-  if (!SYNC_PLATFORMS.includes(identity.platform) || !account.sessionId ||
+  if (account.directLogin || !SYNC_PLATFORMS.includes(identity.platform) || !account.sessionId ||
       account.needsAccountConfirmation || !SYNC_PROVIDERS.includes(account.provider)) {
     return { getAccessToken: legacy, fetchImpl: platformFetch };
   }

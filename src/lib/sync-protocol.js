@@ -4,6 +4,9 @@ export const SYNC_PLATFORMS = Object.freeze(["chrome", "firefox", "safari", "saf
 export const SYNC_PROVIDERS = Object.freeze(["google", "apple"]);
 export const HANDOFF = Object.freeze({
   client: "novel-tracker-owner",
+  authorize: "/authorize",
+  loginStart: "login-start",
+  login: "login",
   path: "/better-auth",
   extension: "/extension/",
   protocol: "owner-v1",

@@ -36,7 +36,8 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling, ASW
         guard
             let value = message["authorizationUrl"] as? String,
             let url = URL(string: value), url.scheme == "https",
-            url.host == "auth.novel.bghimire.com",
+            url.host == "auth.novel.bghimire.com" ||
+                (url.host == "api.novel.bghimire.com" && url.path == "/better-auth/authorize"),
             message["callbackScheme"] as? String == "noveltracker"
         else { return complete(context, error: "Invalid authorization request") }
         DispatchQueue.main.async { [weak self] in
@@ -59,7 +60,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling, ASW
     }
 
     private func readSession(_ context: NSExtensionContext) {
-        do { complete(context, payload: ["session": try SharedSession.read() ?? NSNull()]) }
+        do { complete(context, payload: ["session": try SharedSession.read() ?? NSNull(), "loginHint": SharedSession.loginHint() ?? ""]) }
         catch { complete(context, error: error.localizedDescription) }
     }
 

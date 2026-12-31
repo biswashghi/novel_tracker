@@ -16,6 +16,7 @@ import {
   origin,
   exchangeAudience,
   retirementAudience,
+  appleAudience,
   client,
   maxFormBytes,
   ticketSeconds,
@@ -64,7 +65,7 @@ async function verifyProof(form, key, audience, typ) {
   return payload;
 }
 
-export async function extensionHandoff(auth, db, config) {
+export async function extensionHandoff(auth, db, config, login) {
   check(config && !config.signer);
   const approved = approvedBindings(config);
   const key = await importSPKI(config.verify, "ES256");
@@ -135,7 +136,16 @@ export async function extensionHandoff(auth, db, config) {
     return retire(db, sub);
   }
 
+  async function revokeApple(form) {
+    const { sub } = await verifyProof(form, key, appleAudience, "nt-apple-revoke+jwt");
+    check(login);
+    return login.revokeApple(sub);
+  }
+
   const handlers = new Map([
+    [HANDOFF.loginStart, (form, info) => login ? login.start(form, info) : { available: false }],
+    [HANDOFF.login, (form, info) => { check(login); return login.redeem(form, info, sessions); }],
+    ["revoke-apple", revokeApple],
     ["exchange", exchange],
     ["refresh", (form) => rotate(form, false)],
     ["end", (form) => rotate(form, true)],

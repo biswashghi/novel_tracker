@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, decodeJwt, jwtVerify } from "jose";
-import { API_ROUTES } from "../src/lib/api-version.js";
+import { API_ROUTES, API_VERSION, API_CONTRACTS } from "../src/lib/api-version.js";
 import { approvedBindings } from "./sync-rollout.mjs";
 
 import { issuer, client, accessPolicy } from "./handoff-policy.mjs";
@@ -44,7 +44,9 @@ export function syncVerifier({ database, jwks, issuer: legacy, audience: legacyA
   return async (token, request) => {
     if (decodeJwt(token).iss !== issuer) return original(token);
     const path = request.routeOptions.url;
-    requireAccess(
+    const extensionAction = config.interactive && config.mode === "owner-v1" && config.writes &&
+      Object.values(API_CONTRACTS[API_VERSION].endpoints).some(route => route.path === path && route.method === request.method);
+    requireAccess(extensionAction ||
       (path === API_ROUTES.pullSync && request.method === "GET") ||
         (config.writes === true && path === API_ROUTES.pushMutations && request.method === "POST"),
     );
@@ -55,6 +57,8 @@ export function syncVerifier({ database, jwks, issuer: legacy, audience: legacyA
     const binding = approved(sub);
     requireAccess(binding && client_id === client && typeof sid === "string" && sid);
     requireAccess(await dependency(() => currentBinding(database, sub, binding)));
+    // Provider is authoritative from the approved, rechecked upstream link.
+    verified.payload.provider = binding.provider;
     return verified;
   };
 }

@@ -11,7 +11,7 @@ struct SyncKeychainTest {
         let binding = String(repeating: "x", count: 43)
         var message: [String: Any] = ["operation": "write", "binding": binding, "expected": login, "expectedRevision": ""]
         try SharedSession.write(login)
-        defer { _ = try? SharedSession.clear() }
+        defer { _ = try? SharedSession.clear(); SharedSession.forgetLoginHint() }
         for slot in SyncCredentials.Slot.allCases {
             let revision = UUID().uuidString
             var record: [String: Any] = ["issuer": "https://api.novel.bghimire.com/better-auth",
@@ -35,6 +35,7 @@ struct SyncKeychainTest {
             precondition(result?["provisional"] as? Bool == false && result?["refreshToken"] as? String == slot.rawValue)
         }
         let tokens = try SharedSession.clear()
+        precondition(SharedSession.loginHint()?.count == 43)
         precondition(Set(tokens) == Set(["app", "webExtension"]))
         precondition(SyncCredentials.clearAll().isEmpty)
         do {

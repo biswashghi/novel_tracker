@@ -24,3 +24,5 @@ tests/sites/*/*
 !deploy/better-auth/runtime.mjs
 !deploy/better-auth/service.mjs
 !deploy/better-auth/migrations/*.sql
+!deploy/better-auth/providers.mjs
+!deploy/better-auth/login.mjs

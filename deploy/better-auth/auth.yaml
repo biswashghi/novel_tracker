@@ -40,6 +40,7 @@ services:
     mem_limit: 224m
     cpus: 0.5
     volumes:
+      - ${BA_SECRET_DIR:?set the secret directory}/providers:/run/providers:ro
       - ${BA_SECRET_DIR:?set the secret directory}/sync/rollout.json:/run/nt-sync/rollout.json:ro
     secrets: [runtime, auth]
     networks:

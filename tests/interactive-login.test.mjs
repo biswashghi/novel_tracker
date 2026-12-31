@@ -1,0 +1,112 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { browserStorage } from "./fixtures/browser-storage.js";
+import { jwt } from "./fixtures/auth.js";
+import { API_BASE_URL, AUTH_ISSUER } from "../src/lib/config.js";
+import { HANDOFF, AUTH_STORAGE_KEY } from "../src/lib/sync-protocol.js";
+import { sha256 } from "../src/lib/session-policy.js";
+import { signIn, signOut, getAccessToken, cancelPendingAccount, getAccountStatus } from "../src/lib/auth.js";
+import { syncAuthorization } from "../src/lib/sync-auth.js";
+
+const issuer = API_BASE_URL + HANDOFF.path;
+const original = globalThis.fetch;
+test.afterEach(() => { globalThis.fetch = original; delete globalThis.browser; });
+
+function profile({provider="google", previous="reader", declined, wrongState, outside} = {}) {
+  const store = new Map([[AUTH_STORAGE_KEY, { active:null, lastSubject:previous }]]);
+  const redirect = "https://extension.chromiumapp.org/oauth2";
+  const requests = [];
+  let state, challenge, count = 0;
+  globalThis.browser = {
+    storage: browserStorage(store),
+    runtime: { getManifest: () => ({ version:"1.8.3" }) },
+    identity: {
+      getRedirectURL: () => redirect,
+      async launchWebAuthFlow({url}) {
+        const page = new URL(url);
+        if (url.startsWith(AUTH_ISSUER)) return redirect + "?code=old&state=" + page.searchParams.get("state");
+        assert.equal(page.origin + page.pathname, issuer + HANDOFF.authorize);
+        assert.equal(page.searchParams.get("request"), "opaque");
+        return redirect + (outside ? "?error=use_keycloak" : "?code=one-time") + "&state=" + (wrongState ? "wrong" : state);
+      }
+    }
+  };
+  globalThis.fetch = async (url, options) => {
+    const action = url.split("/").at(-1);
+    requests.push(action);
+    const form = new URLSearchParams(options.body);
+    if (action === "token") {
+      assert.equal(form.get("code"), "old");
+      return Response.json({ access_token: jwt({sub:"ordinary",iss:AUTH_ISSUER}), refresh_token:"legacy" });
+    }
+    assert.equal(form.get("client_id"), HANDOFF.client);
+    assert.equal(options.headers["x-novel-tracker-api-version"], "1");
+    if (action === HANDOFF.loginStart) {
+      assert.equal(form.get("hint"), await sha256(previous));
+      assert.equal(form.get("provider"), provider);
+      state = form.get("state");
+      challenge = form.get("code_challenge");
+      return Response.json(declined ? {available:false} : {request:"opaque"});
+    }
+    if (action === "end") return Response.json({});
+    if (action === "login") {
+      assert.equal(form.get("code"), "one-time");
+      assert.equal(await sha256(form.get("code_verifier")), challenge);
+    } else {
+      assert.equal(action, "refresh");
+      assert.equal(form.get("refresh_token"), "grant-" + count);
+    }
+    count++;
+    return Response.json({ provider, expires_in:300, refresh_token:"grant-" + count, email:"reader@example.org",
+      access_token: jwt({iss:issuer,sub:"reader",client_id:HANDOFF.client,sid:"session",aud:API_BASE_URL,
+        exp:Date.now()/1000+300,serial:count}) });
+  };
+  return {store,requests};
+}
+
+for (const provider of ["google","apple"]) {
+  test(provider + " signs back in without Keycloak or a later migration", async () => {
+    const { requests } = profile({provider});
+    const account = await signIn({provider,hasLocalData:true});
+    assert.equal(account.directLogin, true);
+    assert.equal(account.subject,"reader");
+    const legacy = () => getAccessToken({account});
+    assert.equal(syncAuthorization({account, identity:{platform:"chrome"},legacy}).getAccessToken,legacy);
+    const first = await legacy();
+    assert.notEqual(await getAccessToken({account,forceRefresh:true}),first);
+    await signOut(account);
+    const next = await signIn({provider});
+    assert.equal(next.subject, account.subject);
+    assert.notEqual(next.sessionId, account.sessionId);
+    assert.deepEqual(requests,["login-start","login","refresh","end","login-start","login"]);
+  });
+}
+test("a different provider account cannot take over an existing library", async () => {
+  const {requests} = profile({previous:"other"});
+  const review = await signIn({provider:"google",hasLocalData:true});
+  assert.equal(review.needsAccountConfirmation,true);
+  assert.equal(review.signedIn,false);
+  await cancelPendingAccount(review.pendingId);
+  assert.equal(requests.at(-1),"end");
+  assert.equal((await getAccountStatus()).lastSubject,"other");
+});
+test("an unsolicited callback never triggers fallback or exchange", async () => {
+  const {requests} = profile({wrongState:true});
+  await assert.rejects(signIn({provider:"google"}),/state validation/);
+  assert.deepEqual(requests,["login-start"]);
+});
+test("declined enrollment or a different provider identity uses Keycloak", async () => {
+  for (const patch of [{declined:true},{outside:true}]) {
+    const {requests} = profile(patch);
+    const account = await signIn({provider:"google"});
+    assert.equal(account.subject,"ordinary");
+    assert.deepEqual(requests,["login-start","token"]);
+  }
+});
+test("temporary direct refresh failures keep the primary grant", async () => {
+  const {store} = profile();
+  const account = await signIn({provider:"google"});
+  globalThis.fetch = async () => Response.json({error:"unavailable"},{status:503});
+  await assert.rejects(getAccessToken({account,forceRefresh:true}));
+  assert.equal(store.get(AUTH_STORAGE_KEY).active.refreshToken,"grant-1");
+});

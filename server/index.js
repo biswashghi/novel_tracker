@@ -1,4 +1,6 @@
-import { startRetirements } from "./sync-retirement.js";
+import { digest } from "./sync-rollout.mjs";
+import { issuer as betterIssuer } from "./handoff-policy.mjs";
+import { appleRevoker, startRetirements } from "./sync-retirement.js";
 import { deleteSyncData } from "./delete-sync-data.js";
 import { renderChapter } from "./kindle/client.js";
 import { registerKindle } from "./kindle/index.js";
@@ -164,8 +166,157 @@ async function purgeExpiredServerTombstones(app, database) {
   }
 }
 
+function registerLibraryRoutes(app, database) {
+  registerUpload(app, database);
+
+  app.get(API_CONTRACTS.v1.endpoints.pullSync.path, async (request) => {
+    const snapshot = parseSnapshotCursor(request.query?.cursor);
+    if (!snapshot) {
+      const cursor = Math.max(0, Number.parseInt(request.query?.cursor || "0", 10) || 0);
+      // Read the page, high-water mark and truncation floor in one database
+      // snapshot. Otherwise a push between two SELECTs can advance an empty
+      // page's cursor past a mutation the reader never received.
+      const { rows } = await database.query(
+        `SELECT s.sequence AS latest, s.log_floor_sequence, s.state->>'deviceId' AS library_id, page.sequence, page.mutation
+         FROM sync_states s
+         LEFT JOIN LATERAL (
+           SELECT sequence, mutation FROM sync_mutations
+           WHERE subject = s.subject AND sequence > $2 ORDER BY sequence LIMIT $3
+         ) page ON true
+         WHERE s.subject = $1 ORDER BY page.sequence`,
+        [request.userSubject, cursor, SYNC_PAGE_SIZE]
+      );
+      const latestSequence = Number(rows[0]?.latest || 0);
+      if (cursor >= Number(rows[0]?.log_floor_sequence || 0)) {
+        const pageCursor = Number(rows.at(-1)?.sequence ?? latestSequence);
+        return {
+          mutations: rows[0]?.sequence == null ? [] : rows.map((row) => row.mutation),
+          cursor: String(pageCursor),
+          libraryId: rows[0]?.library_id,
+          hasMore: pageCursor < latestSequence
+        };
+      }
+    }
+    const current = await database.query("SELECT state, sequence FROM sync_states WHERE subject = $1", [request.userSubject]);
+    if (!current.rowCount) return { mutations: [], cursor: "0", hasMore: false };
+    return snapshotPage(current.rows[0].state, {
+      sequence: snapshot ? snapshot.sequence : Number(current.rows[0].sequence),
+      afterNovelId: snapshot?.afterNovelId || "",
+      pageSize: SYNC_PAGE_SIZE
+    });
+  });
+}
+
+function registerAccountRoutes(app, { database, identityAdminConfig, appleConfig, rollout, version, revokeApple }) {
+  // Erases everything synced to the account while leaving the account itself in
+  // place, so the next sync repopulates the server from whatever the device still
+  // holds. This is the pre-existing behaviour of `DELETE /v1/account`, split out
+  // under its own path now that that route deletes the account for real.
+  app.delete(API_CONTRACTS.v1.endpoints.deleteSyncData.path, async (request) => {
+    await deleteSyncData(database, request.userSubject);
+    return { deleted: true };
+  });
+
+  // Deletes the account itself, not just its synced rows (App Store guideline
+  // 5.1.1(v) — a disconnect or deactivate is explicitly not enough).
+  //
+  // The step order is chosen for its failure modes. The identity is removed
+  // *last*, so anything that fails before it leaves the reader still signed in
+  // and able to retry the whole request. Deleting the Keycloak user first would
+  // strand sync rows under a subject that can no longer authenticate to retry,
+  // which is the one outcome with no recovery path.
+  app.delete(API_CONTRACTS.v1.endpoints.deleteAccount.path, async (request, reply) => {
+    if (!identityAdminConfig.configured) {
+      // Refuse up front rather than deleting the data and silently leaving the
+      // account alive — that half-success is the exact defect being fixed here.
+      request.log.error("Account deletion is unavailable: Keycloak admin credentials are not configured");
+      return reply.code(503).send({ error: "account deletion is unavailable" });
+    }
+
+    if (request.userProvider === "apple" && request.verifiedSync?.iss === betterIssuer) {
+      // A Better Auth bearer must never go to the Keycloak broker.
+      const revoke = await revokeApple(rollout, version);
+      await revoke(digest(request.userSubject));
+    } else if (request.userProvider === "apple") {
+      if (!appleConfig.configured) {
+        request.log.error("Account deletion is unavailable: Apple credentials are not configured");
+        return reply.code(503).send({ error: "account deletion is unavailable" });
+      }
+      // Apple requires the grant to be revoked when the account goes away, and
+      // the stored token is unreadable once the Keycloak user is gone — so this
+      // has to happen before either deletion below.
+      const brokerToken = await readBrokerToken(identityAdminConfig, request.userAccessToken, "apple");
+      await revokeAppleToken(appleConfig, brokerToken);
+    }
+
+    await deleteSyncData(database, request.userSubject, {
+      retireSync: Boolean(rollout),
+      deleteIdentity: () => deleteIdentityUser(identityAdminConfig, request.userSubject)
+    });
+    return { deleted: true };
+  });
+}
+
+function registerHealth(app, { database, issuer, audience, jwks, releaseInfo, migrationState }) {
+  app.get("/health", async () => ({ ok: true, ...releaseInfo }));
+
+  const checkDatabase = databaseProbe(database);
+  app.get("/ready", async (_request, reply) => {
+    if (!issuer || !audience || !jwks) {
+      return reply.code(503).send({ ok: false, reason: "identity-config" });
+    }
+    try {
+      await checkDatabase();
+      return { ok: true, ...releaseInfo, schema: migrationState.latestVersion };
+    } catch (error) {
+      app.log.error(error, "Readiness database check failed");
+      return reply.code(503).send({ ok: false, reason: "database" });
+    }
+  });
+}
+
+function startMaintenance(app, database, catalog) {
+  const purgeExpired = () => purgeExpiredServerTombstones(app, database);
+  const cleanupTimer = setInterval(purgeExpired, 24 * 60 * 60 * 1000);
+  cleanupTimer.unref();
+  purgeExpired().catch((error) => app.log.error(error));
+
+  const stopCatalog = startCatalog(database, catalog.sites, app.log);
+  app.addHook("onClose", async () => {
+    clearInterval(cleanupTimer);
+    await stopCatalog();
+    await database.end();
+  });
+
+  // Drain in-flight requests, then close the pool via the onClose hook above.
+  // The timer is the backstop: if a request or a purge chunk refuses to finish,
+  // exit anyway rather than sit until the container runtime sends SIGKILL.
+  const SHUTDOWN_GRACE_MS = 10_000;
+  let shuttingDown = false;
+
+  function shutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    app.log.info({ signal }, "Shutting down");
+    const force = setTimeout(() => {
+      app.log.error({ signal }, "Graceful shutdown timed out; exiting");
+      process.exit(1);
+    }, SHUTDOWN_GRACE_MS);
+    force.unref();
+    app.close().then(
+      () => process.exit(0),
+      (error) => {
+        app.log.error(error, "Shutdown failed");
+        process.exit(1);
+      }
+    );
+  }
+
+  for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => shutdown(signal));
+}
+
 export async function startServer({
-  rollout = readConfiguration(), keys, host = "0.0.0.0", onSyncWrite, retirementWorker = startRetirements
+  rollout = readConfiguration(), keys, host = "0.0.0.0", onSyncWrite, retirementWorker = startRetirements, revokeApple = appleRevoker
 } = {}) {
   const { Pool } = pg;
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
@@ -216,141 +367,10 @@ export async function startServer({
   }
   registerCatalog(app, database, catalog.sites, catalog.capacity);
 
-  registerUpload(app, database);
-
-  app.get(API_CONTRACTS.v1.endpoints.pullSync.path, async (request) => {
-    const snapshot = parseSnapshotCursor(request.query?.cursor);
-    if (!snapshot) {
-      const cursor = Math.max(0, Number.parseInt(request.query?.cursor || "0", 10) || 0);
-      // Read the page, high-water mark and truncation floor in one database
-      // snapshot. Otherwise a push between two SELECTs can advance an empty
-      // page's cursor past a mutation the reader never received.
-      const { rows } = await database.query(
-        `SELECT s.sequence AS latest, s.log_floor_sequence, s.state->>'deviceId' AS library_id, page.sequence, page.mutation
-         FROM sync_states s
-         LEFT JOIN LATERAL (
-           SELECT sequence, mutation FROM sync_mutations
-           WHERE subject = s.subject AND sequence > $2 ORDER BY sequence LIMIT $3
-         ) page ON true
-         WHERE s.subject = $1 ORDER BY page.sequence`,
-        [request.userSubject, cursor, SYNC_PAGE_SIZE]
-      );
-      const latestSequence = Number(rows[0]?.latest || 0);
-      if (cursor >= Number(rows[0]?.log_floor_sequence || 0)) {
-        const pageCursor = Number(rows.at(-1)?.sequence ?? latestSequence);
-        return {
-          mutations: rows[0]?.sequence == null ? [] : rows.map((row) => row.mutation),
-          cursor: String(pageCursor),
-          libraryId: rows[0]?.library_id,
-          hasMore: pageCursor < latestSequence
-        };
-      }
-    }
-    const current = await database.query("SELECT state, sequence FROM sync_states WHERE subject = $1", [request.userSubject]);
-    if (!current.rowCount) return { mutations: [], cursor: "0", hasMore: false };
-    return snapshotPage(current.rows[0].state, {
-      sequence: snapshot ? snapshot.sequence : Number(current.rows[0].sequence),
-      afterNovelId: snapshot?.afterNovelId || "",
-      pageSize: SYNC_PAGE_SIZE
-    });
-  });
-
-  // Erases everything synced to the account while leaving the account itself in
-  // place, so the next sync repopulates the server from whatever the device still
-  // holds. This is the pre-existing behaviour of `DELETE /v1/account`, split out
-  // under its own path now that that route deletes the account for real.
-  app.delete(API_CONTRACTS.v1.endpoints.deleteSyncData.path, async (request) => {
-    await deleteSyncData(database, request.userSubject);
-    return { deleted: true };
-  });
-
-  // Deletes the account itself, not just its synced rows (App Store guideline
-  // 5.1.1(v) — a disconnect or deactivate is explicitly not enough).
-  //
-  // The step order is chosen for its failure modes. The identity is removed
-  // *last*, so anything that fails before it leaves the reader still signed in
-  // and able to retry the whole request. Deleting the Keycloak user first would
-  // strand sync rows under a subject that can no longer authenticate to retry,
-  // which is the one outcome with no recovery path.
-  app.delete(API_CONTRACTS.v1.endpoints.deleteAccount.path, async (request, reply) => {
-    if (!identityAdminConfig.configured) {
-      // Refuse up front rather than deleting the data and silently leaving the
-      // account alive — that half-success is the exact defect being fixed here.
-      request.log.error("Account deletion is unavailable: Keycloak admin credentials are not configured");
-      return reply.code(503).send({ error: "account deletion is unavailable" });
-    }
-
-    if (request.userProvider === "apple") {
-      if (!appleConfig.configured) {
-        request.log.error("Account deletion is unavailable: Apple credentials are not configured");
-        return reply.code(503).send({ error: "account deletion is unavailable" });
-      }
-      // Apple requires the grant to be revoked when the account goes away, and
-      // the stored token is unreadable once the Keycloak user is gone — so this
-      // has to happen before either deletion below.
-      const brokerToken = await readBrokerToken(identityAdminConfig, request.userAccessToken, "apple");
-      await revokeAppleToken(appleConfig, brokerToken);
-    }
-
-    await deleteSyncData(database, request.userSubject, {
-      retireSync: Boolean(rollout),
-      deleteIdentity: () => deleteIdentityUser(identityAdminConfig, request.userSubject)
-    });
-    return { deleted: true };
-  });
-
-  app.get("/health", async () => ({ ok: true, ...releaseInfo }));
-
-  const checkDatabase = databaseProbe(database);
-  app.get("/ready", async (_request, reply) => {
-    if (!issuer || !audience || !jwks) {
-      return reply.code(503).send({ ok: false, reason: "identity-config" });
-    }
-    try {
-      await checkDatabase();
-      return { ok: true, ...releaseInfo, schema: migrationState.latestVersion };
-    } catch (error) {
-      app.log.error(error, "Readiness database check failed");
-      return reply.code(503).send({ ok: false, reason: "database" });
-    }
-  });
-
-  const purgeExpired = () => purgeExpiredServerTombstones(app, database);
-  const cleanupTimer = setInterval(purgeExpired, 24 * 60 * 60 * 1000);
-  cleanupTimer.unref();
-  purgeExpired().catch((error) => app.log.error(error));
-
-  const stopCatalog = startCatalog(database, catalog.sites, app.log);
-  app.addHook("onClose", async () => {
-    await stopCatalog();
-    await database.end();
-  });
-
-  // Drain in-flight requests, then close the pool via the onClose hook above.
-  // The timer is the backstop: if a request or a purge chunk refuses to finish,
-  // exit anyway rather than sit until the container runtime sends SIGKILL.
-  const SHUTDOWN_GRACE_MS = 10_000;
-  let shuttingDown = false;
-
-  function shutdown(signal) {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    app.log.info({ signal }, "Shutting down");
-    const force = setTimeout(() => {
-      app.log.error({ signal }, "Graceful shutdown timed out; exiting");
-      process.exit(1);
-    }, SHUTDOWN_GRACE_MS);
-    force.unref();
-    app.close().then(
-      () => process.exit(0),
-      (error) => {
-        app.log.error(error, "Shutdown failed");
-        process.exit(1);
-      }
-    );
-  }
-
-  for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => shutdown(signal));
+  registerLibraryRoutes(app, database);
+  registerAccountRoutes(app, { database, identityAdminConfig, appleConfig, rollout, version: packageJson.version, revokeApple });
+  registerHealth(app, { database, issuer, audience, jwks, releaseInfo, migrationState });
+  startMaintenance(app, database, catalog);
 
   await app.ready();
   for (const contract of Object.values(API_CONTRACTS)) {

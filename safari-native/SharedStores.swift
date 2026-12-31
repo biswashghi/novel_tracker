@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import CryptoKit
 
 /// Small JSON records shared by the app, the Safari extension and the widget
 /// through one keychain access group.
@@ -137,10 +138,41 @@ enum SharedSession {
 
     /// The last tracked chapter goes too: the next reader to sign in here must
     /// not see it.
+    private static let hintAccount = "returning-login"
+
+    static func forgetLoginHint() {
+        try? SharedKeychain.delete(service: service, account: hintAccount)
+    }
+
+    static func loginHint() -> String? {
+        guard let data = try? SharedKeychain.read(service: service, account: hintAccount) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func isBetterLogin(_ token: String) -> Bool {
+        let parts = token.split(separator: ".")
+        guard parts.count == 3 else { return false }
+        var text = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        text += String(repeating: "=", count: (4 - text.count % 4) % 4)
+        guard let bytes = Data(base64Encoded: text),
+              let claims = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { return false }
+        return claims["iss"] as? String == "https://api.novel.bghimire.com/better-auth"
+    }
+
     static func clear() throws -> [String] {
+        let current = try read()
+        if let subject = current?["subject"] as? String {
+            let hint = Data(SHA256.hash(data: Data(subject.utf8))).base64EncodedString()
+                .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "=", with: "")
+            try? SharedKeychain.write(Data(hint.utf8), service: service, account: hintAccount)
+        }
         LastTrackedStore.clear()
         try SharedKeychain.delete(service: service, account: account)
-        return SyncCredentials.clearAll()
+        var tokens = SyncCredentials.clearAll()
+        if let access = current?["accessToken"] as? String, isBetterLogin(access),
+           let refresh = current?["refreshToken"] as? String { tokens.append(refresh) }
+        return tokens
     }
 
     struct Invalid: LocalizedError {

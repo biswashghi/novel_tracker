@@ -12,6 +12,8 @@ import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { createRemoteJWKSet, generateKeyPair, jwtVerify, exportPKCS8, exportSPKI } from "jose";
 import pg from "pg";
+import { testProviders, loginFixture } from "./login.mjs";
+import { loginRoute } from "../login.mjs";
 import { initializeIssuer } from "../runtime.mjs";
 import { importIdentities } from "../import.mjs";
 import { testEngines } from "./engines.mjs";
@@ -89,7 +91,7 @@ try {
     seeds.set(provider, seed);
   }
   stage = "import";
-  const auth = await initializeIssuer(db, secret);
+  const auth = await initializeIssuer(db, secret, testProviders);
   const extra = { ...entries[0], subject: "unused", email: "extra@example.org", upstream: "other-google" };
   const approved = importPlan(entries);
   const apply = rows => importIdentities(db, rows, importPlan(rows));
@@ -112,8 +114,12 @@ try {
   const jwks = await (await auth.handler(new Request(issuer + "/jwks"))).json();
   assert.ok(jwks.keys[0].n && !jwks.keys[0].d);
   stage = "isolated sync API";
-  const cfg = { mode: "approved-v1", bindings: entries.map(bindingFor), verify: await exportSPKI(publicKey) };
-  const manifest = { operation: "enroll", cohort: {mode: cfg.mode, bindings: cfg.bindings}, verify: cfg.verify };
+  const cohort = { mode:"owner-v1", subjects:{}, pins:{} };
+  for (const {provider, subjectHash, pin} of entries.map(bindingFor)) {
+    cohort.subjects[provider] = subjectHash;
+    cohort.pins[provider] = pin;
+  }
+  const manifest = { operation: "enroll", interactive: true, cohort, verify: await exportSPKI(publicKey) };
   const signer = await exportPKCS8(privateKey);
   const issuerConfig = configuration(manifest);
   const offline = await extensionHandoff(auth, { connect: async () => { throw Error("offline"); } }, issuerConfig);
@@ -148,6 +154,9 @@ try {
       PORT: "8792",
       KEYCLOAK_AUDIENCE: "novel-tracker-api",
       KEYCLOAK_ISSUER: kc,
+      KEYCLOAK_ADMIN_URL: "http://localhost:8793",
+      KEYCLOAK_ADMIN_CLIENT_ID: "novel-tracker-admin",
+      KEYCLOAK_ADMIN_CLIENT_SECRET: "novel-tracker-e2e-admin-client-secret",
       TESTCFG: JSON.stringify({ manifest, signer, jwks }),
       DATABASE_URL: "postgres://postgres:" + read("admin") + "@127.0.0.1:18892/postgres",
     },
@@ -210,7 +219,9 @@ try {
   await testAccess(seeds.get("apple").access_token, "1.8.2", "firefox");
   await testAccess(seeds.get("google").access_token, "1.8.1", "chrome");
   console.log("No invitation for outside account, 1.8.2 Firefox or older Chrome");
-  const route = await extensionHandoff(auth, db, issuerConfig);
+  const direct = await loginFixture(auth, db, issuerConfig, secret, entries);
+  const route = await extensionHandoff(auth, db, issuerConfig, direct.login);
+  let appleToken;
   local = createServer(async (req, res) => {
     if (req.headers.origin && allowed.has(req.headers.origin)) {
       res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
@@ -221,7 +232,22 @@ try {
         return res.end();
       }
     }
+    if (await loginRoute(direct.login, req, res)) return;
+    if (req.url === "/lab/authorize" && req.method === "POST") {
+      try {
+        let url = "";
+        for await (const chunk of req) url += chunk;
+        res.end(await direct.authorize(url));
+      } catch (error) {
+        console.error("Local provider error", error.name, error.stack.split("\n").find(s => s.includes("login.mjs:")));
+        res.writeHead(400);
+        res.end();
+      }
+      return;
+    }
     const handled = await route(req, (status, body) => {
+      if (req.url.endsWith("/refresh") && status === 200 && JSON.parse(body).provider === "apple" &&
+          stage === "restart") appleToken = JSON.parse(body).access_token;
       console.log("Local route", req.url.split("?")[0], status);
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
       res.end(body);
@@ -235,6 +261,20 @@ try {
     local.on("error", reject);
     local.listen(18894, "127.0.0.1", resolve);
   });
+  stage = "direct login boundaries";
+  const loginInfo = { platform:"chrome", version:"1.8.3" };
+  const form = new URLSearchParams({provider:"google", redirect_uri:"https://meciopmpdehijfmbgbagndgknlmbmjoa.chromiumapp.org/oauth2",
+    hint:Buffer.from(cohort.subjects.google, "hex").toString("base64url"), state:"s".repeat(43), code_challenge:"c".repeat(43)});
+  const start = async patch => direct.login.start(new URLSearchParams({...Object.fromEntries(form), ...patch}), loginInfo);
+  assert.equal((await start({hint:"outside"})).available,false);
+  await assert.rejects(start({redirect_uri:"https://invalid.example/oauth2"}));
+  const invitation = await start({});
+  const mismatch = await direct.authorize(issuer + "/authorize?request=" + invitation.request, true);
+  assert.equal(new URL(mismatch).searchParams.get("error"),"use_keycloak");
+  const receipt = await direct.authorize(issuer + "/authorize?request=" + (await start({})).request);
+  const badProof = new URLSearchParams({code:new URL(receipt).searchParams.get("code"),code_verifier:"x".repeat(43)});
+  await assert.rejects(direct.login.redeem(badProof, loginInfo, {}), /Enrollment refused/);
+  console.log("Outside profile, wrong provider subject, callback and PKCE checks passed");
   const cursors = new Map();
   for (const phase of ["seed", "pilot", "upgrade", "restart"]) {
     stage = phase;
@@ -268,20 +308,21 @@ try {
       .rows[0].n,
     "2",
   );
-  assert.equal(writes, 2);
+  assert.equal(writes, 4);
   stage = "Firefox and WebKit transport";
   cpSync(join(repo, "safari-native/app-bridge.js"), join(root, "safari-native/app-bridge.js"));
   for (const target of ["firefox", "safari"]) {
     execFileSync(process.execPath, ["scripts/build.mjs", "--target=" + target], { cwd: root });
   }
-  await testEngines(root, entries, seeds, join(root, "engine-home"));
-  assert.equal(writes, 8);
+  await testEngines(root, entries, seeds, join(root, "engine-home"), direct.authorize);
+  assert.equal(writes, 16);
   assert.equal(
     (await db.query("SELECT count(*) n FROM ba.extension_handoff WHERE refresh_hash IS NULL")).rows[0].n,
-    "6",
+    "22", "revoked handoff and interactive grants",
   );
   console.log("Both fixtures passed upgrade, browser restart, refresh and write");
   stage = "retirement";
+  assert.ok(appleToken);
   const subject = entries[0].subject;
   const count = async (pool, table) => Number((await pool.query("SELECT count(*) n FROM " + table)).rows[0].n);
   const users = 'ba."user"';
@@ -307,6 +348,16 @@ try {
   await (await send)(approved.bindings[0].subjectHash);
   assert.equal(await count(db, users), 3);
   console.log("Reset, rollback, offline retirement, retry, stale import and re-registration passed");
+  const headers = {authorization:"Bearer " + appleToken, "x-novel-tracker-api-version":"1",
+    "x-novel-tracker-client-version":"1.8.3", "x-novel-tracker-client-platform":"chrome"};
+  const deleted = await fetch(api + "/v1/account", { method:"DELETE",headers });
+  assert.equal(deleted.status,200);
+  assert.equal(direct.revoked(),1);
+  assert.equal((await fetch(api + "/v1/sync?cursor=0", {headers})).status,401);
+  await drainRetirements(admin, await send);
+  assert.equal(await count(db, "ba.apple_revocation"),0);
+  assert.equal(await count(db, users),2);
+  console.log("Disposable Apple account deletion revoked the provider grant and denied the outstanding access token");
 } catch (e) {
   console.error(
     "Lab stopped",

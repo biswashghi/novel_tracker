@@ -2,19 +2,27 @@ import { randomUUID } from "node:crypto";
 import { importPKCS8, SignJWT } from "jose";
 import { apiClientHeaders } from "../src/lib/api-version.js";
 import { HANDOFF } from "../src/lib/sync-protocol.js";
-import { client, origin, retirementAudience, ticketSeconds } from "./handoff-policy.mjs";
+import { client, origin, retirementAudience, appleAudience, ticketSeconds } from "./handoff-policy.mjs";
 
 const pollMs = 15_000;
 const batchSize = 10;
 
-export async function retirementSender(config, version, send = fetch) {
+export function retirementSender(config, version, send = fetch) {
+  return identitySender(config, version, retirementAudience, "nt-sync-retire+jwt", send);
+}
+
+export function appleRevoker(config, version, send = fetch) {
+  return identitySender(config, version, appleAudience, "nt-apple-revoke+jwt", send);
+}
+
+async function identitySender(config, version, audience, typ, send) {
   const key = await importPKCS8(config.signer, "ES256");
   return async subjectHash => {
     const ticket = await new SignJWT({})
-      .setProtectedHeader({ alg: "ES256", typ: "nt-sync-retire+jwt" })
-      .setIssuer(origin).setAudience(retirementAudience).setSubject(subjectHash)
+      .setProtectedHeader({ alg: "ES256", typ })
+      .setIssuer(origin).setAudience(audience).setSubject(subjectHash)
       .setJti(randomUUID()).setIssuedAt().setExpirationTime(ticketSeconds + "s").sign(key);
-    const response = await send(retirementAudience, {
+    const response = await send(audience, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(HANDOFF.requestMs),
       headers: { ...apiClientHeaders({ version, platform: "integration" }),
         "content-type": "application/x-www-form-urlencoded" },

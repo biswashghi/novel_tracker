@@ -35,6 +35,10 @@ function safariNativePlatform(runtime) {
       if (!response?.callbackUrl) throw new Error("Safari did not return an authorization callback");
       return response.callbackUrl;
     },
+    async loginHint() {
+      const response = await nativeSessionRequest(runtime, { type: "novel-tracker.auth.get" });
+      return response?.loginHint;
+    },
     async sharedSession() {
       const response = await nativeSessionRequest(runtime, { type: "novel-tracker.auth.get" });
       return response?.session || null;

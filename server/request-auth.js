@@ -1,3 +1,4 @@
+import { API_ROUTES } from "../src/lib/api-version.js";
 import { HANDOFF } from "../src/lib/sync-protocol.js";
 import { issuer as syncIssuer } from "./handoff-policy.mjs";
 import { syncVerifier, VerificationUnavailable } from "./sync-access.js";
@@ -14,7 +15,7 @@ export async function registerRequestAuth(app, { database, jwks, issuer, audienc
     const offer = await enrollment(database, rollout, issuer);
     app.addHook("onSend", async (request, reply, body) => {
       if (reply.statusCode === 200) {
-        if (onSyncWrite && request.method === "POST" && request.verifiedSync?.iss === syncIssuer) onSyncWrite();
+        if (onSyncWrite && request.routeOptions.url === API_ROUTES.pushMutations && request.method === "POST" && request.verifiedSync?.iss === syncIssuer) onSyncWrite();
         try { await offer(request, reply); }
         catch { request.log.warn("Optional sync offer unavailable"); }
       }

@@ -1,7 +1,6 @@
 import Fastify from "fastify";
 import { registerRequestAuth } from "../server/request-auth.js";
 import { readFileSync } from "node:fs";
-import { exportSPKI } from "jose";
 import { HANDOFF, SYNC_PLATFORMS, PKCE_LENGTH, isVerifier } from "../src/lib/sync-protocol.js";
 import { randomValue } from "../src/lib/session-policy.js";
 import { configuration } from "../server/sync-configuration.mjs";
@@ -10,8 +9,8 @@ import { retirementAudience, ticketSeconds } from "../server/handoff-policy.mjs"
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { generateKeyPair, exportPKCS8, jwtVerify, SignJWT } from "jose";
-import { approvedBindings, bindingFor, supportsHandoff } from "../server/sync-rollout.mjs";
+import { generateKeyPair, exportSPKI, exportPKCS8, jwtVerify, SignJWT } from "jose";
+import { approvedBindings, bindingFor, supportsHandoff, supportsLogin } from "../server/sync-rollout.mjs";
 import { enrollment, readConfiguration } from "../server/sync-offer.js";
 import { syncVerifier, VerificationUnavailable } from "../server/sync-access.js";
 
@@ -82,6 +81,8 @@ test("stable clients receive invitations only for their verified identity and a 
   const invited = "x-novel-tracker-sync-auth",
     ticket = "x-novel-tracker-ticket";
   assert.equal(supportsHandoff("1.8.2", "chrome"), true);
+  assert.equal(supportsLogin("1.8.2", "chrome"), false);
+  assert.equal(supportsLogin("1.8.3", "chrome"), true);
   assert.equal(supportsHandoff("1.8.2", "firefox"), false);
   for (const apiClientPlatform of ["chrome", "firefox", "safari", "safari-ios-app"]) {
     assert.equal((await read({ apiClientPlatform })).get(invited), "owner-v1");
@@ -149,7 +150,7 @@ test("each stable release needs an explicit enrollment decision and Swift wire p
   for (const platform of SYNC_PLATFORMS) assert.ok(supportsHandoff(version, platform), platform + " " + version);
   const swift = readFileSync("safari-native/NativeHTTP.swift", "utf8");
   for (const value of [HANDOFF.ticket, HANDOFF.offer, HANDOFF.retry, HANDOFF.client, HANDOFF.requestMs,
-    HANDOFF.path + HANDOFF.extension + "end", request.routeOptions.url]) assert.ok(swift.includes(String(value)));
+    HANDOFF.path, HANDOFF.extension, 'credentialRequest("end"', request.routeOptions.url]) assert.ok(swift.includes(String(value)));
   const verifier = randomValue(HANDOFF.verifierBytes);
   assert.equal(verifier.length, PKCE_LENGTH);
   assert.ok(isVerifier(verifier));
@@ -170,6 +171,7 @@ test("one configuration revision controls both processes including pause and rol
     revisions.add(api.revision);
   }
   assert.equal(revisions.size, 3);
+  assert.throws(() => configuration({ operation: "enroll", cohort: config, verify, interactive:true }));
   assert.throws(() => configuration({ operation: "open" }));
   const other = await generateKeyPair("ES256", { extractable: true });
   const wrong = await exportPKCS8(other.privateKey);

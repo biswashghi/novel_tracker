@@ -17,7 +17,7 @@ export function build(root, version) {
   writeFileSync(join(dist, "lib/config.js"), `
     export const API_BASE_URL = "https://api.novel.bghimire.com";
     export const AUTH_ISSUER = "http://localhost:8793/realms/novel-tracker";
-    export const AUTH_PROVIDERS = [{id:"keycloak",label:"Sign in",idpHint:"",icon:"user"}];
+    export const AUTH_PROVIDERS = [{id:"google",idpHint:"google"}, {id:"apple",idpHint:"apple"}];
   `);
   writeFileSync(join(dist, "loopback.js"), `
     const send = globalThis.fetch.bind(globalThis);
@@ -45,6 +45,19 @@ export async function runBrowser(root, provider, phase, tokens, subject, allowed
     allowed.add("chrome-extension://" + new URL(worker.url()).hostname);
     const page = await ctx.newPage();
     await page.goto("chrome-extension://" + new URL(worker.url()).hostname + "/pilot.html");
+    if (phase === "restart") {
+      await worker.evaluate(() => {
+        globalThis.browser = { runtime: chrome.runtime, storage: chrome.storage, identity: {
+          getRedirectURL: () => "https://meciopmpdehijfmbgbagndgknlmbmjoa.chromiumapp.org/oauth2",
+          async launchWebAuthFlow({ url }) {
+            if (!url.startsWith("https://api.novel.bghimire.com/better-auth/authorize?")) throw Error("unexpected issuer");
+            const res = await fetch("http://localhost:18894/lab/authorize", { method:"POST", body:url });
+            if (!res.ok) throw Error("fixture callback");
+            return res.text();
+          }
+        } };
+      });
+    }
     const summary = await page.evaluate(
       async ({ phase, provider, tokens, subject }) => {
         const load = (name) => import(chrome.runtime.getURL("lib/" + name + ".js"));
@@ -142,6 +155,36 @@ export async function runBrowser(root, provider, phase, tokens, subject, allowed
     );
     assert.ok(Number(summary.cursor) > 0);
     console.log(JSON.stringify(summary));
+    if (phase === "restart") {
+      await page.evaluate(async ({provider, subject}) => {
+        const msg = (type,payload) => chrome.runtime.sendMessage({type:"novel-tracker:"+type,payload});
+        const { getNovels, getSyncState } = await import(chrome.runtime.getURL("lib/storage.js"));
+        const key = "novel-tracker:auth";
+        const before = await getSyncState();
+        for (let round = 0; round < 2; round++) {
+          const out = await msg("account-sign-out");
+          if (out.account?.signedIn) throw Error("logout failed");
+          const result = await msg("account-sign-in", {provider});
+          if (!result.account?.directLogin || result.account.subject !== subject ||
+              result.account.needsAccountConfirmation) throw Error("direct login failed " + (result.error || ""));
+          const primary = (await chrome.storage.local.get(key))[key];
+          const previous = primary.active.refreshToken;
+          primary.active.expiresAt = 0;
+          await chrome.storage.local.set({ [key]: primary });
+          const synced = await msg("sync-now");
+          if (synced.sync?.state !== "synced" || (await chrome.storage.local.get(key))[key].active.refreshToken === previous)
+            throw Error("direct refresh failed");
+          const [book] = await getNovels();
+          if (book.rating !== 3 + round || book.chapterHistory.length !== 1 ||
+            (await getSyncState()).libraryId !== before.libraryId) throw Error("login changed the library");
+          if (!round) {
+            await msg("library-update", { id: book.id, patch: { rating: 4 } });
+            await msg("sync-now");
+          }
+        }
+      }, { provider, subject });
+      console.log("Direct sign-out, re-login, refresh, write and readback", provider);
+    }
     return Number(summary.cursor);
   } finally {
     await ctx.close();

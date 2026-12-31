@@ -14,7 +14,7 @@ function requireMatch(ok) {
   if (!ok) throw new Error("Sync session could not be verified");
 }
 
-async function post(action, fields, identity, send = platformFetch) {
+export async function postCredential(action, fields, identity, send = platformFetch) {
   const response = await send(ISSUER + HANDOFF.extension + action, {
     method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
     ...deadline(),
@@ -45,14 +45,14 @@ function candidate(tokens, account) {
 
 export function revoke(record, identity) {
   if (record?.issuer === ISSUER && record.refreshToken) {
-    return post("end", { refresh_token: record.refreshToken }, identity).catch(() => {});
+    return postCredential("end", { refresh_token: record.refreshToken }, identity).catch(() => {});
   }
 }
 
 export function syncTransport(account, identity, guard, send = platformFetch) {
   const headers = apiClientHeaders(identity);
   async function rotate(record) {
-    const tokens = await post("refresh", { refresh_token: record.refreshToken }, identity, send);
+    const tokens = await postCredential("refresh", { refresh_token: record.refreshToken }, identity, send);
     requireMatch(tokens.refresh_token !== record.refreshToken);
     return candidate(tokens, account);
   }
@@ -76,7 +76,7 @@ export function syncTransport(account, identity, guard, send = platformFetch) {
     const response = await probe(await legacy(), state, { [HANDOFF.challenge]: challenge });
     const ticket = response.headers.get(HANDOFF.ticket);
     requireMatch(ticket);
-    const grant = await post("exchange", { ticket, code_verifier: verifier }, identity, send);
+    const grant = await postCredential("exchange", { ticket, code_verifier: verifier }, identity, send);
     return candidate(grant, account);
   }
 

@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 
-export async function testEngines(repo, entries, seeds, home) {
+export async function testEngines(repo, entries, seeds, home, authorize) {
   const host = "http://127.0.0.1:18894";
   for (const [engine, platforms] of [
     [webkit, ["safari", "safari-ios-app"]],
@@ -34,13 +34,14 @@ export async function testEngines(repo, entries, seeds, home) {
             if (/^\/(lib|sites)\/([a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.js$/.test(url.pathname))
               return route.fulfill({ contentType: "text/javascript", path: join(dist, url.pathname) });
             if (url.pathname.startsWith("/better-auth/extension/")) return route.continue();
-            if (!url.pathname.startsWith("/v1/sync")) return route.abort();
+            if (!url.pathname.startsWith("/v1/sync") && url.pathname !== "/v1/chapters/lookup") return route.abort();
             const response = await route.fetch({
               url: "http://127.0.0.1:8792" + url.pathname + url.search,
               maxRedirects: 0,
             });
             return route.fulfill({ response });
           });
+          await page.exposeFunction("completeProvider", authorize);
           await page.goto(host);
           const result = await page.evaluate(
             async ({ platform, subject, provider, token, version }) => {
@@ -54,7 +55,7 @@ export async function testEngines(repo, entries, seeds, home) {
                   active: { provider, subject, accessToken: token },
                 },
               };
-              let slot;
+              let slot, shared;
               const runtime = { getManifest: () => ({ version }) };
               globalThis.browser = {
                 runtime,
@@ -70,10 +71,25 @@ export async function testEngines(repo, entries, seeds, home) {
               };
               if (platform === "firefox") {
                 runtime.getBrowserInfo = () => ({});
-                globalThis.browser.identity = {};
+                globalThis.browser.identity = {
+                  getRedirectURL: () => "https://fixture.extensions.allizom.org/oauth2",
+                  launchWebAuthFlow: ({url}) => globalThis.completeProvider(url)
+                };
               } else {
                 if (platform === "safari-ios-app") runtime.containingApp = platform;
                 runtime.sendNativeMessage = async (_, msg) => {
+                  if (msg.type === "novel-tracker.oauth.authorize") return {callbackUrl: await globalThis.completeProvider(msg.authorizationUrl)};
+                  if (msg.type === "novel-tracker.auth.get") return {session:shared};
+                  if (msg.type === "novel-tracker.auth.store") { shared = structuredClone(msg.session); return {stored:true}; }
+                  if (msg.type === "novel-tracker.auth.clear") {
+                    const active = shared;
+                    shared = null;
+                    if (active) {
+                      const { revoke, ISSUER } = await import("/lib/sync-transport.js");
+                      await revoke({...active, issuer:ISSUER}, identity);
+                    }
+                    return {cleared:true};
+                  }
                   if (msg.type === "novel-tracker.sync-session") {
                     if (msg.operation === "write") slot = structuredClone(msg);
                     if (msg.operation === "clear") slot = undefined;
@@ -135,7 +151,35 @@ export async function testEngines(repo, entries, seeds, home) {
               if (saved.title !== book.title || saved.chapterHistory.length !== 1 || saved.rating === book.rating)
                 throw Error("readback");
               await clearSyncSession(account.sessionId, identity);
-              return { platform, provider, cleared: (await pass().getAccessToken()) === token };
+              const cleared = (await pass().getAccessToken()) === token;
+              const auth = await import("/lib/auth.js");
+              local[auth.AUTH_STORAGE_KEY] = {active:null, lastSubject:subject, lastProvider:provider};
+              for (let round = 0; round < 2; round++) {
+                const profile = await auth.signIn({provider});
+                if (!profile.directLogin || profile.subject !== subject || profile.needsAccountConfirmation) {
+                  throw Error("direct login was not selected");
+                }
+                const active = () => auth.getAccessToken({account:profile});
+                const prior = await active();
+                const refreshed = await auth.getAccessToken({account:profile,forceRefresh:true});
+                if (!refreshed || prior === refreshed) throw Error("direct rotation");
+                const direct = client(syncAuthorization({account:profile,identity,legacy:active}));
+                const catalog = await direct.request("/v1/chapters/lookup", {method:"POST",
+                  body:JSON.stringify({works:[{site:"readnovelfull",id:"test-book"}]})});
+                if (!Array.isArray(catalog.results)) throw Error("catalog failed");
+                const restored = (await direct.pull(createSyncState())).state;
+                const [original] = materializeNovels(restored);
+                if (restored.libraryId !== checked.libraryId || original.title !== saved.title ||
+                    original.chapterHistory.length !== 1) throw Error("direct library mismatch");
+                if (!round) {
+                  restored.pendingMutations.push(createLocalMutation(restored, { novelId: original.id,
+                    generation: restored.novels[original.id].generation, type:"novel.patch",
+                    payload:{ rating: saved.rating === 4 ? 3 : 4 } }));
+                  if ((await direct.push(restored)).state.pendingMutations.length) throw Error("direct write");
+                } else if (original.rating === saved.rating) throw Error("direct write missing after re-login");
+                await auth.signOut(profile);
+              }
+              return { platform, provider, cleared };
             },
             {
               platform,
@@ -145,7 +189,7 @@ export async function testEngines(repo, entries, seeds, home) {
             },
           );
           assert.equal(result.cleared, true);
-          console.log("Read / migrate / write / read back / clear", result.platform, result.provider);
+          console.log("Handoff / login / catalog / write / logout / re-login", result.platform, result.provider);
           await page.close();
         }
     } finally {

@@ -8,9 +8,9 @@ import { origin, issuer, accessSeconds } from "../../server/handoff-policy.mjs";
 import { registerClient } from "./bridge.mjs";
 import { extensionPlugin } from "./handoff.mjs";
 
-export async function initializeIssuer(db, secret) {
+export async function initializeIssuer(db, secret, socialProviders = {}) {
   const options = {
-    baseURL: origin,
+    baseURL: origin, socialProviders,
     basePath: HANDOFF.path,
     secret,
     database: db,

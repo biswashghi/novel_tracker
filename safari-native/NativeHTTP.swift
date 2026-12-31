@@ -35,22 +35,40 @@ enum NativeHTTP {
         return request
     }
 
+    static let credentialDeadlineMs = 8000
+    static let clientID = "novel-tracker-owner"
+    static let betterIssuer = "https://api.novel.bghimire.com/better-auth"
+
+    static func credentialRequest(_ action: String, _ fields: [String: String], platform: String) -> URLRequest {
+        var request = URLRequest(url: URL(string: betterIssuer + "/extension/" + action)!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = Double(credentialDeadlineMs) / 1000
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "content-type")
+        request.setValue("1", forHTTPHeaderField: "x-novel-tracker-api-version")
+        request.setValue(platform, forHTTPHeaderField: "x-novel-tracker-client-platform")
+        request.setValue(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
+                         forHTTPHeaderField: "x-novel-tracker-client-version")
+        let values = fields.merging(["client_id": clientID]) { _, id in id }
+        request.httpBody = Data(values.map { key, value in
+            key + "=" + (value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
+        }.joined(separator: "&").utf8)
+        return request
+    }
+
+    static func credential(_ action: String, _ fields: [String: String], platform: String) async throws -> [String: Any] {
+        let request = credentialRequest(action, fields, platform: platform)
+        let (data, response) = try await restricted.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let value = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { throw SharedSession.Invalid() }
+        return value
+    }
+
     // Local authorization has already been removed. A slow issuer must
     // never keep the user signed in or block the extension's reply.
     static func endSyncSessions(_ tokens: [String], platform: String) {
         for token in tokens {
-            guard let encoded = token.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { continue }
-            send([
-                "url": "https://api.novel.bghimire.com/better-auth/extension/end",
-                "method": "POST", "restricted": true, "timeoutMs": 8000,
-                "headers": [
-                    "content-type": "application/x-www-form-urlencoded",
-                    "x-novel-tracker-api-version": "1",
-                    "x-novel-tracker-client-platform": platform,
-                    "x-novel-tracker-client-version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
-                ],
-                "body": "client_id=novel-tracker-owner&refresh_token=\(encoded)"
-            ]) { _ in }
+            restricted.dataTask(with: credentialRequest("end", ["refresh_token": token], platform: platform)).resume()
         }
     }
 

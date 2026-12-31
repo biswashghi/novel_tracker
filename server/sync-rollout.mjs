@@ -3,11 +3,12 @@ import { createHash } from "node:crypto";
 
 // Explicit version matrix. Never treat a malformed or prerelease version as a release.
 const releases = new Map([
-  ["1.8.2", new Set(["chrome"])],
-  ["1.8.3", new Set(SYNC_PLATFORMS)],
+  ["1.8.2", { platforms: ["chrome"], interactive: false }],
+  ["1.8.3", { platforms: SYNC_PLATFORMS, interactive: true }],
 ]);
-export const releaseMatrix = () => Array.from(releases, ([version, platforms]) => [version, [...platforms]]);
-export const supportsHandoff = (version, platform) => releases.get(version)?.has(platform) === true;
+export const releaseMatrix = () => Array.from(releases);
+export const supportsHandoff = (version, platform) => releases.get(version)?.platforms.includes(platform) === true;
+export const supportsLogin = (version, platform) => supportsHandoff(version, platform) && releases.get(version).interactive;
 export const digest = (value, encoding = "hex") => createHash("sha256").update(value).digest(encoding);
 const validDigest = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 export const providerSupported = (provider) => SYNC_PROVIDERS.includes(provider);

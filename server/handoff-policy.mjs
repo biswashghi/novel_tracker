@@ -7,6 +7,7 @@ export const issuer = origin + HANDOFF.path;
 export const client = HANDOFF.client;
 export const exchangeAudience = issuer + HANDOFF.extension + "exchange";
 export const retirementAudience = issuer + HANDOFF.extension + "retire";
+export const appleAudience = issuer + HANDOFF.extension + "revoke-apple";
 export const ticketSeconds = 45;
 export const minimumValiditySeconds = 5;
 export const accessSeconds = 5 * 60;
