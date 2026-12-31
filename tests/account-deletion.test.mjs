@@ -23,19 +23,26 @@ for (const fails of [false, true]) {
         async deleteIdentity() {
           const { rows } = await writer.query("SELECT pg_try_advisory_xact_lock(hashtext($1)) AS available", [subject]);
           assert.equal(rows[0].available, false);
-          push = pushMutations(writer, subject, []);
+          // The waiting writer can reject as soon as COMMIT releases the
+          // lock, before the deletion promise returns to this test.
+          push = Promise.allSettled([pushMutations(writer, subject, [])]);
           if (fails) throw new Error("Provider unavailable");
         }
       });
       if (fails) {
         await assert.rejects(deletion, /Provider unavailable/);
-        assert.equal((await push).cursor, "1");
+        const [result] = await push;
+        assert.equal(result.status, "fulfilled");
+        assert.equal(result.value.cursor, "1");
         assert.equal((await writer.query("SELECT * FROM account_deletions")).rowCount, 0);
         assert.equal((await writer.query("SELECT * FROM sync_mutation_receipts")).rowCount, 1);
         assert.equal((await writer.query("SELECT state FROM sync_states")).rows[0].state.novels.saved.fields.title.value, "Keep");
       } else {
         await deletion;
-        await assert.rejects(push, { statusCode: 409 });
+        const [result] = await push;
+        assert.equal(result.status, "rejected");
+        assert.equal(result.reason.statusCode, 409);
+        assert.match(result.reason.message, /Account deletion in progress/);
       }
       assert.equal((await writer.query("SELECT * FROM kindle_sessions")).rowCount, fails ? 1 : 0);
       await deleteSyncData(pool, subject, { deleteIdentity: async () => {} });
