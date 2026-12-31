@@ -271,12 +271,17 @@ touched.
 
 ## Identity providers
 
-Google and Apple are both brokered through Keycloak, so one PKCE flow serves
-both and Apple sign-in works in every browser rather than only on Apple
-platforms. Readers who use both end up with two separate accounts and two
-separate libraries; the realm sets `duplicateEmailsAllowed` with
-`loginWithEmailAllowed` off so a shared email address does not interrupt the
-flow with Keycloak's "account already exists" screen.
+Version 1.8.3 supports direct Google and Apple sign-in through Better Auth.
+After [registration cutover](../deploy/better-auth/README.md#registration-cutover),
+only Better Auth creates accounts. Linked Google and Apple identities keep
+their original subjects and libraries. Never link accounts by email. The
+legacy realm allows duplicate addresses to preserve existing accounts.
+Better Auth refuses new registrations that collide with reserved addresses.
+
+Keep the Keycloak providers enabled for returning readers on old versions.
+The realm and both providers use a first-login flow that directs unlinked
+readers to update. Check these bindings after a restore, provider change
+or credential rotation before resuming sign-in.
 
 Deployment also makes `firstName` and `lastName` optional in the realm user
 profile. Apple supplies names only on the first authorization, so retries and
