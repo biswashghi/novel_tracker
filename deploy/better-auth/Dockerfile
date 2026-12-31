@@ -8,4 +8,6 @@ COPY server/handoff-policy.mjs server/migrations.js server/sync-rollout.mjs serv
 COPY src/lib/config.js src/lib/api-version.js src/lib/sync-protocol.js /app/src/lib/
 COPY package.json /app/
 USER node
+# Load the import and sign-in dependency trees without credentials or a database.
+RUN node --input-type=module -e "await import('./import.mjs'); await import('./login.mjs'); await import('./runtime.mjs'); await import('./providers.mjs')"
 CMD ["node", "--max-old-space-size=112", "service.mjs"]

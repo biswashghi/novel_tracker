@@ -13,16 +13,7 @@ tests/*
 !tests/sites/
 tests/sites/*/*
 !tests/sites/*/live.js
-!deploy/better-auth/export.mjs
+!deploy/better-auth/*.mjs
 !deploy/better-auth/package.json
 !deploy/better-auth/package-lock.json
-!deploy/better-auth/bridge.mjs
-!deploy/better-auth/grants.mjs
-!deploy/better-auth/handoff.mjs
-!deploy/better-auth/import.mjs
-!deploy/better-auth/issuer.mjs
-!deploy/better-auth/runtime.mjs
-!deploy/better-auth/service.mjs
 !deploy/better-auth/migrations/*.sql
-!deploy/better-auth/providers.mjs
-!deploy/better-auth/login.mjs
