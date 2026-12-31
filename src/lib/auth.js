@@ -1,6 +1,6 @@
 import { createSerialQueue } from "./serial-queue.js";
 import { libraryOwnership } from "./library-store.js";
-import { containingAppPlatform, getExtensionApi, getStorageLocal } from "./extension-api.js";
+import { containingAppPlatform, getExtensionApi, requireStorageLocal } from "./extension-api.js";
 import { getAuthPlatform } from "./auth-platform.js";
 import { platformFetch } from "./platform-http.js";
 import { AUTH_PROVIDERS, AUTH_ISSUER } from "./config.js";
@@ -11,12 +11,6 @@ export const AUTH_CONFIG = Object.freeze({
   clientId: "novel-tracker-extension",
   scopes: "openid profile email offline_access"
 });
-
-function storageArea() {
-  const storage = getStorageLocal();
-  if (!storage) throw new Error("Extension storage is unavailable");
-  return storage;
-}
 
 // Google and Apple are deliberately separate accounts even for the same person
 // and the same email address, so every token record carries the provider that
@@ -59,12 +53,12 @@ function decodeJwtPayload(token) {
 }
 
 async function readAuth() {
-  const result = await storageArea().get(AUTH_STORAGE_KEY);
+  const result = await requireStorageLocal().get(AUTH_STORAGE_KEY);
   return result[AUTH_STORAGE_KEY] || { active: null, pending: null, lastSubject: "", lastEmail: "", lastProvider: "" };
 }
 
 async function writeAuth(auth) {
-  await storageArea().set({ [AUTH_STORAGE_KEY]: auth });
+  await requireStorageLocal().set({ [AUTH_STORAGE_KEY]: auth });
   return auth;
 }
 

@@ -132,6 +132,13 @@ test("a pass checks a few novels per site and leaves each alone until its interv
   assert.equal(requested[0][1]["if-none-match"], "\"v1\"");
 });
 
+test("chapter checks survive a storage round trip for an imported __proto__ ID", async () => {
+  const book = { ...ao3Novel, id: "__proto__" };
+  const cache = await checkNewChapters({ novels: [book], fetchImpl: () => response(200, AO3_INDEX) });
+  const saved = JSON.parse(JSON.stringify(cache));
+  assert.equal(saved.novels[book.id].latest.key, "22443824");
+});
+
 test("a site that refuses is backed off and then retried", async () => {
   const now = Date.UTC(2026, 0, 1);
   let calls = 0;

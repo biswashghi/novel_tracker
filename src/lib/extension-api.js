@@ -6,6 +6,12 @@ export function getStorageLocal() {
   return getExtensionApi()?.storage?.local || null;
 }
 
+export function requireStorageLocal() {
+  const storage = getStorageLocal();
+  if (!storage) throw new Error("Extension storage is unavailable");
+  return storage;
+}
+
 // Safari serves extension pages from safari-web-extension://, which is the
 // most direct way to tell it apart: it also answers to `chrome`, and
 // user-agent sniffing breaks with every Safari release.

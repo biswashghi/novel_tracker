@@ -1,3 +1,5 @@
+import { setById } from "./sync-core.js";
+
 // Time spent reading, kept on this device only: per local day for the stats
 // bar, per novel for a finish estimate. Not synced.
 
@@ -24,7 +26,7 @@ export function addReadingTime(record = {}, { novelId, url, seconds, now = new D
   const days = Object.fromEntries(Object.entries(record.days || {}).filter(([day]) => day >= cutoff));
   const today = dayKey(now);
   days[today] = (days[today] || 0) + added;
-  const novel = record.novels?.[novelId] || { seconds: 0, chapters: [] };
+  const novel = record.novels && Object.hasOwn(record.novels, novelId) ? record.novels[novelId] : { seconds: 0, chapters: [] };
   const recent = timedChapters(novel);
   const previous = recent.find((chapter) => chapter.url === url);
   const entry = { url, seconds: (previous?.seconds || 0) + added };
@@ -73,15 +75,18 @@ export function remapReadingTime(record, mappings) {
     if (from === to || !Object.hasOwn(novels || record.novels, from)) continue;
     novels ||= { ...record.novels };
     const local = novels[from];
-    const previous = novels[to];
+    const previous = Object.hasOwn(novels, to) ? novels[to] : undefined;
     const times = new Map();
     for (const { url, seconds } of [...timedChapters(previous), ...timedChapters(local)]) {
-      times.set(url, (times.get(url) || 0) + seconds);
+      const total = (times.get(url) || 0) + seconds;
+      // Map.set alone leaves a reread at its original eviction position.
+      times.delete(url);
+      times.set(url, total);
     }
-    novels[to] = {
+    setById(novels, to, {
       seconds: (previous?.seconds || 0) + (local.seconds || 0),
       chapters: [...times].slice(-PACE_CHAPTERS).map(([url, seconds]) => ({ url, seconds }))
-    };
+    });
     delete novels[from];
   }
   return novels ? { ...record, novels } : record;
