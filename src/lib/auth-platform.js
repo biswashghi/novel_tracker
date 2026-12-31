@@ -43,6 +43,12 @@ function safariNativePlatform(runtime) {
       const response = await nativeSessionRequest(runtime, { type: "novel-tracker.auth.get" });
       return response?.session || null;
     },
+    async reserveRefresh(expected) {
+      const result = await nativeSessionRequest(runtime, {
+        type: "novel-tracker.sync-session", operation: "reserveRefresh", expected
+      });
+      if (!result?.ok) throw Error("Shared refresh unavailable");
+    },
     async storeSharedSession(session, expected = null) {
       await nativeSessionRequest(runtime, { type: "novel-tracker.auth.store", session, expected });
     },

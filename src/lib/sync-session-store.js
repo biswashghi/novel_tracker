@@ -86,27 +86,37 @@ export function syncSessionStore(sessionId) {
   // One browser storage operation transfers ownership of the refresh grant.
   // Never remove a credential in a follow-up write that could race logout.
   async function promote(record, validate) {
-    if (native || record.provisional || !sessionId || sessionId !== record.sessionId) return;
+    if (record.provisional || !sessionId || sessionId !== record.sessionId) return;
     await validate();
     return primaryWrite(() => transfer(record));
   }
 
   async function transfer(record) {
     const storage = requireStorageLocal();
-    const slots = await storage.get([AUTH_STORAGE_KEY, SYNC_SESSION_KEY]);
+    const slots = await storage.get(native ? AUTH_STORAGE_KEY : [AUTH_STORAGE_KEY, SYNC_SESSION_KEY]);
     const auth = slots[AUTH_STORAGE_KEY];
     const previous = auth?.active;
     if (!previous || auth.pending || auth.sessionId !== sessionId || previous.subject !== record.subject ||
-        previous.provider !== record.provider || !same(slots[SYNC_SESSION_KEY], record) ||
+        previous.provider !== record.provider || (!native && !same(slots[SYNC_SESSION_KEY], record)) ||
         decodeJwtPayload(previous.accessToken).iss === record.issuer) return;
     const { accessToken, refreshToken, expiresAt, subject, provider } = record;
+    if (native) {
+      // Keychain is authoritative. Re-read after a lost reply and never end
+      // either login on an ambiguous result. The next app read can recover it.
+      await keychain("promote", sessionId, record, record).catch(() => {});
+      const { session } = await nativeSessionRequest(getExtensionApi().runtime, { type: "novel-tracker.auth.get" });
+      if (session?.subject !== subject || session.provider !== provider ||
+          session.accessToken !== accessToken || session.refreshToken !== refreshToken) return;
+    }
     auth.revision = crypto.randomUUID();
     rememberSession(auth, { accessToken, refreshToken, expiresAt, subject, provider,
       email: previous.email, name: previous.name, idToken: "" });
     // A failed acknowledgement can mean the write succeeded. Only a matching
     // readback permits closing the old session. Never revoke the new grant here.
-    await storage.set({ [AUTH_STORAGE_KEY]: auth, [SYNC_SESSION_KEY]: null }).catch(() => {});
-    const saved = await storage.get([AUTH_STORAGE_KEY, SYNC_SESSION_KEY]);
+    const update = { [AUTH_STORAGE_KEY]: auth };
+    if (!native) update[SYNC_SESSION_KEY] = null;
+    await storage.set(update).catch(() => {});
+    const saved = await storage.get(native ? AUTH_STORAGE_KEY : [AUTH_STORAGE_KEY, SYNC_SESSION_KEY]);
     const current = saved[AUTH_STORAGE_KEY];
     if (current?.sessionId === sessionId && current.active?.refreshToken === refreshToken &&
         current.active.accessToken === accessToken && !saved[SYNC_SESSION_KEY]) return previous;

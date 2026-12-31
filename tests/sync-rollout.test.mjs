@@ -308,7 +308,17 @@ test("all reviewed imports can enroll without a second list, including another G
   const config = configuration(manifest, await exportPKCS8(privateKey));
   assert.throws(() => configuration({...manifest,directory:false}));
   assert.throws(() => configuration({...manifest,cohort:{...manifest.cohort,bindings:[]}}));
-  assert.throws(() => configuration({...manifest,enrollmentPlatforms:["safari"]}));
+  for (const platform of ["safari", "safari-ios-app"]) {
+    assert.throws(() => configuration({...manifest,enrollmentPlatforms:[platform]}));
+  }
+  const apple = configuration({...manifest,enrollmentPlatforms:["safari", "safari-ios-app"]},await exportPKCS8(privateKey));
+  const appleOffer = await enrollment(db,apple,keycloak);
+  for (const platform of SYNC_PLATFORMS) {
+    const headers = new Map();
+    await appleOffer({...request,apiClientPlatform:platform,verifiedSync:{iss:origin+"/better-auth"},
+      directoryIdentity: bindings[2]}, {header:(k,v)=>headers.set(k,v)});
+    assert.equal(headers.get(HANDOFF.offer),apple.enrollmentPlatforms.includes(platform)?HANDOFF.primary:undefined);
+  }
   let eligible = true;
   let lookups = 0;
   const handle = await enrollment(db, config, keycloak, async (sub, proof) => {

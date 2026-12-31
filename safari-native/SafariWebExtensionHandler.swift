@@ -19,7 +19,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling, ASW
         case "novel-tracker.oauth.authorize": authorize(message, context: context)
         case "novel-tracker.http.request": performHTTPRequest(message, context: context)
         case "novel-tracker.sync-session":
-            do { complete(context, payload: try SyncCredentials.handle(message, slot: .webExtension)) }
+            do { complete(context, payload: try NativeHTTP.syncSession(message, slot: .webExtension, platform: "safari")) }
             catch { complete(context, error: error.localizedDescription) }
         case "novel-tracker.auth.get": readSession(context)
         case "novel-tracker.auth.store": storeSession(message, context: context)
@@ -68,11 +68,11 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling, ASW
         guard let session = message["session"] as? [String: Any] else { return complete(context, error: "Invalid authentication session") }
         do {
 #if os(macOS)
-            try SharedSession.checkExpected(message, allowMissing: true)
+            let allowMissing = true
 #else
-            try SharedSession.checkExpected(message)
+            let allowMissing = false
 #endif
-            try SharedSession.write(session)
+            try SharedSession.write(session, expected: message["expected"] as? [String: Any], allowMissing: allowMissing)
             complete(context, payload: ["stored": true])
         }
         catch { complete(context, error: error.localizedDescription) }
@@ -80,8 +80,8 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling, ASW
 
     private func clearSession(_ message: [String: Any], context: NSExtensionContext) {
         do {
-            try SharedSession.checkExpected(message, allowMissing: true)
-            NativeHTTP.endSyncSessions(try SharedSession.clear(), platform: "safari")
+            guard let expected = message["expected"] as? [String: Any] else { throw SharedSession.Changed() }
+            NativeHTTP.endSyncSessions(try SharedSession.clear(expected: expected), platform: "safari")
             complete(context, payload: ["cleared": true])
         }
         catch { complete(context, error: error.localizedDescription) }

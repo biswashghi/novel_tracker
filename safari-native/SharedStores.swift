@@ -77,6 +77,40 @@ enum SharedKeychain {
         return query
     }
 
+    // SecItemAdd is exclusive across the containing app and extension processes.
+    // Hold this only for local Keychain changes. Fail busy and retry on the next
+    // sync. A crashed writer leaves a recoverable, uniquely labelled lease.
+    private static let staleAfter: TimeInterval = 30
+    static func changingLogin<T>(_ work: () throws -> T) throws -> T {
+        let query = item("app.noveltracker.auth", "session-writer")
+        let label = UUID().uuidString
+        let owner = query.merging([kSecAttrLabel as String: label]) { $1 }
+        func acquire() -> OSStatus {
+            var attributes = owner
+            attributes[kSecValueData as String] = Data(label.utf8)
+            attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            return SecItemAdd(attributes as CFDictionary, nil)
+        }
+        let status = acquire()
+        if status != errSecSuccess {
+            guard status == errSecDuplicateItem else { throw failure(status) }
+            var lookup = query
+            lookup[kSecReturnAttributes as String] = true
+            var result: CFTypeRef?
+            guard SecItemCopyMatching(lookup as CFDictionary, &result) == errSecSuccess,
+                  let metadata = result as? [String: Any],
+                  let created = metadata[kSecAttrCreationDate as String] as? Date,
+                  created.timeIntervalSinceNow < -staleAfter,
+                  let old = metadata[kSecAttrLabel as String] as? String else { throw SharedSession.Changed() }
+            var expired = query
+            expired[kSecAttrLabel as String] = old
+            guard SecItemDelete(expired as CFDictionary) == errSecSuccess,
+                  acquire() == errSecSuccess else { throw SharedSession.Changed() }
+        }
+        defer { SecItemDelete(owner as CFDictionary) }
+        return try work()
+    }
+
     /// Mac versions up to 1.6 saved the extension's items without sharing them.
     /// Only the extension that made such an item can remove it without a prompt.
     private static func removeLegacyCopy(_ service: String, _ account: String) {
@@ -114,18 +148,39 @@ enum SharedSession {
         }
     }
 
-    static func checkExpected(_ message: [String: Any], allowMissing: Bool = false) throws {
-        guard let expected = message["expected"] as? [String: Any] else { return }
-        let current = try read()
-        if current == nil && allowMissing { return }
-        guard matches(current, expected: expected) else { throw Changed() }
+    // A one-use refresh token may be rotated by either process. Reserve it
+    // before leaving for the network. A replacement token is immediately usable.
+    private static let rotation = "reserved-refresh"
+    private static let rotationTimeout: TimeInterval = 30
+    static func reserveRefresh(_ expected: [String: Any]) throws {
+        try SharedKeychain.changingLogin {
+            guard matches(try read(), expected: expected),
+                  let token = expected["refreshToken"] as? String, !token.isEmpty else { throw Changed() }
+            let key = Data(SHA256.hash(data: Data(token.utf8))).base64EncodedString()
+            let now = Date().timeIntervalSince1970
+            if let data = try SharedKeychain.read(service: service, account: rotation),
+               let reserved = try JSONSerialization.jsonObject(with: data) as? [String: Double],
+               let started = reserved[key], now >= started, now - started < rotationTimeout { throw Changed() }
+            try SharedKeychain.write(JSONSerialization.data(withJSONObject: [key: now]), service: service, account: rotation)
+        }
     }
 
     struct Changed: LocalizedError {
         var errorDescription: String? { "The shared account changed" }
     }
 
-    static func write(_ session: [String: Any]) throws {
+    static func write(_ session: [String: Any], expected: [String: Any]? = nil, allowMissing: Bool = false) throws {
+        try SharedKeychain.changingLogin {
+            let current = try read()
+            if let expected {
+                guard matches(current, expected: expected) || (current == nil && allowMissing &&
+                    !isBetterLogin(expected["accessToken"] as? String ?? "") && loginHint() == nil) else { throw Changed() }
+            } else if current != nil { throw Changed() }
+            try save(session)
+        }
+    }
+
+    fileprivate static func save(_ session: [String: Any]) throws {
         guard
             session["accessToken"] is String,
             session["refreshToken"] is String,
@@ -136,8 +191,6 @@ enum SharedSession {
         try SharedKeychain.write(JSONSerialization.data(withJSONObject: session), service: service, account: account)
     }
 
-    /// The last tracked chapter goes too: the next reader to sign in here must
-    /// not see it.
     private static let hintAccount = "returning-login"
 
     static func forgetLoginHint() {
@@ -149,19 +202,27 @@ enum SharedSession {
         return String(data: data, encoding: .utf8)
     }
 
-    static func isBetterLogin(_ token: String) -> Bool {
+    static func isBetterLogin(_ token: String, subject: String? = nil) -> Bool {
         let parts = token.split(separator: ".")
         guard parts.count == 3 else { return false }
         var text = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         text += String(repeating: "=", count: (4 - text.count % 4) % 4)
         guard let bytes = Data(base64Encoded: text),
               let claims = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { return false }
-        return claims["iss"] as? String == "https://api.novel.bghimire.com/better-auth"
+        return claims["iss"] as? String == "https://api.novel.bghimire.com/better-auth" &&
+            (subject == nil || claims["sub"] as? String == subject)
     }
 
-    static func clear() throws -> [String] {
-        let current = try read()
-        if let subject = current?["subject"] as? String {
+    static func clear(expected: [String: Any]? = nil) throws -> [String] {
+        try SharedKeychain.changingLogin {
+            guard let current = try read() else { return [] }
+            if let expected, !matches(current, expected: expected) { throw Changed() }
+            return try remove(current)
+        }
+    }
+
+    private static func remove(_ current: [String: Any]) throws -> [String] {
+        if let subject = current["subject"] as? String {
             let hint = Data(SHA256.hash(data: Data(subject.utf8))).base64EncodedString()
                 .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
                 .replacingOccurrences(of: "=", with: "")
@@ -169,9 +230,10 @@ enum SharedSession {
         }
         LastTrackedStore.clear()
         try SharedKeychain.delete(service: service, account: account)
+        try? SharedKeychain.delete(service: service, account: rotation)
         var tokens = SyncCredentials.clearAll()
-        if let access = current?["accessToken"] as? String, isBetterLogin(access),
-           let refresh = current?["refreshToken"] as? String { tokens.append(refresh) }
+        if let access = current["accessToken"] as? String, isBetterLogin(access),
+           let refresh = current["refreshToken"] as? String { tokens.append(refresh) }
         return tokens
     }
 
@@ -186,12 +248,19 @@ enum SyncCredentials {
     enum Slot: String, CaseIterable { case app, webExtension }
     private static let service = "app.noveltracker.sync"
     private static let bindingLength = (256 + 5) / 6 // unpadded base64url SHA-256
-    private static let lock = NSLock()
     private static let fields = Set(["revision", "provisional", "issuer", "sessionId", "subject", "provider", "accessToken", "refreshToken", "expiresAt"])
 
     static func handle(_ message: [String: Any], slot: Slot) throws -> [String: Any] {
-        lock.lock()
-        defer { lock.unlock() }
+        if message["operation"] as? String == "reserveRefresh" {
+            guard let expected = message["expected"] as? [String: Any] else { throw SharedSession.Invalid() }
+            try SharedSession.reserveRefresh(expected)
+            return ["ok": true]
+        }
+        if message["operation"] as? String == "read" { return try perform(message, slot: slot) }
+        return try SharedKeychain.changingLogin { try perform(message, slot: slot) }
+    }
+
+    private static func perform(_ message: [String: Any], slot: Slot) throws -> [String: Any] {
         guard let expected = message["expected"] as? [String: Any],
               let subject = expected["subject"] as? String, !subject.isEmpty,
               let binding = message["binding"] as? String, binding.utf8.count == bindingLength,
@@ -220,6 +289,24 @@ enum SyncCredentials {
             else { throw SharedSession.Invalid() }
             let data = try JSONSerialization.data(withJSONObject: ["binding": binding, "record": record] as [String: Any])
             try SharedKeychain.write(data, service: service, account: account)
+        case "promote":
+            // Only the committed, probed pair already stored in this slot can
+            // become primary. The old binding stops matching as soon as we save.
+            guard let current, current["provisional"] as? Bool == false,
+                  current["provider"] as? String == expected["provider"] as? String,
+                  let record = message["record"] as? [String: Any],
+                  SharedSession.matches(current, expected: record),
+                  let access = current["accessToken"] as? String, SharedSession.isBetterLogin(access, subject: subject),
+                  let old = expected["accessToken"] as? String, !SharedSession.isBetterLogin(old),
+                  let login = try SharedSession.read(), SharedSession.matches(login, expected: expected)
+            else { throw SharedSession.Changed() }
+            var next = login
+            for key in ["accessToken", "refreshToken", "expiresAt"] { next[key] = current[key] }
+            next["idToken"] = ""
+            try SharedSession.save(next)
+            guard SharedSession.matches(try SharedSession.read(), expected: next) else { throw SharedSession.Changed() }
+            let retired = clearAll().filter { $0 != next["refreshToken"] as? String }
+            return ["ok": true, "retired": retired]
         case "clear":
             guard current != nil else { throw SharedSession.Changed() }
             try SharedKeychain.delete(service: service, account: account)
@@ -237,8 +324,6 @@ enum SyncCredentials {
     }
 
     static func clearAll() -> [String] {
-        lock.lock()
-        defer { lock.unlock() }
         return Slot.allCases.compactMap { slot in
             let item = try? read(slot)
             let record = item?["record"] as? [String: Any]

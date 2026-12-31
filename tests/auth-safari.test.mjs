@@ -191,6 +191,22 @@ test("a macOS sign-in from the extension shares the session with the app", async
   assert.equal((await auth.getAccountStatus()).signedIn, true);
 });
 
+test("a rejected macOS Keychain login cannot leave a local credential", async (t) => {
+  os = "mac";
+  const send = browser.runtime.sendNativeMessage;
+  t.after(() => { browser.runtime.sendNativeMessage = send; });
+  browser.runtime.sendNativeMessage = async (id, message) => {
+    if (message.type === "novel-tracker.auth.store") {
+      keychain = session("other");
+      return {error:"account changed"};
+    }
+    return send(id, message);
+  };
+  await assert.rejects(auth.signIn({provider:"apple"}), /account changed/);
+  assert.equal(store.get(auth.AUTH_STORAGE_KEY)?.active, undefined);
+  assert.equal((await auth.getAccountStatus()).subject,"other");
+});
+
 test("on macOS a refresh writes the rotated tokens back even if the keychain had lost them", async () => {
   os = "mac";
   keychain = session("mac-reader", { expiresAt: Date.now() - 1000 });

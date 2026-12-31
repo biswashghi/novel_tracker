@@ -72,6 +72,14 @@ enum NativeHTTP {
         }
     }
 
+    static func syncSession(_ message: [String: Any], slot: SyncCredentials.Slot, platform: String) throws -> [String: Any] {
+        var result = try SyncCredentials.handle(message, slot: slot)
+        if let retired = result.removeValue(forKey: "retired") as? [String] {
+            endSyncSessions(retired, platform: platform)
+        }
+        return result
+    }
+
     static func send(_ message: [String: Any], completion: @escaping ([String: Any]) -> Void) {
         guard let request = request(from: message) else { return completion(["error": "Invalid native HTTP request"]) }
         let session = message["restricted"] as? Bool == true ? restricted : URLSession.shared

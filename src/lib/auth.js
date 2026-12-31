@@ -35,13 +35,16 @@ async function readAuth() {
   return result[AUTH_STORAGE_KEY] || { active: null, pending: null, lastSubject: "", lastEmail: "", lastProvider: "" };
 }
 
-async function writeAuth(auth) {
+async function writeAuth(auth, saveShared) {
   // A delayed refresh or login must never restore a signed-out or replaced
   // primary. Session IDs stay stable across refresh, write revisions do not.
   return primaryWrite(async () => {
     const storage = requireStorageLocal();
     const stored = (await storage.get(AUTH_STORAGE_KEY))[AUTH_STORAGE_KEY];
     if (stored?.revision !== auth.revision) throw Error("Account changed during authentication");
+    // Commit a new Safari login to the authoritative Keychain first. A
+    // competing app sign-in must not leave this profile locally authorized.
+    if (saveShared) await saveShared();
     auth.revision = crypto.randomUUID();
     await storage.set({ [AUTH_STORAGE_KEY]: auth });
     return auth;
@@ -301,8 +304,7 @@ export async function signIn({ provider: providerId = "", hasLocalData = false }
 async function replaceLogin(auth, tokens, platform) {
   const previous = auth.sessionId;
   activate(auth, tokens);
-  await writeAuth(auth);
-  await persistSafariSession(tokens, platform);
+  await writeAuth(auth, () => persistSafariSession(tokens, platform));
   if (previous && platform.kind !== "safari-native") {
     await clearSyncSession(previous, getApiClientIdentity()).catch(() => {});
   }
@@ -416,7 +418,9 @@ async function refreshTokens(session, platform, sessionId) {
     return auth.sessionId === sessionId && sameSession(auth.active, session) ? auth : null;
   }
   try {
-    const refreshed = isBetterSession(session) ? await refreshLogin(session) : await exchangeToken({
+    const direct = isBetterSession(session);
+    if (direct && platform.kind === "safari-native") await platform.reserveRefresh(session);
+    const refreshed = direct ? await refreshLogin(session) : await exchangeToken({
       grant_type: "refresh_token",
       client_id: AUTH_CONFIG.clientId,
       refresh_token: session.refreshToken

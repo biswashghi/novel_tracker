@@ -8,8 +8,7 @@ private let apiVersion = "v1"
 private let clientID = "novel-tracker-extension"
 private let callbackURL = "noveltracker://oauth/callback"
 
-/// Mirrors the provider list in src/lib/config.js. A returning approved
-/// reader can sign in through Better Auth. Keycloak remains the default.
+/// Mirrors src/lib/config.js. The issuer selects eligible releases and readers.
 ///
 /// Sign in with Apple is required by App Store guideline 4.8. Because it is
 /// brokered rather than native, the same account also works from Chrome and
@@ -60,7 +59,7 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
     }
 
     func signIn(with provider: SignInProvider, from window: ASPresentationAnchor?) async throws {
-        if try await returningLogin(provider, from: window) { return }
+        if try await directoryLogin(provider, from: window) { return }
         let verifier = randomValue(byteCount: 48)
         let state = randomValue(byteCount: 24)
         var parts = URLComponents(string: "\(issuer)/protocol/openid-connect/auth")!
@@ -96,8 +95,9 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
         sessionChanged()
     }
 
-    private func returningLogin(_ provider: SignInProvider, from window: ASPresentationAnchor?) async throws -> Bool {
-        guard session == nil, let hint = SharedSession.loginHint() else { return false }
+    private func directoryLogin(_ provider: SignInProvider, from window: ASPresentationAnchor?) async throws -> Bool {
+        guard try SharedSession.read() == nil else { throw SharedSession.Changed() }
+        let hint = SharedSession.loginHint() ?? ""
         let verifier = randomValue(byteCount: 32), state = randomValue(byteCount: 32)
         let fields = ["hint": hint, "provider": provider.id, "redirect_uri": callbackURL, "state": state,
                       "code_challenge": Data(SHA256.hash(data: Data(verifier.utf8))).base64URL]
@@ -131,8 +131,8 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
             ((claims["exp"] as? NSNumber)?.doubleValue ?? 0) > Date().timeIntervalSince1970
     }
 
-    func signOut() throws {
-        NativeHTTP.endSyncSessions(try SharedSession.clear(), platform: Self.clientPlatform)
+    func signOut(expected: [String: Any]? = nil) throws {
+        NativeHTTP.endSyncSessions(try SharedSession.clear(expected: expected), platform: Self.clientPlatform)
         sessionChanged()
     }
 
@@ -152,8 +152,8 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
         let (_, response) = try await URLSession.shared.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else { throw OAuthError.deletion }
         eraseLibrary(of: subject)
-        if self.subject == subject, session?["accessToken"] as? String == token {
-            try signOut()
+        if let current = session, current["subject"] as? String == subject, current["accessToken"] as? String == token {
+            try signOut(expected: current)
             SharedSession.forgetLoginHint()
         }
     }
@@ -185,8 +185,10 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
         guard var session, let access = session["accessToken"] as? String,
               let refresh = session["refreshToken"] as? String else { throw OAuthError.notSignedIn }
         if Date().timeIntervalSince1970 * 1000 < (session["expiresAt"] as? NSNumber)?.doubleValue ?? 0 { return access }
+        let expected = session
         let tokens: [String: Any]
         if SharedSession.isBetterLogin(access) {
+            try SharedSession.reserveRefresh(expected)
             tokens = try await NativeHTTP.credential("refresh", ["refresh_token": refresh], platform: Self.clientPlatform)
             guard let provider = session["provider"] as? String, let owner = session["subject"] as? String,
                   Self.validLogin(tokens, provider, owner), tokens["refresh_token"] as? String != refresh
@@ -198,10 +200,7 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
         session["accessToken"] = refreshed
         session["refreshToken"] = tokens["refresh_token"] as? String ?? refresh
         session["expiresAt"] = expiry(tokens)
-        guard self.subject == session["subject"] as? String,
-              self.session?["refreshToken"] as? String == refresh,
-              self.session?["accessToken"] as? String == access else { throw OAuthError.notSignedIn }
-        try SharedSession.write(session)
+        try SharedSession.write(session, expected: expected)
         return refreshed
     }
 

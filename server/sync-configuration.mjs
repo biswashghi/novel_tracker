@@ -1,4 +1,4 @@
-import { DIRECTORY_BROWSERS, SYNC_PLATFORMS } from "../src/lib/sync-protocol.js";
+import { APPLE_PLATFORMS, SYNC_PLATFORMS } from "../src/lib/sync-protocol.js";
 import { readFileSync } from "node:fs";
 import { createPublicKey } from "node:crypto";
 import { allImported, approvedBindings, digest, releaseMatrix } from "./sync-rollout.mjs";
@@ -23,8 +23,11 @@ export function configuration(manifest, signer) {
   if (allImported(cohort) && (!directory || Object.keys(cohort).length !== 1)) {
     throw Error("Imported identities require a directory without a second allowlist");
   }
+  // Safari and its containing app share one primary Keychain session.
   if (directory && ((!allImported(cohort) && cohort.mode !== "approved-v1") || !interactive ||
-      !enrollmentPlatforms.length || enrollmentPlatforms.some(p => !DIRECTORY_BROWSERS.includes(p)))) {
+      !manifest.enrollmentPlatforms || !enrollmentPlatforms.length ||
+      (enrollmentPlatforms.some(p => APPLE_PLATFORMS.includes(p)) &&
+        !APPLE_PLATFORMS.every(p => enrollmentPlatforms.includes(p))))) {
     throw Error("Directory login requires reviewed browser enrollment");
   }
   if (interactive && cohort.mode !== "owner-v1" && !directory) throw Error("Missing authoritative directory");

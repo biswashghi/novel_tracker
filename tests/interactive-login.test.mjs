@@ -122,6 +122,58 @@ test("a fresh browser can discover login without inventing a previous subject", 
   assert.deepEqual(unavailable.requests,["login-start","token"]);
 });
 
+for (const provider of ["apple", "google"]) {
+  test("fresh Safari login, shared refresh and logout for " + provider, async () => {
+    const { requests } = profile({provider,previous:""});
+    delete browser.identity;
+    let session, reserved = false, busy = true;
+    browser.runtime.sendNativeMessage = async (_, message) => {
+      switch (message.type) {
+        case "novel-tracker.auth.get": return {session};
+        case "novel-tracker.auth.store":
+          session = message.session;
+          return {stored:true};
+        case "novel-tracker.auth.clear":
+          session = null;
+          return {cleared:true};
+        case "novel-tracker.sync-session":
+          assert.equal(message.operation,"reserveRefresh");
+          assert.deepEqual(message.expected,session);
+          if (busy) return {error:"rotation busy"};
+          reserved = true;
+          return {ok:true};
+        case "novel-tracker.oauth.authorize": {
+          const state = new URL(message.authorizationUrl).searchParams.get("request");
+          assert.equal(state,"opaque");
+          return {callbackUrl:"noveltracker://oauth/callback?code=one-time&state=" + launch};
+        }
+        case "novel-tracker.http.request": {
+          const form = new URLSearchParams(message.body);
+          if (message.url.endsWith("/login-start")) {
+            assert.equal(form.get("redirect_uri"),"noveltracker://oauth/callback");
+            launch = form.get("state");
+          }
+          const result = await fetch(message.url,message);
+          return {status:result.status,body:await result.text()};
+        }
+        default: throw Error("Unexpected native message");
+      }
+    };
+    let launch;
+    const profileInfo = await signIn({provider});
+    assert.equal(profileInfo.directLogin,true);
+    await assert.rejects(getAccessToken({account:profileInfo,forceRefresh:true}),/rotation busy/);
+    assert.equal(session.refreshToken,"grant-1");
+    busy = false;
+    await getAccessToken({account:profileInfo,forceRefresh:true});
+    assert.ok(reserved);
+    assert.equal(session.refreshToken,"grant-2");
+    assert.deepEqual(requests,["login-start","login","refresh"]);
+    await signOut(profileInfo);
+    assert.equal(session,null);
+  });
+}
+
 test("an Apple reauthentication challenge preserves the active account and local library", async () => {
   const {store} = profile({provider:"apple"});
   const account = await signIn({provider:"apple"});

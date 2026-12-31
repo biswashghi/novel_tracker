@@ -72,7 +72,7 @@ function setup({ platform = "chrome", provider = "google", claims, data, primary
     const auth = pass();
     assert.equal(await auth.getAccessToken(), "keycloak");
     await auth.fetchImpl(API_BASE_URL + "/first", {});
-    await auth.afterSync(initial);
+    return auth.afterSync(initial);
   }
   return { pass, attempt, store, calls };
 }
@@ -215,6 +215,48 @@ for (const platform of ["firefox", "safari", "safari-ios-app"]) {
         auth.active.accessToken = jwt({ sub: account.subject, sid: "different", iss: "old" });
         assert.equal(await fresh().getAccessToken(), "keycloak");
       }
+    });
+  }
+}
+
+for (const platform of ["safari", "safari-ios-app"]) {
+  for (const lostReply of [false, true]) {
+    test(platform + " promotes only after matching shared readback, lost reply " + lostReply, async () => {
+      const { store, attempt } = setup({ platform, primary:true });
+      const previous = { subject:account.subject, provider:account.provider, refreshToken:"legacy-grant",
+        accessToken:jwt({sub:account.subject, sid:"legacy-session", iss:"old"}) };
+      store.set(AUTH_STORAGE_KEY,{ active:previous, sessionId:account.sessionId });
+      delete browser.identity;
+      let slot, shared = previous;
+      browser.runtime = {
+        async sendNativeMessage(_, message) {
+          if (message.type === "novel-tracker.http.request") {
+            const result = await globalThis.fetch(message.url, message);
+            return { status:result.status, headers:Object.fromEntries(result.headers), body:await result.text() };
+          }
+          if (message.type === "novel-tracker.auth.get") return {session:shared};
+          assert.equal(message.type, "novel-tracker.sync-session");
+          if (message.operation === "write") slot = message.record;
+          if (message.operation === "promote") {
+            assert.equal(message.expectedRevision,slot.revision);
+            assert.deepEqual(message.expected,previous);
+            assert.equal(slot.provisional,false);
+            if (lostReply) {
+              shared = slot;
+              slot = undefined;
+              throw Error("reply lost after native commit");
+            }
+            shared = { ...previous,subject:"switched" };
+            return {error:"changed"};
+          }
+          return { ok:true, record:slot };
+        }
+      };
+      assert.deepEqual(await attempt(),lostReply ? previous : undefined);
+      const saved = store.get(AUTH_STORAGE_KEY);
+      assert.equal(saved.sessionId,account.sessionId);
+      assert.equal(saved.active.refreshToken,lostReply ? "refresh-2" : "legacy-grant");
+      assert.equal(store.has(SYNC_SESSION_KEY),false);
     });
   }
 }

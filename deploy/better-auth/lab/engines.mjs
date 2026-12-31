@@ -91,6 +91,11 @@ export async function testEngines(repo, entries, seeds, home, authorize) {
                     return {cleared:true};
                   }
                   if (msg.type === "novel-tracker.sync-session") {
+                    if (msg.operation === "reserveRefresh") {
+                      if (!shared || shared.refreshToken !== msg.expected.refreshToken ||
+                          shared.accessToken !== msg.expected.accessToken) throw Error("stale shared refresh");
+                      return {ok:true};
+                    }
                     if (msg.operation === "write") slot = structuredClone(msg);
                     if (msg.operation === "clear") slot = undefined;
                     return { ok: true, record: slot?.binding === msg.binding ? slot.record : undefined };

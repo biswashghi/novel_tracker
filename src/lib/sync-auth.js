@@ -1,4 +1,4 @@
-import { DIRECTORY_BROWSERS, HANDOFF, SYNC_PLATFORMS, SYNC_PROVIDERS } from "./sync-protocol.js";
+import { HANDOFF, SYNC_PLATFORMS, SYNC_PROVIDERS } from "./sync-protocol.js";
 import { syncReadiness } from "./sync-reconcile.js";
 import { needsRefresh } from "./session-policy.js";
 import { syncSessionStore } from "./sync-session-store.js";
@@ -130,8 +130,7 @@ export function syncAuthorization({ account, identity, legacy, guard, readState,
   }
 
   async function promote(active, response, validate) {
-    if (!DIRECTORY_BROWSERS.includes(identity.platform) ||
-        response?.headers?.get(HANDOFF.offer) !== HANDOFF.primary) return;
+    if (response?.headers?.get(HANDOFF.offer) !== HANDOFF.primary) return;
     await guard();
     checkClaims(active.accessToken, account);
     return store.promote(active, validate);

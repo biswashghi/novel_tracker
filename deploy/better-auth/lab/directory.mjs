@@ -6,7 +6,7 @@ import { deleteSyncData } from "../../../server/delete-sync-data.js";
 import { syncVerifier } from "../../../server/sync-access.js";
 import { directoryReader, appleRevoker, retirementSender, drainRetirements } from "../../../server/sync-retirement.js";
 import { apiClientHeaders } from "../../../src/lib/api-version.js";
-import { HANDOFF } from "../../../src/lib/sync-protocol.js";
+import { HANDOFF, APPLE_PLATFORMS, SYNC_PLATFORMS } from "../../../src/lib/sync-protocol.js";
 import { issuer } from "../../../server/handoff-policy.mjs";
 import { importIdentities } from "../import.mjs";
 import { identityDirectory } from "../directory.mjs";
@@ -16,7 +16,7 @@ import { loginFixture } from "./login.mjs";
 
 export async function exerciseDirectory({ root, auth, db, admin, signer, manifest, extra, secret, jwks, useTransport }) {
   const apple = { provider:"apple", upstream:"new-apple", email:"new-apple@example.org" };
-  const config = configuration({ ...manifest, directory:true, enrollmentPlatforms:["chrome","firefox"],
+  const config = configuration({ ...manifest, directory:true, enrollmentPlatforms:SYNC_PLATFORMS,
     cohort:{mode:"imported-v1"}, registration:{legacyCreationStopped:true, reserved:[providerKey("apple","held")]} });
   const directory = identityDirectory(db, config);
   // Old pilot rows require real import validation. They cannot be admitted
@@ -62,14 +62,32 @@ export async function exerciseDirectory({ root, auth, db, admin, signer, manifes
       assert.equal(response.status, 200, action);
       return response.json();
     }
-    const code_verifier = "a".repeat(43);
-    const start = await post("login-start", {provider:entry.provider, redirect_uri:"http://127.0.0.1/mozoauth2/test",
-      state:"s".repeat(43), code_challenge:digest(code_verifier,"base64url")});
-    const callback = await fixture.authorize(issuer + "/authorize?request=" + start.request);
-    const code = new URL(callback).searchParams.get("code");
-    const tokens = await post("login", { code, code_verifier });
+    async function login(platform) {
+      info.platform = platform;
+      const redirect = platform === "firefox" ? "http://127.0.0.1/mozoauth2/test" : "noveltracker://oauth/callback";
+      const code_verifier = "a".repeat(43);
+      const start = await post("login-start", {provider:entry.provider, redirect_uri:redirect,
+        state:"s".repeat(43), code_challenge:digest(code_verifier,"base64url")});
+      const callback = await fixture.authorize(issuer + "/authorize?request=" + start.request);
+      assert.equal(callback.split("?")[0],redirect);
+      const code = new URL(callback).searchParams.get("code");
+      return post("login", { code, code_verifier });
+    }
+    let owner;
+    for (const platform of APPLE_PLATFORMS) {
+      const grant = await login(platform);
+      const verified = await verify(grant.access_token,request);
+      owner ??= verified.payload.sub;
+      assert.equal(verified.payload.sub,owner);
+      const refreshed = await post("refresh",{refresh_token:grant.refresh_token});
+      assert.equal((await verify(refreshed.access_token,request)).payload.sub,owner);
+      await post("end",{refresh_token:refreshed.refresh_token});
+      await assert.rejects(verify(refreshed.access_token,request), /denied/);
+    }
+    const tokens = await login("firefox");
     const { payload } = await verify(tokens.access_token, request);
     assert.equal(payload.provider,entry.provider);
+    assert.equal(payload.sub,owner);
     assert.equal(request.directoryIdentity.local, entry === apple);
     if (entry === extra) assert.equal(payload.sub,extra.subject);
     else {
@@ -93,5 +111,5 @@ export async function exerciseDirectory({ root, auth, db, admin, signer, manifes
       assert.equal(await directory.bySubject(payload.sub),null);
     }
   }
-  console.log("Reviewed Firefox login, new Apple registration, disable, refresh, logout, revocation and retirement passed");
+  console.log("Reviewed Safari, iOS and Firefox login, new Apple registration, disable, refresh, logout, revocation and retirement passed");
 }

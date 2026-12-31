@@ -1,7 +1,7 @@
 // Public wire values. Enrollment policy and approval data stay on the server.
 export const AUTH_STORAGE_KEY = "novel-tracker:auth";
-export const DIRECTORY_BROWSERS = Object.freeze(["chrome", "firefox"]);
-export const SYNC_PLATFORMS = Object.freeze([...DIRECTORY_BROWSERS, "safari", "safari-ios-app"]);
+export const APPLE_PLATFORMS = Object.freeze(["safari", "safari-ios-app"]);
+export const SYNC_PLATFORMS = Object.freeze(["chrome", "firefox", ...APPLE_PLATFORMS]);
 export const SYNC_PROVIDERS = Object.freeze(["google", "apple"]);
 export const HANDOFF = Object.freeze({
   client: "novel-tracker-owner",
