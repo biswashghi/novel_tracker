@@ -1,0 +1,5 @@
+What’s new in 1.8.1
+
+Sync is more reliable when you save a chapter while another update is finishing. A malformed note or tag on one book no longer prevents other books from syncing.
+
+New chapter checks now refresh outdated chapter lists. Reading time estimates also account for recent rereads when two copies of a book merge.
