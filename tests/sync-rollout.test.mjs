@@ -145,9 +145,12 @@ test("sync authorization checks the signature, active binding, rollout and route
   );
 });
 
-test("each stable release needs an explicit enrollment decision and Swift wire parity", () => {
+test("later stable releases can sign in before the server is deployed, and Swift wire values match", () => {
   const { version } = JSON.parse(readFileSync("package.json"));
-  for (const platform of SYNC_PLATFORMS) assert.ok(supportsHandoff(version, platform), platform + " " + version);
+  for (const release of [version, "1.8.4", "1.10.0", "2.0.0"])
+    for (const platform of SYNC_PLATFORMS) assert.ok(supportsLogin(release, platform), platform + " " + release);
+  for (const other of ["1.8.1", "1.7.9", "0.9.9", "1.8.4.42", "1.9.0-beta", "unknown", undefined])
+    assert.equal(supportsHandoff(other, "chrome"), false, other);
   const swift = readFileSync("safari-native/NativeHTTP.swift", "utf8");
   for (const value of [HANDOFF.ticket, HANDOFF.offer, HANDOFF.retry, HANDOFF.client, HANDOFF.requestMs,
     HANDOFF.path, HANDOFF.extension, 'credentialRequest("end"', request.routeOptions.url]) assert.ok(swift.includes(String(value)));

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { databaseTest } from "./fixtures/database.js";
 import { deleteSyncData } from "../server/delete-sync-data.js";
+import { deleteRetainedIdentity } from "../server/identity-admin.js";
 import { pushMutations } from "../server/sync-push.js";
 import { createLocalMutation, createSyncState } from "../src/lib/sync-core.js";
 
@@ -46,13 +47,37 @@ for (const fails of [false, true]) {
       }
       assert.equal((await writer.query("SELECT * FROM kindle_sessions")).rowCount, fails ? 1 : 0);
       await deleteSyncData(pool, subject, { deleteIdentity: async () => {} });
-      assert.equal((await writer.query("SELECT * FROM account_deletions")).rowCount, 1);
+      assert.equal((await writer.query("SELECT * FROM account_deletions WHERE expires_at = 'infinity'")).rowCount, 1);
       assert.equal((await writer.query("SELECT * FROM sync_states")).rowCount, 0);
     } finally {
       writer.release();
     }
   });
 }
+
+databaseTest("deletion removes the retained Keycloak user and its dependent rows", async (pool) => {
+  await pool.query(`CREATE TABLE user_entity (id text PRIMARY KEY);
+    CREATE TABLE federated_identity (user_id text REFERENCES user_entity);
+    CREATE TABLE user_consent (id text PRIMARY KEY, user_id text REFERENCES user_entity);
+    CREATE TABLE user_consent_client_scope (user_consent_id text REFERENCES user_consent);
+    CREATE TABLE offline_user_session (user_session_id text, user_id text);
+    CREATE TABLE offline_client_session (user_session_id text);`);
+  for (const id of ["leaving", "staying"]) {
+    await pool.query("INSERT INTO user_entity VALUES ($1)", [id]);
+    await pool.query("INSERT INTO federated_identity VALUES ($1)", [id]);
+    await pool.query("INSERT INTO user_consent VALUES ($1, $1)", [id]);
+    await pool.query("INSERT INTO user_consent_client_scope VALUES ($1)", [id]);
+    await pool.query("INSERT INTO offline_user_session VALUES ($1, $1)", [id]);
+    await pool.query("INSERT INTO offline_client_session VALUES ($1)", [id]);
+  }
+  await deleteSyncData(pool, "leaving", { deleteIdentity: client => deleteRetainedIdentity(client, "leaving") });
+  for (const table of ["user_entity", "federated_identity", "user_consent", "user_consent_client_scope",
+    "offline_user_session", "offline_client_session"]) {
+    const { rows } = await pool.query(`SELECT * FROM ${table}`);
+    assert.equal(rows.length, 1, table);
+    assert.equal(Object.values(rows[0])[0], "staying", table);
+  }
+});
 
 databaseTest("purging an old delete advances the log floor and prevents offline recreation", async (pool) => {
   const client = await pool.connect();

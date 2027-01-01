@@ -120,6 +120,7 @@ endif
 
 production-validate:
 	@set -o pipefail; $(PRODUCTION_COMPOSE) config --format json | python3 -B tests/monitor_test.py --compose
+	@if $(PRODUCTION_COMPOSE) -f compose.keycloak-retired.yml config --services | grep -qx keycloak; then exit 1; fi
 	$(MAKE) deployment-test
 
 deployment-test:

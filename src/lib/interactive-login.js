@@ -1,4 +1,6 @@
 import { getApiClientIdentity } from "./api-client-identity.js";
+import { AUTH_API_ROUTES } from "./api-version.js";
+import { API_BASE_URL } from "./config.js";
 import { SYNC_PLATFORMS, HANDOFF, SYNC_PROVIDERS } from "./sync-protocol.js";
 import { randomValue, sha256, decodeJwtPayload } from "./session-policy.js";
 import { ISSUER, postCredential, checkClaims, ExpiredSyncGrant } from "./sync-transport.js";
@@ -30,7 +32,7 @@ export async function interactiveLogin(platform, provider, redirect, lastSubject
     hint: hint || "", provider, redirect_uri: redirect, state, code_challenge: await sha256(verifier)
   }, identity).catch(() => null);
   if (!start?.request) return;
-  const url = new URL(ISSUER + HANDOFF.authorize);
+  const url = new URL(API_BASE_URL + AUTH_API_ROUTES.authorize);
   url.searchParams.set("request", start.request);
   // Firefox selects its loopback callback from the launch URL. The encrypted
   // request alone is opaque to browser.identity.launchWebAuthFlow.

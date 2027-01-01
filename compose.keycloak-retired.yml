@@ -1,0 +1,9 @@
+# Used when KEYCLOAK_RETIRED=1. Keycloak's tables stay in PostgreSQL.
+services:
+  keycloak:
+    profiles: [keycloak]
+  api:
+    depends_on:
+      keycloak:
+        condition: service_started
+        required: false

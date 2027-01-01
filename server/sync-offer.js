@@ -4,13 +4,13 @@ import { currentBinding } from "./sync-access.js";
 import { allImported, validBinding, approvedBindings, supportsHandoff, supportsLogin, digest } from "./sync-rollout.mjs";
 import { randomUUID } from "node:crypto";
 import { HANDOFF, isVerifier } from "../src/lib/sync-protocol.js";
-import { API_ROUTES } from "../src/lib/api-version.js";
+import { isApiEndpoint } from "../src/lib/api-version.js";
 import { origin, keycloak, issuer, client, exchangeAudience, ticketSeconds, minimumValiditySeconds } from "./handoff-policy.mjs";
 import { importPKCS8, SignJWT } from "jose";
 export { readConfiguration } from "./sync-configuration.mjs";
 
 function supportsRequest(req, config) {
-  return req.routeOptions.url === API_ROUTES.pullSync && req.method === "GET" && req.userSubject &&
+  return isApiEndpoint("pullSync", { method: req.method, path: req.routeOptions.url }) && req.userSubject &&
     supportsHandoff(req.apiClientVersion, req.apiClientPlatform, config);
 }
 

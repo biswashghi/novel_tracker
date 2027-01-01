@@ -4,7 +4,7 @@ import { oauthProvider } from "@better-auth/oauth-provider";
 import { getMigrations } from "better-auth/db/migration";
 import { runMigrations } from "../../server/migrations.js";
 import { HANDOFF } from "../../src/lib/sync-protocol.js";
-import { origin, issuer, accessSeconds } from "../../server/handoff-policy.mjs";
+import { origin, issuer, accessSeconds, refreshRetrySeconds, sessionSeconds } from "../../server/handoff-policy.mjs";
 import { registerClient } from "./bridge.mjs";
 import { extensionPlugin } from "./handoff.mjs";
 
@@ -19,6 +19,7 @@ export async function initializeIssuer(db, secret, socialProviders = {}) {
     advanced: { useSecureCookies: true, cookiePrefix: "nt_ba" },
     account: { accountLinking: { enabled: false }, encryptOAuthTokens: true, updateAccountOnSignIn: false },
     emailAndPassword: { enabled: false },
+    session: { expiresIn: sessionSeconds },
     plugins: [
       extensionPlugin,
       jwt({ jwt: { issuer }, jwks: { keyPairConfig: { alg: "RS256" } } }),
@@ -28,6 +29,8 @@ export async function initializeIssuer(db, secret, socialProviders = {}) {
         resources: [origin],
         scopes: ["openid", "profile", "email", "offline_access"],
         accessTokenExpiresIn: accessSeconds,
+        refreshTokenExpiresIn: sessionSeconds,
+        refreshTokenReuseInterval: refreshRetrySeconds,
         allowDynamicClientRegistration: false,
         enforcePerClientResources: true,
       }),

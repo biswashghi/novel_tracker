@@ -26,8 +26,8 @@ or keep the affected adapter at `kindleReader: { enabled: false }` until fixed.
 Deployment updates only the `novel-tracker`
 Compose project and `/opt/shared-caddy/apps/novel-tracker.caddy`; it never recreates
 the proxy. It waits for Keycloak, configures the API audience mapper, repairs the
-known Chrome, Firefox, and Safari extension callbacks, installs the backup,
-restore-verification and monitoring timers, and verifies local/public readiness plus the
+known Chrome, Firefox, and Safari extension callbacks, installs the
+monitoring timer, and verifies local/public readiness plus the
 expected Git commit reported by the running image.
 
 The local `scripts/deploy-vps.sh` is limited to validation and upload. The
@@ -42,6 +42,21 @@ synchronized novel state and Keycloak identity data.
 Both remote environments use `compose.yml` with `compose.production.yml` on
 their respective hosts. Scripts read secrets directly from root-owned
 `/etc/novel-tracker/app.env`; they never copy the file into the Git checkout.
+
+## Better Auth
+
+Every `main` build also publishes `novel-tracker-better-auth`. The API image label
+`com.novel-tracker.better-auth` records its digest, so a deployment always uses
+the tested pair. Deployment updates only the `auth` service of the
+`novel-better-auth` Compose project, before the API. Its database keeps running.
+Both services must report the same sync revision, or both previous images are
+restored. Issuer migrations run at startup and must work with the previous image,
+because a rollback does not undo them.
+
+Deployment skips Better Auth on a host without `/etc/novel-better-auth/sync/rollout.json`.
+Its secrets, `compose.env`, signing key and public route are set up once by hand.
+`novel-better-auth-apple.timer` renews its Apple secret weekly. The monitor
+watches both of its containers.
 
 ## Optimized Keycloak runtime
 
@@ -91,34 +106,18 @@ Verify OIDC discovery and Apple sign-in after the first deployment.
 
 ## Backups
 
-`novel-tracker-backup.timer` creates a PostgreSQL custom-format backup every
-night under `/var/backups/novel-tracker`. Each dump has a SHA-256 sidecar,
-files are mode `0600`, and backups older than 14 days are deleted. Hetzner full-server
-backups provide the host-loss fallback. Recovery after host loss depends
-on the most recent provider backup. The local dump can be newer.
+Hetzner's full-server backups are the only scheduled backup. They cover every
+database on the host, including Better Auth's. Check in the Hetzner console that
+they are on and recent.
 
-Every deployment with a running database requires a fresh dump, checksum
-verification and a successful restore into an isolated PostgreSQL container.
-An additional copy via rclone is optional. To enable it, install rclone with
-restricted credentials and set `NOVEL_BACKUP_RCLONE_REMOTE` in
-`/etc/novel-tracker/app.env`. A configured upload must succeed.
-Set `NOVEL_BACKUP_REQUIRE_OFFSITE=1` to also fail if the remote is missing.
-`novel-tracker-backup-verify.timer` repeats the restore drill weekly.
-
-Run and inspect a backup manually:
+Each deployment also takes a PostgreSQL dump of the main database, checks it and
+restores it into an isolated container before changing anything. These dumps are
+only for undoing a release. They are in `/var/backups/novel-tracker` with SHA-256
+sidecars, mode `0600`. Each new dump deletes those older than 14 days. To take
+one by hand:
 
 ```bash
-ssh deploy@178.156.141.165
 sudo systemctl start novel-tracker-backup.service
-sudo systemctl status novel-tracker-backup.service --no-pager
-sudo ls -lh /var/backups/novel-tracker
-```
-
-Inspect the most recent restore drill with:
-
-```bash
-sudo systemctl status novel-tracker-backup-verify.service --no-pager
-sudo journalctl -u novel-tracker-backup-verify.service --since '8 days ago'
 ```
 
 ## Restore drill
@@ -156,7 +155,7 @@ request logging. A failed probe emits `probe-failed`.
 
 Deployment enables `novel-tracker-monitor.timer`. Every five minutes a
 short-lived Python process reads Linux counters, Docker status, recent API
-logs and local backup metadata. It opens no port and makes no HTTP or database
+logs. It opens no port and makes no HTTP or database
 requests. Check the timer and look for two consecutive samples after deployment.
 
 ```bash
@@ -180,9 +179,7 @@ sudo journalctl -u novel-tracker-monitor.service -n 20
   at most ten minutes and 10,000 lines from the current API container.
 - Warnings include less than 256 MiB available, disk at least 85% used,
   failed probes, 5xx responses, unavailable or unhealthy containers, OOM kills,
-  incomplete monitoring and a failed or missing backup or one older than 36 hours.
-  Backup age uses local dumps with checksum sidecars. Keep the restore drill
-  and offsite verification. Warnings stay in the journal. External paging
+  and incomplete monitoring. Warnings stay in the journal. External paging
   requires a separate alert destination.
 - Only the latest counters persist in the root-only directory
   `/var/lib/novel-tracker-monitor`. Aggregate history follows journal retention.
@@ -267,7 +264,10 @@ synced data, and then removes the Keycloak user — in that order, so any failur
 short of the last step leaves the reader able to retry. It returns `503` without
 touching anything when the credentials below are missing, rather than performing
 a partial deletion that leaves the account alive. The local library is never
-touched.
+touched. A hash of the deleted account's ID stays in `account_deletions`
+permanently, so an older login on another device cannot upload the library again.
+With [Keycloak retired](keycloak-transition.md#switch-keycloak-off), the same
+transaction deletes the user's rows from the retained Keycloak tables instead.
 
 ## Identity providers
 

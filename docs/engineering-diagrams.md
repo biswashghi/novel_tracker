@@ -486,7 +486,7 @@ flowchart TB
     Proxy --> Sites
     API -->|Library, remembered sign-ins and catalog| PG
     KC -->|Identity data| PG[("PostgreSQL 17<br/>Persistent volume")]
-    PG -->|Scheduled dump| Backup["Checksummed backup"]
+    PG -->|Dump before each deploy| Backup["Checksummed dump"]
     Backup -->|Restore test| Verify["Isolated PostgreSQL"]
     KC <-->|Identity federation| Providers["Google or Apple"]
     Backup -.->|Optional copy| Remote["Offsite storage"]
@@ -496,7 +496,7 @@ flowchart TB
 
 The API, isolated Lightpanda renderer and outbound proxy run as separate services from the same API image. Keycloak supplies a separate device client, `novel-tracker-kindle`. Restarting the API clears pending pairings, ordinary sign-ins and chapter navigation. Remembered sign-ins survive.
 
-The API runs migrations before listening. `/health` reports liveness and release identity. `/ready` checks database availability. Systemd timers schedule database dumps, restore verification and Apple secret rotation. The deployment script checks the stack through Caddy and the public route, and attempts rollback on failure.
+The API runs migrations before listening. `/health` reports liveness and release identity. `/ready` checks database availability. A systemd timer rotates the Apple secret. Hetzner backs up the whole server. The deployment script checks the stack through Caddy and the public route, and attempts rollback on failure.
 
 **Trace** · [Base Compose](../compose.yml) · [Production overrides](../compose.production.yml) · [Caddy template](../deploy/novel-tracker.caddy.template) · [Deploy script](../scripts/remote/deploy-production.sh) · [Restore test](../scripts/verify-backup.sh) · [Operations](operations.md)
 

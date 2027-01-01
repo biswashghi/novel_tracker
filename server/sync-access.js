@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, decodeJwt, jwtVerify } from "jose";
-import { API_ROUTES, API_VERSION, API_CONTRACTS } from "../src/lib/api-version.js";
+import { API_CONTRACTS, isApiEndpoint } from "../src/lib/api-version.js";
 import { allImported, approvedBindings, validBinding } from "./sync-rollout.mjs";
 
 import { issuer, client, accessPolicy } from "./handoff-policy.mjs";
@@ -54,13 +54,11 @@ export function syncVerifier({ database, jwks, issuer: legacy, audience: legacyA
   const signingKeys = keys ?? createRemoteJWKSet(new URL(issuer + "/jwks"), { timeoutDuration: jwksTimeoutMs });
   return async (token, request) => {
     if (decodeJwt(token).iss !== issuer) return original(token);
-    const path = request.routeOptions.url;
+    const route = { method: request.method, path: request.routeOptions.url };
     const extensionAction = config.interactive && config.writes &&
-      Object.values(API_CONTRACTS[API_VERSION].endpoints).some(route => route.path === path && route.method === request.method);
-    requireAccess(extensionAction ||
-      (path === API_ROUTES.pullSync && request.method === "GET") ||
-        (config.writes === true && path === API_ROUTES.pushMutations && request.method === "POST"),
-    );
+      Object.values(API_CONTRACTS).some(({ endpoints }) => Object.keys(endpoints).some(name => isApiEndpoint(name, route)));
+    requireAccess(extensionAction || isApiEndpoint("pullSync", route) ||
+      (config.writes === true && isApiEndpoint("pushMutations", route)));
     const resolve = typeof signingKeys === "function"
       ? (...args) => dependency(() => signingKeys(...args)) : signingKeys;
     const verified = await jwtVerify(token, resolve, accessPolicy);

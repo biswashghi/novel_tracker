@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { configuration } from "../../../server/sync-configuration.mjs";
 import { retirementSender, drainRetirements } from "../../../server/sync-retirement.js";
 import { deleteSyncData } from "../../../server/delete-sync-data.js";
+import { deleteRetainedIdentity } from "../../../server/identity-admin.js";
 import { bindingFor, importPlan } from "../../../server/sync-rollout.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { cpSync, readFileSync, mkdtempSync, symlinkSync, rmSync } from "node:fs";
@@ -361,6 +362,14 @@ try {
   assert.equal(await count(db, "ba.apple_revocation"),0);
   assert.equal(await count(db, users),2);
   console.log("Disposable Apple account deletion revoked the provider grant and denied the outstanding access token");
+  stage = "retained Keycloak account";
+  const leaving = JSON.parse(Buffer.from(outsideToken.split(".")[1], "base64url")).sub;
+  const userTables = (await admin.query(`SELECT table_name name FROM information_schema.columns
+    WHERE table_schema='public' AND column_name='user_id'`)).rows.map(row => row.name);
+  await deleteSyncData(admin, leaving, { deleteIdentity: client => deleteRetainedIdentity(client, leaving) });
+  for (const table of userTables) assert.equal(await count(admin, `${table} WHERE user_id='${leaving}'`), 0, table);
+  assert.equal(await count(admin, `user_entity WHERE id='${leaving}'`), 0);
+  console.log("Deleted a retained account from the real Keycloak schema");
   stage = "independent identity directory";
   await exerciseDirectory({ root, auth, db, admin, signer, manifest, extra, secret, jwks,
     useTransport(next, handler) { direct = next; route = handler; }

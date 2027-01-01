@@ -74,6 +74,11 @@ jobs:
       - name: Prevent API contract removal or unsafe retirement
         run: npm run api:compatibility -- --base-ref="origin/${{ github.base_ref }}"
 
+      - name: Check the sign-in service against its published contract
+        run: |
+          npm ci --prefix deploy/better-auth --omit=dev --ignore-scripts
+          npm run contract --prefix deploy/better-auth
+
       - name: Validate shell and workflow automation
         run: |
           shellcheck scripts/*.sh scripts/remote/*.sh tests/*.sh
@@ -125,6 +130,50 @@ jobs:
           path: /tmp/novel-api-image.tar.gz
           if-no-files-found: error
           retention-days: 1
+
+  build-better-auth:
+    name: Better Auth image
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: .nvmrc
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+
+      - name: Build the Better Auth candidate
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          file: deploy/better-auth/Dockerfile
+          load: true
+          tags: novel-tracker-better-auth:pr-${{ github.sha }}
+          cache-from: type=gha,scope=better-auth
+          cache-to: type=gha,mode=max,scope=better-auth
+          provenance: false
+          sbom: false
+
+      - name: Scan the Better Auth candidate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: novel-tracker-better-auth:pr-${{ github.sha }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+
+      - name: Start, pause and roll back the candidate
+        env:
+          LAB_IMAGE: novel-tracker-better-auth:pr-${{ github.sha }}
+        run: |
+          npm ci --prefix deploy/better-auth --omit=dev --ignore-scripts
+          bash deploy/better-auth/lab/deployment.sh
 
   integration:
     name: Authenticated integration
@@ -315,19 +364,29 @@ jobs:
   gate:
     name: PR Gate
     if: always()
-    needs: [test, build-api, integration, build-browser, build-safari]
+    needs:
+      [
+        test,
+        build-api,
+        build-better-auth,
+        integration,
+        build-browser,
+        build-safari,
+      ]
     runs-on: ubuntu-latest
     steps:
       - name: Require every validation job
         env:
           TESTS: ${{ needs.test.result }}
           API: ${{ needs.build-api.result }}
+          BETTER_AUTH: ${{ needs.build-better-auth.result }}
           INTEGRATION: ${{ needs.integration.result }}
           BROWSERS: ${{ needs.build-browser.result }}
           SAFARI: ${{ needs.build-safari.result }}
         run: |
           test "$TESTS" = success
           test "$API" = success
+          test "$BETTER_AUTH" = success
           test "$INTEGRATION" = success
           test "$BROWSERS" = success
           test "$SAFARI" = success

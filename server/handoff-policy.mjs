@@ -16,6 +16,9 @@ export const appleAudience = issuer + HANDOFF.extension + "revoke-apple";
 export const ticketSeconds = 45;
 export const minimumValiditySeconds = 5;
 export const accessSeconds = 5 * 60;
+// Each refresh starts this again, matching Keycloak's 30-day idle limit.
+export const sessionSeconds = 30 * 24 * 60 * 60;
+export const refreshRetrySeconds = 60;
 export const maxFormBytes = 8192;
 
 export const accessPolicy = Object.freeze({

@@ -85,7 +85,10 @@ checklist for adding a site, and `tests/sites.test.mjs` enforces it.
 
 ## API compatibility
 
-Public API paths are major-versioned. Treat every route registered in
+There are two public APIs, sync (`server/`) and sign-in (`deploy/better-auth/`),
+each with its own major version. Public API paths are major-versioned. Sign-in
+v1 is the one exception: it shipped as `/better-auth/...`, and later versions
+use `/better-auth/vN/...`. Treat every route registered in
 `docs/api-versions.json` as an installed-client contract:
 
 - Never make a breaking behavior, request, response, or route change inside an
@@ -96,6 +99,8 @@ Public API paths are major-versioned. Treat every route registered in
   its usage ledger has been quiet for seven days, all four distribution checks
   are current, and an evidence document and explicit owner approval exist.
   `npm run api:compatibility` and the protected PR gate enforce this transition.
+- Servers serve every registered version. Never route or check access against
+  the current version alone.
 - Every new client request must keep sending API version, extension/app version,
   and platform headers. Never put account, device, token, or library data in the
   API usage ledger.

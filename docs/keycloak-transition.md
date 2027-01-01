@@ -30,6 +30,18 @@ Use the [directory runbook](../deploy/better-auth/README.md#optional-browser-dir
 - After new registrations move, rolling back to a Keycloak-only verifier would strand new accounts. Keep a tested dual-verifier release available until retirement. Carry forward all deletes, provider revocations and identity changes. Never restore an older production library snapshot over later edits as an auth rollback.
 - Keep the existing v1 sync API and mutation receipts. No temporary sync API is necessary. Any incompatible public API change must follow the [API lifecycle rules](sync-api.md#api-lifecycle-rules) independently of issuer retirement.
 
+## Switch Keycloak off
+
+Do this only after the exit criteria for phase 7. The switch is off by default.
+
+1. Confirm that the Apple releases with direct sign-in are live and that `novel-better-auth-apple.timer` renewed the Better Auth Apple secret.
+2. Deploy this release once with Keycloak still on. It is the rollback target.
+3. Set `KEYCLOAK_RETIRED=1` in `/etc/novel-tracker/app.env` and deploy again.
+
+The second deployment starts the API without Keycloak, skips its setup script and health checks, and answers old token refreshes with `invalid_grant`. Installed clients then drop the old login, keep the local library and offer sign-in again. Keycloak stops only after the public checks pass. A failed deployment returns to the running Keycloak.
+
+To switch back, set `KEYCLOAK_RETIRED=0` and deploy. Keycloak's tables stay in PostgreSQL, so remaining logins work again. Accounts deleted in the meantime stay deleted.
+
 ## Code dependencies to remove last
 
-The verifier and ticket issuer in `server/sync-access.js` and `server/sync-offer.js` still query Keycloak. `server/index.js` still requires the legacy issuer for readiness and uses Keycloak admin deletion. Kindle uses Better Auth in imported directory mode. Legacy stacks retain Keycloak device login. `src/lib/auth.js` and `safari-native/AppAccount.swift` retain legacy authorization and refresh. Keep those paths, the realm and old callbacks until the evidence above is available. The [pilot runbook](../deploy/better-auth/README.md) describes the current operational modes.
+The verifier and ticket issuer in `server/sync-access.js` and `server/sync-offer.js` still query Keycloak. `server/index.js` uses Keycloak admin deletion while `KEYCLOAK_ISSUER` is set, and deletes the retained rows directly when it is empty. Kindle uses Better Auth in imported directory mode. Legacy stacks retain Keycloak device login. `src/lib/auth.js` and `safari-native/AppAccount.swift` retain legacy authorization and refresh. Keep those paths, the realm and old callbacks until the evidence above is available. The [pilot runbook](../deploy/better-auth/README.md) describes the current operational modes.

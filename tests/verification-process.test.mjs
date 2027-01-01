@@ -44,7 +44,7 @@ test("the aggregate PR gate scans and exercises the exact API candidate", () => 
   assert.match(pullRequestWorkflow, /name: API image and vulnerability scan/);
   assert.match(pullRequestWorkflow, /uses: aquasecurity\/trivy-action@[a-f0-9]{40}/);
   assert.match(pullRequestWorkflow, /STAGING_NO_BUILD: "1"/);
-  assert.match(pullRequestWorkflow, /needs:\s*\[test, build-api, integration,/);
+  assert.match(pullRequestWorkflow, /needs:\s*\[\s*test,\s*build-api,\s*build-better-auth,\s*integration,/);
 });
 
 test("the API deploys only the digest that main already built and regression-tested", () => {

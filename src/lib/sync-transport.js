@@ -1,5 +1,5 @@
 import { API_BASE_URL } from "./config.js";
-import { API_ROUTES, apiClientHeaders } from "./api-version.js";
+import { API_ROUTES, AUTH_API_ROUTES, AUTH_API_VERSION_NUMBER, apiClientHeaders } from "./api-version.js";
 import { HANDOFF } from "./sync-protocol.js";
 import { platformFetch } from "./platform-http.js";
 import { decodeJwtPayload, tokenDeadline, randomValue, sha256 } from "./session-policy.js";
@@ -15,10 +15,10 @@ function requireMatch(ok) {
 }
 
 export async function postCredential(action, fields, identity, send = platformFetch) {
-  const response = await send(ISSUER + HANDOFF.extension + action, {
+  const response = await send(API_BASE_URL + AUTH_API_ROUTES[action], {
     method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
     ...deadline(),
-    headers: { ...apiClientHeaders(identity), "content-type": "application/x-www-form-urlencoded" },
+    headers: { ...apiClientHeaders(identity, AUTH_API_VERSION_NUMBER), "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: CLIENT, ...fields }).toString()
   });
   if (action === "refresh" && response.status === 403 &&

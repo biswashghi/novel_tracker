@@ -109,9 +109,11 @@ under Sign in with Apple in iOS Settings. The library stored in the browser is
 retained and can be exported beforehand; the app's own copy is removed when the
 account is deleted from the app. Deleted-novel tombstones are retained
 for up to 30 days to prevent offline devices from restoring stale records.
-During account deletion the server temporarily retains a hash of the account
-identifier to block late writes. It expires after one day and is removed by
-scheduled cleanup. This hash is separate from API usage counts.
+After account deletion the server keeps a one-way hash of the random account
+identifier, so a device that was offline cannot bring the deleted library back.
+It contains no name, email or library data and is separate from API usage counts.
+If you signed up before Better Auth, a hash of the login and email is also kept,
+so you can create a new account later.
 
 JSON export and import occur only when explicitly initiated by the reader.
 

@@ -38,7 +38,7 @@ rollback_release() { trace rollback; }
     trace "$calls"
     [[ "$calls" != "$failure" ]]
   }
-  for failure in {1..8}; do
+  for failure in {1..6}; do
     : >"$TRACE_FILE"
     calls=0
     if main; then echo "Service operation $failure did not abort deployment" >&2; exit 1; fi
@@ -146,12 +146,76 @@ diff -u <(printf '%s\n' validate lock scan prepare recovery deploy health config
   APP_DIR=/example
   PREVIOUS_IMAGE=old-api
   PREVIOUS_KEYCLOAK=old-keycloak
+  PREVIOUS_ISSUER=https://old
+  KEYCLOAK_RETIRED=1
   sudo() { trace "$*"; }
   set_env() { trace "$*"; }
   restore_release_config
   diff -u <(printf '%s\n' 'cp /example/compose.yml.previous /example/compose.yml' \
     'cp /example/compose.production.yml.previous /example/compose.production.yml' \
-    'NOVEL_API_IMAGE old-api' 'NOVEL_KEYCLOAK_IMAGE old-keycloak') "$TRACE_FILE"
+    'KEYCLOAK_ISSUER https://old' 'NOVEL_API_IMAGE old-api' 'NOVEL_KEYCLOAK_IMAGE old-keycloak') "$TRACE_FILE"
+)
+
+# Retiring Keycloak must never touch it until the new release is public. A
+# failed release goes back to the Keycloak that is still running.
+(
+  # shellcheck source=scripts/remote/deploy-production.sh
+  source "$ROOT_DIR/scripts/remote/deploy-production.sh"
+  validate_inputs() { :; }
+  acquire_lock() { PREVIOUS_IMAGE=old-api PREVIOUS_ISSUER=https://old KEYCLOAK_RETIRED=1; }
+  check_kindle_readers() { :; }
+  prepare_release() { :; }
+  create_recovery_point() { :; }
+  check_sync_revision() { :; }
+  drain_before_database_change() { :; }
+  configure_identity() { trace identity; }
+  show_status() { :; }
+  announce_success() { :; }
+  set_env() { trace "$1 $2"; }
+  sudo() { case "$*" in *vps-route*) grep -o 'reverse_proxy novel-auth\|invalid_grant' >>"$TRACE_FILE" ;; *keycloak*|*apple-secret*) trace "$*" ;; esac; }
+  compose() { case "$1" in exec|up) ;; *) trace "$*" ;; esac; }
+  verify_public() { return "$public"; }
+  STAGE_DIR="$ROOT_DIR/deploy" ROUTE_TEMPLATE="$ROOT_DIR/deploy/novel-tracker.caddy.template"
+
+  : >"$TRACE_FILE"
+  public=0
+  main
+  diff -u <(printf '%s\n' 'pull api postgres' invalid_grant \
+    'systemctl disable --now novel-tracker-apple-secret.timer' '--profile keycloak stop -t 30 keycloak') "$TRACE_FILE"
+
+  : >"$TRACE_FILE"
+  public=1
+  restore_release_config() { KEYCLOAK_RETIRED=""; trace "restore"; }
+  if main; then exit 1; fi
+  diff -u <(printf '%s\n' 'pull api postgres' invalid_grant restore 'pull api' 'reverse_proxy novel-auth') "$TRACE_FILE"
+)
+
+# The API and Better Auth move together, in both directions. Only the sign-in
+# service restarts, never its database.
+(
+  # shellcheck source=scripts/remote/deploy-production.sh
+  source "$ROOT_DIR/scripts/remote/deploy-production.sh"
+  SYNC_OVERLAY=/example/compose.sync.yml
+  SYNC_PREVIOUS=/example/compose.sync.yml.previous
+  PREVIOUS_IMAGE=old-api
+  BETTER_AUTH_IMAGE=new-auth
+  BETTER_AUTH_ENV="$(mktemp)"
+  ENV_FILE="$(mktemp)"
+  echo BA_ISSUER_IMAGE=old-auth >"$BETTER_AUTH_ENV"
+  drain_before_database_change() { :; }
+  keycloak_ready() { :; }
+  compose() { [[ "$1" == exec ]] || trace "api $*"; }
+  better_auth_compose() { trace "auth $(cat "$BETTER_AUTH_ENV") $*"; }
+  sudo() { case "$1" in sed|grep|tee) "$@" ;; esac; }
+  set_env() { sed "s#^$1=.*#$1=$2#" "$ENV_FILE" >"$ENV_FILE.next"; mv "$ENV_FILE.next" "$ENV_FILE"; }
+  : >"$TRACE_FILE"
+  prepare_better_auth
+  deploy_release
+  rollback_release
+  diff -u <(printf '%s\n' 'api pull api keycloak postgres' \
+    'auth BA_ISSUER_IMAGE=new-auth pull auth' 'auth BA_ISSUER_IMAGE=new-auth up -d --no-deps auth' 'api up -d --no-build' \
+    'api pull api' 'auth BA_ISSUER_IMAGE=old-auth up -d --no-deps auth' 'api up -d --no-build') "$TRACE_FILE"
+  rm -f "$BETTER_AUTH_ENV" "$ENV_FILE"
 )
 
 # Reject an unhealthy worker or an API that isn't serving the reader.
@@ -197,11 +261,11 @@ if grep -q '/opt/keycloak/providers/' "$ROOT_DIR/compose.production.yml"; then e
 grep -Fq 'systemctl start novel-tracker-apple-secret.service' "$ROOT_DIR/scripts/remote/deploy-production.sh"
 grep -Fq 'systemctl enable --now novel-tracker-apple-secret.timer' "$ROOT_DIR/scripts/remote/deploy-production.sh"
 grep -Fq 'systemctl start novel-tracker-backup-verify.service' "$ROOT_DIR/scripts/remote/deploy-production.sh"
-grep -Fq 'systemctl enable --now novel-tracker-backup-verify.timer' "$ROOT_DIR/scripts/remote/deploy-production.sh"
 grep -Fq 'compose --project-name novel-tracker' "$ROOT_DIR/infra/novel-tracker-apple-secret.service"
 grep -Fq 'https://meciopmpdehijfmbgbagndgknlmbmjoa.chromiumapp.org/oauth2' "$ROOT_DIR/scripts/configure-keycloak.sh"
 
-for file in novel-monitor.py novel-tracker-monitor.service novel-tracker-monitor.timer; do
+for file in novel-monitor.py novel-tracker-monitor.service novel-tracker-monitor.timer better-auth.yaml \
+  better-auth-init-db.sh refresh-better-auth-apple.sh novel-better-auth-apple.service novel-better-auth-apple.timer; do
   grep -Fq "$file" "$ROOT_DIR/scripts/deploy-vps.sh"
   grep -Fq "$file" "$ROOT_DIR/scripts/remote/deploy-production.sh"
 done

@@ -1,0 +1,14 @@
+[Unit]
+Description=Renew the parallel Better Auth Apple client secret
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/novel-better-auth/refresh-apple.sh
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths=/etc/novel-better-auth/providers
+PrivateTmp=true
+NoNewPrivileges=true
+TimeoutStartSec=60
