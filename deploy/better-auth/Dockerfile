@@ -1,7 +1,11 @@
 FROM node:26-alpine@sha256:0b36e8c136b94cd4fcf02188228e76c31ad5872eef3fec8cbd2eee500cfd9e80 AS app
 WORKDIR /app/deploy/better-auth
 COPY deploy/better-auth/package*.json ./
-RUN apk upgrade --no-cache && npm ci --omit=dev --ignore-scripts && npm cache clean --force
+RUN apk upgrade --no-cache \
+    && npm ci --omit=dev --ignore-scripts \
+    && npm cache clean --force \
+    && rm -rf /root/.npm /usr/local/lib/node_modules/npm \
+    && rm -f /usr/local/bin/npm /usr/local/bin/npx
 COPY deploy/better-auth/*.mjs ./
 COPY deploy/better-auth/migrations ./migrations
 COPY server/handoff-policy.mjs server/migrations.js server/sync-rollout.mjs server/sync-configuration.mjs /app/server/
