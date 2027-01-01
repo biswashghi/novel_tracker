@@ -48,5 +48,18 @@ export default [
       globals: { ...globals.node, ...globals.browser, ...globals.webextensions }
     },
     rules: correctnessRules
+  },
+  {
+    files: ["server/**/*.{js,mjs}", "deploy/better-auth/*.mjs"],
+    languageOptions: { ecmaVersion: "latest", sourceType: "module" },
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["**/api-version.js"],
+          importNames: ["API_ROUTES", "API_VERSION_NUMBER", "AUTH_API_ROUTES", "AUTH_API_VERSION", "AUTH_API_VERSION_NUMBER"],
+          message: "Servers must serve every supported API version, not only the one current clients use."
+        }]
+      }]
+    }
   }
 ];

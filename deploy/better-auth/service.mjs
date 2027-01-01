@@ -11,17 +11,18 @@ import { extensionHandoff } from "./handoff.mjs";
 
 const secret = name => readFileSync("/run/secrets/" + name, "utf8").trim();
 const config = readConfiguration("issuer");
-const db = new pg.Pool({
+const connect = max => new pg.Pool({
   host: "nt-ba-db", database: "better_auth", user: "ba_runtime", password: secret("runtime"),
-  options: "-c search_path=ba", max: 6, connectionTimeoutMillis: 3000, statement_timeout: HANDOFF.requestMs
+  options: "-c search_path=ba", max, connectionTimeoutMillis: 3000, statement_timeout: HANDOFF.requestMs
 });
-db.on("error", () => console.error("Issuer connection unavailable"));
+const db = connect(5), locks = connect(3);
+for (const pool of [db, locks]) pool.on("error", () => console.error("Issuer connection unavailable"));
 const key = secret("auth");
 const auth = await initializeIssuer(db, key, config.interactive ? socialProviders() : {});
 const context = await auth.$context;
 if (config.interactive) await checkProviders(context, issuer);
 const login = config.interactive && interactiveLogin({ db, config, providers: context.socialProviders, secret: key });
-const route = await extensionHandoff(auth, db, config, login);
+const route = await extensionHandoff(auth, db, config, login, locks);
 // Only expose public metadata, checked form handlers and provider callbacks.
 // Session creation and OAuth calls stay in-process.
 const metadata = new Set(["/ok", "/jwks", "/.well-known/openid-configuration", "/.well-known/oauth-authorization-server"]);

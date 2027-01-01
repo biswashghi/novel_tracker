@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bash lab/lab.sh"
+    "test": "bash lab/lab.sh",
+    "contract": "node check-contract.mjs"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.32",

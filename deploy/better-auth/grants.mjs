@@ -1,5 +1,5 @@
-import { client } from "../../server/handoff-policy.mjs";
-import { digest } from "../../server/sync-rollout.mjs";
+import { client, sessionSeconds } from "../../server/handoff-policy.mjs";
+import { digest, emailKey, providerKey } from "../../server/sync-rollout.mjs";
 
 export class Refused extends Error {}
 export class InvalidGrant extends Refused {}
@@ -7,10 +7,10 @@ export function check(ok) {
   if (!ok) throw new Refused("Enrollment refused");
 }
 
-export async function transaction(pool, work) {
+export async function transaction(pool, work, isolation = "SERIALIZABLE") {
   const db = await pool.connect();
   try {
-    await db.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+    await db.query("BEGIN ISOLATION LEVEL " + isolation);
     const result = await work(db);
     await db.query("COMMIT");
     return result;
@@ -28,7 +28,7 @@ export async function closeSession(db, session) {
     `WITH revoked AS (UPDATE ba."oauthRefreshToken" SET revoked=now()
       WHERE "sessionId"=$1 AND "clientId"=$2 AND revoked IS NULL),
       ended AS (UPDATE ba.session SET "expiresAt"=now() WHERE id=$1)
-      UPDATE ba.extension_handoff SET refresh_hash=NULL WHERE session_id=$1`,
+      UPDATE ba.extension_handoff SET refresh_hash=NULL,previous_hash=NULL WHERE session_id=$1`,
     [session, client],
   );
 }
@@ -58,16 +58,38 @@ export async function activate(db, jti, session, tokens) {
   check(saved.rowCount === 1);
 }
 
+const storedToken = token => digest(token, "base64url");
+
+// Better Auth replays its reply to a reused token for a short window, then treats
+// reuse as theft and revokes every session of the reader. A phone that lost the
+// reply often retries later than that, and a restart can interrupt a rotation.
+// Put the old token back and retire the one that never arrived. This commits
+// before the rotation, so it has to be safe to repeat.
+function restoreGrant(db, session, token) {
+  return db.query(
+    `UPDATE ba."oauthRefreshToken" SET revoked=CASE WHEN token=$3 THEN NULL ELSE now() END,
+        "rotatedAt"=NULL,"rotationReplayResponse"=NULL,"rotationReplayExpiresAt"=NULL
+      WHERE "sessionId"=$1 AND "clientId"=$2 AND (token=$3 OR revoked IS NULL)
+        AND EXISTS(SELECT FROM ba."oauthRefreshToken" o WHERE o."sessionId"=$1 AND o.token=$3 AND o.revoked IS NOT NULL
+          AND (o."rotationReplayResponse" IS NULL OR o."rotationReplayExpiresAt"<now()+interval '10 seconds'))`,
+    [session, client, storedToken(token)],
+  );
+}
+
 // Serialize rotation and logout per handle. Better Auth uses its own pool
 // connection, so never lock its session or token rows around an OAuth call.
-export function useGrant(pool, token, operation) {
+// READ COMMITTED lets a request that waited behind another rotation of the same
+// token match the updated row, and get the same reply. The previous token is
+// accepted until the client uses the newer one, which proves it arrived.
+export function useGrant(pool, token, operation, tokens = pool) {
   return transaction(pool, async (db) => {
     const old = digest(token);
     const { rows } = await db.query(
-      `SELECT h.session_id,h.provider,s."userId" AS subject, a."accountId" AS upstream FROM ba.extension_handoff h
+      `SELECT h.session_id,h.provider,h.refresh_hash,s."userId" AS subject, a."accountId" AS upstream FROM ba.extension_handoff h
       JOIN ba.session s ON s.id=h.session_id
       JOIN ba.account a ON a."userId"=s."userId" AND a."providerId"=h.provider
-      WHERE h.refresh_hash=$1 AND s."expiresAt">now() FOR UPDATE OF h`,
+      WHERE h.refresh_hash IS NOT NULL AND $1 IN (h.refresh_hash,h.previous_hash)
+        AND s."expiresAt">now() FOR UPDATE OF h`,
       [old],
     );
     if (rows.length !== 1) throw new InvalidGrant();
@@ -77,17 +99,20 @@ export function useGrant(pool, token, operation) {
       await closeSession(db, id);
       return { ok: true };
     }
-    const tokens = await operation(row);
-    const updated = await db.query(
-      "UPDATE ba.extension_handoff SET refresh_hash=$1 WHERE refresh_hash=$2 AND session_id=$3",
-      [digest(tokens.refresh_token), old, id],
-    );
-    check(updated.rowCount === 1);
-    return tokens;
-  });
+    await restoreGrant(tokens, id, token);
+    const grant = await operation(row);
+    const next = digest(grant.refresh_token);
+    if (next === row.refresh_hash) return grant;
+    await db.query("UPDATE ba.extension_handoff SET refresh_hash=$1,previous_hash=$2 WHERE session_id=$3", [next, old, id]);
+    await db.query('UPDATE ba.session SET "expiresAt"=now()+make_interval(secs => $2) WHERE id=$1', [id, sessionSeconds]);
+    // Nothing accepts older tokens again, and each holds an encrypted reply.
+    await db.query(`DELETE FROM ba."oauthRefreshToken" WHERE "sessionId"=$1 AND revoked IS NOT NULL AND token<>$2`,
+      [id, storedToken(token)]);
+    return grant;
+  }, "READ COMMITTED");
 }
 
-export function retire(pool, hash) {
+export function retire(pool, hash, reserved = new Set()) {
   return transaction(pool, async (db) => {
     // Serialize with imports, including a stale reviewed plan waiting to apply.
     await db.query(
@@ -98,10 +123,14 @@ export function retire(pool, hash) {
       [hash],
     );
     const result = await db.query(
-      `SELECT id FROM ba."user" WHERE encode(sha256(convert_to(id,'UTF8')),'hex')=$1`,
+      `SELECT u.id,u.email,a."providerId" provider,a."accountId" upstream FROM ba."user" u
+        LEFT JOIN ba.account a ON a."userId"=u.id WHERE encode(sha256(convert_to(u.id,'UTF8')),'hex')=$1`,
       [hash],
     );
-    for (const { id } of result.rows) {
+    for (const { id, email, provider, upstream } of result.rows) {
+      for (const key of [emailKey(email), providerKey(provider, upstream)].filter(key => reserved.has(key))) {
+        await db.query("INSERT INTO ba.released_identities VALUES($1) ON CONFLICT DO NOTHING", [key]);
+      }
       await db.query(
         'DELETE FROM ba.extension_handoff WHERE session_id IN (SELECT id FROM ba.session WHERE "userId"=$1)',
         [id],

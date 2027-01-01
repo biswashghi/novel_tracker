@@ -1,18 +1,28 @@
 import { SYNC_PLATFORMS, SYNC_PROVIDERS } from "../src/lib/sync-protocol.js";
 import { createHash } from "node:crypto";
 
-// Explicit version matrix. Never treat a malformed or prerelease version as a release.
-const releases = new Map([
-  ["1.8.2", { platforms: ["chrome"], interactive: false }],
-  ["1.8.3", { platforms: SYNC_PLATFORMS, interactive: true }],
-]);
-export const releaseMatrix = () => Array.from(releases);
+// Newest first. Later releases inherit an entry, because stores publish them
+// without waiting for a server deployment. PR and prerelease builds never match.
+const releases = [
+  { since: "1.8.3", platforms: SYNC_PLATFORMS, interactive: true },
+  { since: "1.8.2", platforms: ["chrome"], interactive: false },
+];
+export const releaseMatrix = () => releases;
+const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+function releaseFor(version) {
+  const parts = stableVersion.exec(version)?.slice(1).map(Number);
+  return parts && releases.find(({ since }) => {
+    const first = since.split(".").map(Number);
+    const at = parts.findIndex((part, i) => part !== first[i]);
+    return at < 0 || parts[at] > first[at];
+  });
+}
 // A deployment can narrow new enrollment without invalidating existing grants.
 export const supportsHandoff = (version, platform, config) =>
-  releases.get(version)?.platforms.includes(platform) === true &&
+  releaseFor(version)?.platforms.includes(platform) === true &&
   (config?.enrollmentPlatforms ?? SYNC_PLATFORMS).includes(platform);
 export const supportsLogin = (version, platform, config) =>
-  supportsHandoff(version, platform, config) && releases.get(version).interactive;
+  supportsHandoff(version, platform, config) && releaseFor(version).interactive;
 export const digest = (value, encoding = "hex") => createHash("sha256").update(value).digest(encoding);
 const validDigest = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 export const providerSupported = (provider) => SYNC_PROVIDERS.includes(provider);

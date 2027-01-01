@@ -6,7 +6,7 @@ scratch="$(mktemp -d "${LAB_SCRATCH:-$PWD}/.deploy-check-XXXXXX")"
 export BA_SECRET_DIR="$scratch"
 project="nt-issuer-check-$(openssl rand -hex 6)"
 export BA_EDGE_NETWORK="$project-edge"
-export BA_ISSUER_IMAGE="${LAB_IMAGE:-nt-pr143-issuer:local}"
+export BA_ISSUER_IMAGE="${LAB_IMAGE:-novel-tracker-better-auth:local}"
 mkdir "$scratch/lab" "$scratch/sync" "$scratch/providers"
 cp lab/init-db.sh "$scratch/lab/"
 cp auth.yaml "$scratch/"
@@ -36,7 +36,7 @@ const cohort = {mode:"owner-v1",subjects:{google:"1".repeat(64),apple:"2".repeat
   pins:{google:"3".repeat(64),apple:"4".repeat(64)}};
 writeFileSync(file,JSON.stringify({operation:process.argv[2],cohort,verify,interactive:true}));
 JS
-  stack up -d --pull never --wait --wait-timeout 60 db
+  stack up -d --pull missing --wait --wait-timeout 60 db
   stack up -d --pull never --no-deps --force-recreate --wait --wait-timeout 60 auth || { stack logs --tail 8 auth;exit 1; }
   stack exec -T auth node --input-type=module - "$mode" <<'JS'
 import assert from "node:assert/strict";

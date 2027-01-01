@@ -1,0 +1,19 @@
+{{NOVEL_API_DOMAIN}} {
+  encode zstd gzip
+  reverse_proxy novel-api:3000
+}
+
+{{NOVEL_AUTH_DOMAIN}} {
+  # Installed clients only drop an old login, and offer sign-in again, when
+  # a refresh is refused. Any other failure leaves them "signed in" but stuck.
+  @token path /realms/novel-tracker/protocol/openid-connect/token
+  handle @token {
+    header Content-Type application/json
+    header Cache-Control no-store
+    header Access-Control-Allow-Origin *
+    respond `{"error":"invalid_grant"}` 400
+  }
+  handle {
+    respond "Novel Tracker sign-in has moved. Update Novel Tracker, then sign in again." 410
+  }
+}

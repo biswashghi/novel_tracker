@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { importPKCS8, SignJWT } from "jose";
-import { apiClientHeaders } from "../src/lib/api-version.js";
+import { AUTH_API_CONTRACTS, apiClientHeaders } from "../src/lib/api-version.js";
 import { HANDOFF } from "../src/lib/sync-protocol.js";
 import { client, origin, retirementAudience, appleAudience, directoryAudience, directoryType, kindleAudience, kindleType, ticketSeconds } from "./handoff-policy.mjs";
 
@@ -33,7 +33,7 @@ async function identitySender(config, version, audience, typ, send, platform = "
       .setJti(randomUUID()).setIssuedAt().setExpirationTime(ticketSeconds + "s").sign(key);
     const response = await send(audience, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(HANDOFF.requestMs),
-      headers: { ...apiClientHeaders({ version, platform }),
+      headers: { ...apiClientHeaders({ version, platform }, AUTH_API_CONTRACTS.v1.number),
         "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ client_id: client, ticket }).toString()
     });
@@ -64,4 +64,5 @@ export async function startRetirements(app, database, config, version) {
   timer.unref();
   app.addHook("onClose", async () => clearInterval(timer));
   void run();
+  return run;
 }

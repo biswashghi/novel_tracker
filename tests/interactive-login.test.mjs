@@ -26,7 +26,7 @@ function profile({provider="google", previous="reader", firefox=false, declined,
       async launchWebAuthFlow({url}) {
         const page = new URL(url);
         if (url.startsWith(AUTH_ISSUER)) return redirect + "?code=old&state=" + page.searchParams.get("state");
-        assert.equal(page.origin + page.pathname, issuer + HANDOFF.authorize);
+        assert.equal(page.origin + page.pathname, issuer + "/authorize");
         assert.equal(page.searchParams.get("request"), "opaque");
         assert.equal(page.searchParams.get("redirect_uri"), firefox ? redirect : null);
         return redirect + (outside ? "?error=use_keycloak" : "?code=one-time") + "&state=" + (wrongState ? "wrong" : state);

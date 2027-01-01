@@ -3,8 +3,6 @@ import { HANDOFF, isVerifier } from "../../src/lib/sync-protocol.js";
 import {
   API_CLIENT_VERSION_HEADER,
   API_CLIENT_PLATFORM_HEADER,
-  API_VERSION_HEADER,
-  API_VERSION_NUMBER,
 } from "../../src/lib/api-version.js";
 import {
   allImported,
@@ -35,6 +33,7 @@ import {
 } from "./grants.mjs";
 import { identityDirectory } from "./directory.mjs";
 import { oauthSessions } from "./issuer.mjs";
+import { versionedRoutes, versionMatches } from "./versions.mjs";
 export { extensionPlugin } from "./issuer.mjs";
 
 const path = HANDOFF.path + HANDOFF.extension;
@@ -43,8 +42,7 @@ async function readForm(req) {
   check(
     req.method === "POST" &&
       req.headers["content-type"]?.split(";")[0] ===
-        "application/x-www-form-urlencoded" &&
-      req.headers[API_VERSION_HEADER] === API_VERSION_NUMBER,
+        "application/x-www-form-urlencoded",
   );
   let data = "";
   for await (const part of req) {
@@ -70,7 +68,9 @@ async function verifyProof(form, key, audience, typ) {
   return payload;
 }
 
-export async function extensionHandoff(auth, db, config, login) {
+// A refresh holds its row lock while the issuer uses other connections. Give
+// those locks their own pool, or simultaneous refreshes wait on each other.
+export async function extensionHandoff(auth, db, config, login, locks = db) {
   check(config && !config.signer);
   const key = await importSPKI(config.verify, "ES256");
   const directory = identityDirectory(db, config);
@@ -137,10 +137,10 @@ export async function extensionHandoff(auth, db, config, login) {
   async function rotate(form, end) {
     const token = form.get("refresh_token");
     check(token);
-    if (end) return useGrant(db, token);
+    if (end) return useGrant(locks, token);
     if (!config.writes) throw Error("Verification paused");
     return useGrant(
-      db,
+      locks,
       token,
       async ({ subject, provider, upstream, session_id }) => {
         const binding = await directory.bySubject(subject);
@@ -155,6 +155,7 @@ export async function extensionHandoff(auth, db, config, login) {
           provider,
         );
       },
+      db,
     );
   }
 
@@ -166,7 +167,7 @@ export async function extensionHandoff(auth, db, config, login) {
       "nt-sync-retire+jwt",
     );
     check(/^[a-f0-9]{64}$/.test(sub));
-    return retire(db, sub);
+    return retire(db, sub, directory.reserved);
   }
 
   async function revokeApple(form) {
@@ -175,25 +176,22 @@ export async function extensionHandoff(auth, db, config, login) {
     return login.revokeApple(sub);
   }
 
-  const handlers = new Map([
-    [HANDOFF.loginStart, (form, info) => login ? login.start(form, info) : { available: false }],
-    [HANDOFF.login, (form, info) => { check(login); return login.redeem(form, info, sessions); }],
-    ["identity", identity],
-    ["kindle", kindle],
-    ["revoke-apple", revokeApple],
-    ["exchange", exchange],
-    ["refresh", (form) => rotate(form, false)],
-    ["end", (form) => rotate(form, true)],
-    ["retire", remove],
-  ]);
+  const v1 = {
+    "login-start": (form, info) => login ? login.start(form, info) : { available: false },
+    login: (form, info) => { check(login); return login.redeem(form, info, sessions); },
+    exchange,
+    refresh: (form) => rotate(form, false),
+    end: (form) => rotate(form, true),
+  };
+  const routes = versionedRoutes({ v1 }, { identity, kindle, "revoke-apple": revokeApple, retire: remove });
   return async (req, reply) => {
-    if (!req.url.startsWith(path)) return false;
-    const action = req.url.slice(path.length);
+    const route = routes.get(req.url);
+    if (!route && !req.url.startsWith(path)) return false;
     try {
       const version = req.headers[API_CLIENT_VERSION_HEADER];
       const platform = req.headers[API_CLIENT_PLATFORM_HEADER];
-      check(handlers.has(action) && version && platform);
-      const result = await handlers.get(action)(await readForm(req), {
+      check(route && versionMatches(route, req.headers) && version && platform);
+      const result = await route.handle(await readForm(req), {
         version,
         platform,
       });
@@ -201,7 +199,7 @@ export async function extensionHandoff(auth, db, config, login) {
     } catch (error) {
       const refused =
         error instanceof Refused || error instanceof errors.JOSEError;
-      const expired = action === "refresh" && error instanceof InvalidGrant;
+      const expired = route?.action === "refresh" && error instanceof InvalidGrant;
       reply(
         refused ? 403 : 503,
         JSON.stringify({ error: expired ? HANDOFF.expired : "unavailable" }),

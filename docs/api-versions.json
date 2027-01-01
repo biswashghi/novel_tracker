@@ -14,5 +14,23 @@
       ],
       "retirement": null
     }
+  },
+  "auth": {
+    "current": "v1",
+    "versions": {
+      "v1": {
+        "status": "current",
+        "introducedInClient": "1.8.2",
+        "routes": [
+          "GET /better-auth/authorize",
+          "POST /better-auth/extension/login-start",
+          "POST /better-auth/extension/login",
+          "POST /better-auth/extension/exchange",
+          "POST /better-auth/extension/refresh",
+          "POST /better-auth/extension/end"
+        ],
+        "retirement": null
+      }
+    }
   }
 }

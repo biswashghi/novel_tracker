@@ -1,4 +1,17 @@
-# Sync API Contract
+# API contract
+
+Installed apps call two public APIs on the same host. Each has its own major
+version, so one can move to v2 while the other stays on v1.
+
+| API | Served by | Current routes |
+| --- | --- | --- |
+| Sync | `server/` | `/v1/...` |
+| [Sign-in](#sign-in-api) | `deploy/better-auth/` | `/better-auth/authorize`, `/better-auth/extension/...` |
+
+[Versioning](#version-and-client-identity) and the
+[lifecycle rules](#api-lifecycle-rules) apply to both.
+
+## Sync API
 
 Every endpoint accepts a Keycloak bearer for the `novel-tracker-api` audience.
 Requests and responses are JSON. The optional [Better Auth pilot](../deploy/better-auth/README.md)
@@ -16,24 +29,40 @@ receipt protocol on the next pass.
 
 ## Version and client identity
 
-The major API version is part of every public route (`/v1/...`). A change is
-compatible with v1 only when every already-published v1 client continues to
-work without changing its request or response assumptions. Additive optional
-fields and new routes are allowed; removing or renaming fields/routes, changing
-their meaning, or making optional data required needs `/v2` while `/v1` stays
-available.
+The major version is part of every public route: `/v1/...` for sync and
+`/better-auth/v2/...` onwards for sign-in. Sign-in v1 shipped in 1.8.2 without
+a version in its paths. Those paths are v1 permanently. Never reuse them for
+another version.
 
-New extension builds send these headers on every API request:
+A change is compatible only when every published client keeps working without
+changing what it sends or expects.
 
-- `X-Novel-Tracker-API-Version: 1`
+| Allowed within a version | Needs a new major version |
+| --- | --- |
+| New route | Removing, renaming or moving a route |
+| New optional request field | New required field, or stricter validation of an existing one |
+| New response field | Removing or renaming a field, or changing its type or meaning |
+| | Changing a status or `error` value that clients act on |
+| | Changing the token claims listed under [Sign-in API](#sign-in-api) |
+
+Servers serve every version in `src/lib/api-version.js`, not only the current
+one. Only clients choose a version. ESLint blocks server code from importing
+the client's current-version routes.
+
+Clients send these headers on every request, except when a browser opens
+`/better-auth/authorize`:
+
+- `X-Novel-Tracker-API-Version: <major version of the API being called>`
 - `X-Novel-Tracker-Client-Version: <manifest/app version>`
 - `X-Novel-Tracker-Client-Platform: chrome|firefox|safari|safari-ios-app`
 
-The URL is authoritative. A conflicting API-version header is rejected with
-`400`; the header may be absent for older installed clients. API responses carry
-`X-Novel-Tracker-API-Version: 1`.
+The URL is authoritative. On the sync API a conflicting version header is
+rejected with `400`; the header may be absent for older installed clients, and
+responses carry `X-Novel-Tracker-API-Version: 1`. The sign-in API requires all
+three headers and answers a missing or conflicting version with
+`403 {"error":"unavailable"}`, which never signs a reader out.
 
-The server stores only the API version, client version, platform, first/last
+The sync server stores only the API version, client version, platform, first/last
 seen timestamps, and aggregate request count in `api_client_usage`. It does not
 store an account or device identifier there. This durable aggregate is the
 retirement signal; ordinary container logs can rotate.
@@ -309,6 +338,39 @@ Unavailable admin or provider prerequisites stop the deletion before commit.
 See the [transition plan](keycloak-transition.md) for removing the remaining
 Keycloak dependencies.
 
+## Sign-in API
+
+`deploy/better-auth/handoff.mjs` serves these routes and `login.mjs` serves
+`authorize`. Every `POST` is form-encoded, at most 8192 bytes, and includes
+`client_id=novel-tracker-owner`.
+
+| v1 route | Request fields | Success |
+| --- | --- | --- |
+| `POST /better-auth/extension/login-start` | `provider`, `redirect_uri`, `state`, `code_challenge`, `hint` | `{"request"}`, or `{"available":false}` to use Keycloak |
+| `GET /better-auth/authorize` | `request`, and `redirect_uri` on Firefox | Redirects to the provider, then to `redirect_uri` with `state` and either `code` or `error` (`cancelled`, `use_keycloak`) |
+| `POST /better-auth/extension/login` | `code`, `code_verifier` | Tokens and `email` |
+| `POST /better-auth/extension/exchange` | `ticket`, `code_verifier` | Tokens |
+| `POST /better-auth/extension/refresh` | `refresh_token` | Tokens. The refresh token always changes |
+| `POST /better-auth/extension/end` | `refresh_token` | `{"ok":true}` |
+
+Tokens are `provider`, `access_token`, `refresh_token` and `expires_in`.
+Clients read `iss`, `aud`, `sub`, `sid`, `client_id` and `exp` from the access
+token, so those claims are part of v1.
+
+| Failure | Meaning | Client |
+| --- | --- | --- |
+| `403 {"error":"invalid_grant"}`, on `refresh` only | The login has ended | Clears that login |
+| `403 {"error":"unavailable"}` | Request refused | Keeps the login |
+| `503 {"error":"unavailable"}` | Temporary fault | Keeps the login and retries later |
+
+Never return `invalid_grant` for any other reason, including an unsupported
+version.
+
+The API server also calls `identity`, `kindle`, `revoke-apple` and `retire`
+under `/better-auth/extension/` with signed tickets. They deploy with the API
+and no installed app calls them, so they are not part of this contract. They
+are listed as `internalActions` in `deploy/better-auth/versions.mjs`.
+
 ## Lifecycle rules
 
 The API must retain accepted mutations for idempotency, retain delete
@@ -318,7 +380,8 @@ the extension; it must not replace a complete novel document.
 
 ## API lifecycle rules
 
-`docs/api-versions.json` is the machine-checked lifecycle registry. An existing
+`docs/api-versions.json` is the machine-checked lifecycle registry. Sync
+versions are under `versions`, sign-in versions under `auth`. An existing
 major-version route contract is append-only until that version is retired.
 Normal evolution is:
 
@@ -337,11 +400,22 @@ There is no idle `deprecated` phase or compatibility fallback after retirement.
 For this small user base, direct confirmation from every known installation is
 required; aggregate traffic alone cannot prove that a dormant copy is gone.
 
-`npm run api:compatibility` validates the current registry and code contract.
-PR CI additionally compares it with protected `main`; it rejects deleted
-version records, removed active routes, a skipped `supported` phase, or missing
-retirement evidence. A breaking change therefore ships as a new major API, not
-as an in-place edit to a route installed extensions already use.
+The sign-in service does not record usage yet, so there is no evidence that a
+sign-in version is unused. The gate refuses to retire one until it does.
+
+What enforces this:
+
+| Check | Catches |
+| --- | --- |
+| `npm run api:compatibility` | Code, the Swift app and the registry disagree |
+| The same check in PR CI, against `main` | Deleted version records, removed routes, a skipped `supported` phase, or missing retirement evidence |
+| `npm run contract --prefix deploy/better-auth`, in PR CI | The real sign-in service lacks a registered route, or refuses a supported version |
+| Startup of both servers | A registered route without a handler. The sign-in service also refuses an undeclared one |
+
+The checks compare routes and versions, not fields. Review request and response
+changes against the table in [versioning](#version-and-client-identity). A
+breaking change ships as a new major version, never as an in-place edit to a
+route installed apps already use.
 
 ## Identity-provider setup
 

@@ -28,7 +28,7 @@ import {
 } from "../src/lib/api-version.js";
 import { readAppleConfig } from "./apple-client-secret.js";
 import {
-  deleteIdentityUser,
+  deleteIdentityUser, deleteRetainedIdentity,
   readBrokerToken,
   readIdentityAdminConfig,
   revokeAppleToken
@@ -207,7 +207,7 @@ function registerLibraryRoutes(app, database) {
   });
 }
 
-function registerAccountRoutes(app, { database, identityAdminConfig, appleConfig, rollout, version, revokeApple }) {
+function registerAccountRoutes(app, { database, keycloakRunning, identityAdminConfig, appleConfig, rollout, version, revokeApple, retireNow }) {
   // Erases everything synced to the account while leaving the account itself in
   // place, so the next sync repopulates the server from whatever the device still
   // holds. This is the pre-existing behaviour of `DELETE /v1/account`, split out
@@ -228,7 +228,7 @@ function registerAccountRoutes(app, { database, identityAdminConfig, appleConfig
   app.delete(API_CONTRACTS.v1.endpoints.deleteAccount.path, async (request, reply) => {
     const better = request.verifiedSync?.iss === betterIssuer;
     const local = better && rollout?.directory && request.directoryIdentity?.local === true;
-    if (!local && !identityAdminConfig.configured) {
+    if (!local && keycloakRunning && !identityAdminConfig.configured) {
       // Refuse up front rather than deleting the data and silently leaving the
       // account alive — that half-success is the exact defect being fixed here.
       request.log.error("Account deletion is unavailable: Keycloak admin credentials are not configured");
@@ -257,8 +257,12 @@ function registerAccountRoutes(app, { database, identityAdminConfig, appleConfig
     await deleteSyncData(database, request.userSubject, {
       retireSync: Boolean(rollout),
       localAccount: local,
-      deleteIdentity: local ? undefined : () => deleteIdentityUser(identityAdminConfig, request.userSubject)
+      deleteIdentity: local ? undefined : keycloakRunning
+        ? () => deleteIdentityUser(identityAdminConfig, request.userSubject)
+        : (client) => deleteRetainedIdentity(client, request.userSubject)
     });
+    // Signing in again right away must create a new account, not reach this one.
+    await retireNow?.();
     return { deleted: true };
   });
 }
@@ -361,7 +365,7 @@ export async function startServer({
 
   registerUsage(app, database);
   await registerRequestAuth(app, { database, jwks, issuer, audience, rollout, keys, onSyncWrite, version: packageJson.version });
-  if (rollout) await retirementWorker(app, database, rollout, packageJson.version);
+  const retireNow = rollout && await retirementWorker(app, database, rollout, packageJson.version);
 
   const catalog = catalogConfig(process.env);
   const directory = rollout?.directory && allImported(rollout);
@@ -376,7 +380,7 @@ export async function startServer({
   registerCatalog(app, database, catalog.sites, catalog.capacity);
 
   registerLibraryRoutes(app, database);
-  registerAccountRoutes(app, { database, identityAdminConfig, appleConfig, rollout, version: packageJson.version, revokeApple });
+  registerAccountRoutes(app, { database, keycloakRunning: Boolean(issuer), identityAdminConfig, appleConfig, rollout, version: packageJson.version, revokeApple, retireNow });
   registerHealth(app, { database, issuer, audience, jwks, releaseInfo, migrationState, rollout });
   startMaintenance(app, database, catalog);
 

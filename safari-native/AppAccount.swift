@@ -30,6 +30,7 @@ enum OAuthError: LocalizedError {
     case tokenExchange
     case notSignedIn
     case deletion
+    case appleSignInRequired
 
     var errorDescription: String? {
         switch self {
@@ -38,6 +39,7 @@ enum OAuthError: LocalizedError {
         case .tokenExchange: return "The authentication server rejected the token exchange."
         case .notSignedIn: return "Please sign in again and retry."
         case .deletion: return "Please try again."
+        case .appleSignInRequired: return "Sign out and sign back in with Apple before deleting this account. Your library is unchanged."
         }
     }
 }
@@ -149,8 +151,12 @@ final class AppAccount: NSObject, ASWebAuthenticationPresentationContextProvidin
             forHTTPHeaderField: "X-Novel-Tracker-Client-Version"
         )
         request.setValue(Self.clientPlatform, forHTTPHeaderField: "X-Novel-Tracker-Client-Platform")
-        let (_, response) = try await URLSession.shared.data(for: request)
-        guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else { throw OAuthError.deletion }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 409, (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String == "apple_reauthentication_required" {
+            throw OAuthError.appleSignInRequired
+        }
+        guard (200..<300).contains(status) else { throw OAuthError.deletion }
         eraseLibrary(of: subject)
         if let current = session, current["subject"] as? String == subject, current["accessToken"] as? String == token {
             try signOut(expected: current)

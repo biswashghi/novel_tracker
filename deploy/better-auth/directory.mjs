@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { allImported, approvedBindings, bindingFor, digest, emailKey, providerKey, providerSupported } from "../../server/sync-rollout.mjs";
-import { check, transaction } from "./grants.mjs";
+import { Refused, check, transaction } from "./grants.mjs";
+
+export class EmailInUse extends Refused {
+  constructor(provider) {
+    super("Email belongs to another account");
+    this.provider = provider;
+  }
+}
 
 // A federated account is addressed by provider and immutable upstream ID.
 // Never fall back to email lookup for a match. Email can only block creation.
@@ -45,7 +52,14 @@ export function identityDirectory(db, config) {
     if (result.rows.length || !config.registration || !config.enrollment) return validate(result.rows);
     check(verified && typeof email === "string" && /^[^@\s]+@[^@\s]+$/.test(email));
     const address = email.trim().toLowerCase();
-    check(!reserved.has(providerKey(provider, upstream)) && !reserved.has(emailKey(address)));
+    const owner = await db.query(`SELECT a."providerId" provider FROM ba."user" u
+      JOIN ba.account a ON a."userId"=u.id WHERE lower(u.email)=$1`, [address]);
+    if (owner.rows.length && owner.rows[0].provider !== provider) throw new EmailInUse(owner.rows[0].provider);
+    const held = [providerKey(provider, upstream), emailKey(address)].filter(key => reserved.has(key));
+    if (held.length) {
+      const released = await db.query("SELECT 1 FROM ba.released_identities WHERE identity_hash=ANY($1)", [held]);
+      check(released.rowCount === held.length);
+    }
     return transaction(db, async tx => {
       // Serialize with imports and retirement. A concurrent registration
       // either wins or retries from the lookup, never links to another owner.
@@ -66,5 +80,5 @@ export function identityDirectory(db, config) {
     check(entry && digest(entry.id) === hash);
     return entry;
   }
-  return { bySubject, resolve, apple };
+  return { bySubject, resolve, apple, reserved };
 }

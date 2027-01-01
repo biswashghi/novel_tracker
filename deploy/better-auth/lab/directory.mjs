@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createLocalJWKSet } from "jose";
+import pg from "pg";
 import { configuration } from "../../../server/sync-configuration.mjs";
-import { digest, importPlan, providerKey } from "../../../server/sync-rollout.mjs";
+import { digest, emailKey, importPlan, providerKey } from "../../../server/sync-rollout.mjs";
 import { deleteSyncData } from "../../../server/delete-sync-data.js";
 import { syncVerifier } from "../../../server/sync-access.js";
 import { directoryReader, kindleIdentity, appleRevoker, retirementSender, drainRetirements } from "../../../server/sync-retirement.js";
@@ -9,6 +10,7 @@ import { apiClientHeaders } from "../../../src/lib/api-version.js";
 import { HANDOFF, APPLE_PLATFORMS, SYNC_PLATFORMS } from "../../../src/lib/sync-protocol.js";
 import { issuer } from "../../../server/handoff-policy.mjs";
 import { importIdentities } from "../import.mjs";
+import { retire } from "../grants.mjs";
 import { identityDirectory } from "../directory.mjs";
 import { extensionHandoff } from "../handoff.mjs";
 import { firefoxIdentity } from "./firefox.mjs";
@@ -18,8 +20,9 @@ import { loginFixture } from "./login.mjs";
 export async function exerciseDirectory({ root, auth, db, admin, signer, manifest, extra, secret, jwks, useTransport }) {
   const google = { provider:"google", upstream:"new-google", email:"new-google@example.org" };
   const apple = { provider:"apple", upstream:"new-apple", email:"new-apple@example.org" };
+  const returning = {...extra,subject:"returning-reader",upstream:"returning-google",email:"returning@example.org"};
   const settings = { ...manifest, directory:true, enrollmentPlatforms:SYNC_PLATFORMS,
-    cohort:{mode:"imported-v1"}, registration:{legacyCreationStopped:true, reserved:[providerKey("apple","held")]} };
+    cohort:{mode:"imported-v1"}, registration:{legacyCreationStopped:true, reserved:[providerKey("apple","held"), providerKey("google",returning.upstream), emailKey(returning.email)]} };
   const config = configuration(settings);
   const directory = identityDirectory(db, config);
   // Old pilot rows require real import validation. They cannot be admitted
@@ -36,9 +39,14 @@ export async function exerciseDirectory({ root, auth, db, admin, signer, manifes
   await db.query('UPDATE ba.account SET "accountId"=$1 WHERE "userId"=$2',["changed-link",another.subject]);
   assert.equal(await directory.bySubject(another.subject),null);
   await assert.rejects(importIdentities(db,[another],importPlan([another])));
+  await importIdentities(db,[returning],importPlan([returning]));
+  await retire(db,digest(returning.subject),directory.reserved);
+  assert.match((await directory.resolve("google", {...returning, verified:true})).id,/^ba-/);
   await assert.rejects(directory.resolve("apple", { upstream:"held", email:apple.email, verified:true }));
   await assert.rejects(directory.resolve("apple", { ...apple, verified:false }));
   await assert.rejects(directory.resolve("google", { upstream:"collision", email:extra.email, verified:true }));
+  const [other] = ["google","apple"].filter(id => id !== extra.provider);
+  await assert.rejects(directory.resolve(other, { upstream:"collision", email:extra.email, verified:true }), { provider:extra.provider });
 
   const fixture = await loginFixture(auth, db, config, secret, [extra, apple]);
   useTransport(fixture, await extensionHandoff(auth, db, config, fixture.login));
@@ -71,9 +79,10 @@ export async function exerciseDirectory({ root, auth, db, admin, signer, manifes
     return { rows:[] };
   } } }, api, createLocalJWKSet(jwks));
   const request = { method:"GET", routeOptions:{url:"/v1/sync"} };
+  const locks = new pg.Pool({ ...db.options, password:db.options.password, max:3 });
   for (const entry of [extra, google, apple]) {
     const provider = entry === google ? await loginFixture(auth, db, config, secret, [google]) : fixture;
-    useTransport(provider, await extensionHandoff(auth, db, config, provider.login));
+    useTransport(provider, await extensionHandoff(auth, db, config, provider.login, locks));
     const info = { version:"1.8.3", platform:"firefox" };
     async function post(action, fields) {
       const response = await send(issuer + "/extension/" + action, { method:"POST",
@@ -120,12 +129,39 @@ export async function exerciseDirectory({ root, auth, db, admin, signer, manifes
       await (await appleRevoker(api,info.version,send))(digest(payload.sub));
       assert.equal(fixture.revoked(),1);
     }
-    const rotated = await post("refresh", {refresh_token:tokens.refresh_token});
-    assert.equal((await verify(rotated.access_token, request)).payload.sub,payload.sub);
+    // The first reply may be lost, or two contexts may refresh at once.
+    await db.query(`UPDATE ba.session SET "expiresAt"=now()+interval '1 hour' WHERE id=$1`,[payload.sid]);
+    const replies = await Promise.all(Array.from({length:8}, () => post("refresh", {refresh_token:tokens.refresh_token})));
+    const [rotated] = replies;
+    assert.equal(new Set(replies.map(reply => reply.refresh_token)).size,1);
+    assert.equal((await db.query(`SELECT "expiresAt">now()+interval '29 days' ok FROM ba.session WHERE id=$1`,[payload.sid])).rows[0].ok,true);
+    // A phone that lost the reply can come back much later, more than once.
+    const age = () => db.query(`UPDATE ba."oauthRefreshToken" SET "rotationReplayExpiresAt"=now()-interval '2 days' WHERE "sessionId"=$1 AND revoked IS NOT NULL`,[payload.sid]);
+    let recovered = rotated;
+    for (let lost = 0; lost < 2; lost++) {
+      await age();
+      const again = await Promise.all([1,2].map(() => post("refresh", {refresh_token:tokens.refresh_token})));
+      assert.equal(again[0].refresh_token,again[1].refresh_token);
+      assert.notEqual(again[0].refresh_token,recovered.refresh_token);
+      recovered = again[0];
+      assert.equal((await verify(recovered.access_token, request)).payload.sub,payload.sub);
+    }
+    // A restart can hit after Better Auth rotated but before the handoff was saved.
+    await db.query("UPDATE ba.extension_handoff SET refresh_hash=previous_hash,previous_hash=NULL WHERE session_id=$1",[payload.sid]);
+    await age();
+    recovered = await post("refresh", {refresh_token:tokens.refresh_token});
+    // Once the client has used the newer token, the original is dead.
+    recovered = await post("refresh", {refresh_token:recovered.refresh_token});
+    const late = await send(issuer + "/extension/refresh", { method:"POST",
+      headers:{ ...apiClientHeaders(info), "content-type":"application/x-www-form-urlencoded" },
+      body:new URLSearchParams({client_id:HANDOFF.client,refresh_token:tokens.refresh_token}) });
+    assert.deepEqual([late.status, (await late.json()).error],[403,HANDOFF.expired]);
+    assert.equal((await verify(recovered.access_token, request)).payload.sub,payload.sub);
+    assert.equal((await db.query(`SELECT 1 FROM ba."oauthRefreshToken" WHERE "sessionId"=$1`,[payload.sid])).rowCount,2);
     await db.query("INSERT INTO ba.disabled_subjects VALUES ($1)",[digest(payload.sub)]);
     await assert.rejects(verify(rotated.access_token, request), /denied/);
     await db.query("DELETE FROM ba.disabled_subjects WHERE subject_hash=$1",[digest(payload.sub)]);
-    await post("end", {refresh_token:rotated.refresh_token});
+    await post("end", {refresh_token:recovered.refresh_token});
     await assert.rejects(verify(rotated.access_token, request), /denied/);
     if (entry !== extra) {
       await deleteSyncData(admin,payload.sub,{localAccount:true,retireSync:true});
@@ -134,5 +170,6 @@ export async function exerciseDirectory({ root, auth, db, admin, signer, manifes
       assert.equal(await directory.bySubject(payload.sub),null);
     }
   }
+  await locks.end();
   console.log("Reviewed Safari, iOS and Firefox login, new Google and Apple registration, disable, refresh, logout, revocation and retirement passed");
 }

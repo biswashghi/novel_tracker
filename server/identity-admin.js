@@ -119,3 +119,32 @@ export async function deleteIdentityUser(config, subject) {
   if (!response.ok) throw new Error(`Deleting the identity provider user failed (${response.status})`);
   return { deleted: true };
 }
+
+const RETAINED_USER_TABLES = [
+  "user_attribute", "user_required_action", "user_role_mapping", "user_group_membership", "user_consent",
+  "user_ver_credential", "issued_ver_credential", "credential", "federated_identity", "broker_link",
+  "offline_user_session", "login_failure", "event_entity"
+];
+
+/**
+ * Deletes a user from the tables Keycloak leaves behind once it is switched
+ * off. Never use it while Keycloak runs: its caches would keep the user alive.
+ */
+export async function deleteRetainedIdentity(client, subject) {
+  const { rows } = await client.query(
+    "SELECT name FROM unnest($1::text[]) name WHERE to_regclass(name) IS NOT NULL",
+    [["user_entity", "offline_client_session", "user_consent_client_scope", ...RETAINED_USER_TABLES]]);
+  const present = new Set(rows.map(({ name }) => name));
+  if (!present.has("user_entity")) return;
+  if (present.has("offline_client_session")) {
+    await client.query(`DELETE FROM offline_client_session WHERE user_session_id IN
+      (SELECT user_session_id FROM offline_user_session WHERE user_id=$1)`, [subject]);
+  }
+  if (present.has("user_consent_client_scope")) {
+    await client.query("DELETE FROM user_consent_client_scope WHERE user_consent_id IN (SELECT id FROM user_consent WHERE user_id=$1)", [subject]);
+  }
+  for (const table of RETAINED_USER_TABLES.filter(name => present.has(name))) {
+    await client.query(`DELETE FROM ${table} WHERE user_id=$1`, [subject]);
+  }
+  await client.query("DELETE FROM user_entity WHERE id=$1", [subject]);
+}

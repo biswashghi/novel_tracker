@@ -16,11 +16,23 @@ RELEASE_SHA=""
 PREVIOUS_IMAGE=""
 SYNC_OVERLAY=""
 SYNC_PREVIOUS=""
+# Set KEYCLOAK_RETIRED=1 in the environment file to run without Keycloak.
+KEYCLOAK_RETIRED=""
+PREVIOUS_ISSUER=""
+BETTER_AUTH_DIR="${BETTER_AUTH_DIR:-/opt/novel-better-auth}"
+BETTER_AUTH_ENV="${BETTER_AUTH_ENV:-/etc/novel-better-auth/compose.env}"
+BETTER_AUTH_IMAGE=""
+PREVIOUS_BETTER_AUTH=""
 
 compose() {
+  if [[ "$KEYCLOAK_RETIRED" == 1 ]]; then set -- -f "$APP_DIR/compose.keycloak-retired.yml" "$@"; fi
   if [[ -n "$SYNC_OVERLAY" ]]; then set -- -f "$SYNC_OVERLAY" "$@"; fi
   sudo docker compose -p novel-tracker --env-file "$ENV_FILE" \
     -f "$APP_DIR/compose.yml" -f "$APP_DIR/compose.production.yml" "$@"
+}
+
+better_auth_compose() {
+  sudo docker compose -p novel-better-auth --env-file "$BETTER_AUTH_ENV" -f "$BETTER_AUTH_DIR/auth.yaml" "$@"
 }
 
 set_env() {
@@ -40,9 +52,11 @@ validate_inputs() {
   test -s "$ROUTE_TEMPLATE"
   API_IMAGE="$(sed -n 's/^NOVEL_API_IMAGE=//p' "$RELEASE_FILE")"
   KEYCLOAK_IMAGE="$(sed -n 's/^NOVEL_KEYCLOAK_IMAGE=//p' "$RELEASE_FILE")"
+  BETTER_AUTH_IMAGE="$(sed -n 's/^NOVEL_BETTER_AUTH_IMAGE=//p' "$RELEASE_FILE")"
   RELEASE_SHA="$(sed -n 's/^NOVEL_RELEASE_SHA=//p' "$RELEASE_FILE")"
   [[ "$API_IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]
   [[ "$KEYCLOAK_IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+/novel-tracker-keycloak@sha256:[a-f0-9]{64}$ ]]
+  [[ "$BETTER_AUTH_IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+/novel-tracker-better-auth@sha256:[a-f0-9]{64}$ ]]
   [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]]
 }
 
@@ -55,6 +69,14 @@ acquire_lock() {
     return 1
   }
   PREVIOUS_IMAGE="$(sudo sed -n 's/^NOVEL_API_IMAGE=//p' "$ENV_FILE")"
+  KEYCLOAK_RETIRED="$(sudo sed -n 's/^KEYCLOAK_RETIRED=//p' "$ENV_FILE")"
+  PREVIOUS_ISSUER="$(sudo sed -n 's/^KEYCLOAK_ISSUER=//p' "$ENV_FILE")"
+}
+
+keycloak_ready() {
+  [[ "$KEYCLOAK_RETIRED" != 1 ]] || return 0
+  sudo docker exec shared-caddy wget -qO- \
+    "http://novel-auth:8080/realms/novel-tracker/.well-known/openid-configuration" </dev/null >/dev/null
 }
 
 offline_registry() {
@@ -117,6 +139,10 @@ select_sync_overlay() {
     echo "Missing active sync deployment manifest" >&2
     return 1
   fi
+  if [[ "$KEYCLOAK_RETIRED" == 1 && -z "$SYNC_OVERLAY" ]]; then
+    echo "Keycloak cannot be retired without an active Better Auth deployment." >&2
+    return 1
+  fi
 }
 
 check_sync_revision() {
@@ -129,6 +155,22 @@ check_sync_revision() {
       const state = await response.json();
       if (!response.ok || !state.ok || state.syncRevision !== revision || state.syncMode !== operation) process.exit(1);
     }'
+}
+
+# The API and the issuer must run the same release. Both hash the supported
+# app versions into the revision that they compare on every request.
+prepare_better_auth() {
+  PREVIOUS_BETTER_AUTH="$(sudo sed -n 's/^BA_ISSUER_IMAGE=//p' "$BETTER_AUTH_ENV")" || return 1
+  sudo install -d -m 0755 "$BETTER_AUTH_DIR/lab" || return 1
+  if sudo test -f "$BETTER_AUTH_DIR/auth.yaml"; then
+    sudo cp "$BETTER_AUTH_DIR/auth.yaml" "$BETTER_AUTH_DIR/auth.yaml.previous" || return 1
+  fi
+  sudo install -m 0644 "$STAGE_DIR/better-auth.yaml" "$BETTER_AUTH_DIR/auth.yaml" || return 1
+  sudo install -m 0755 "$STAGE_DIR/better-auth-init-db.sh" "$BETTER_AUTH_DIR/lab/init-db.sh" || return 1
+  sudo install -m 0755 "$STAGE_DIR/refresh-better-auth-apple.sh" "$BETTER_AUTH_DIR/refresh-apple.sh" || return 1
+  sudo install -m 0644 "$STAGE_DIR/novel-better-auth-apple.service" /etc/systemd/system/novel-better-auth-apple.service || return 1
+  sudo install -m 0644 "$STAGE_DIR/novel-better-auth-apple.timer" /etc/systemd/system/novel-better-auth-apple.timer || return 1
+  ENV_FILE="$BETTER_AUTH_ENV" set_env BA_ISSUER_IMAGE "$BETTER_AUTH_IMAGE"
 }
 
 prepare_release() {
@@ -146,8 +188,10 @@ prepare_release() {
   sudo install -m 0644 "$STAGE_DIR/novel-tracker-monitor.timer" /etc/systemd/system/novel-tracker-monitor.timer
   sudo install -m 0644 "$STAGE_DIR/novel-compose.yml" "$APP_DIR/compose.yml"
   sudo install -m 0644 "$STAGE_DIR/compose.production.yml" "$APP_DIR/compose.production.yml"
+  sudo install -m 0644 "$STAGE_DIR/compose.keycloak-retired.yml" "$APP_DIR/compose.keycloak-retired.yml"
   if [[ -n "$SYNC_OVERLAY" ]]; then
     sudo install -m 0644 "$STAGE_DIR/compose.sync.yml" "$SYNC_OVERLAY"
+    prepare_better_auth || return 1
   fi
   sudo install -m 0644 "$STAGE_DIR/novel-keycloak-realm.json" "$APP_DIR/infra/keycloak-realm.json"
   sudo install -m 0755 "$STAGE_DIR/novel-configure-keycloak.sh" "$APP_DIR/scripts/configure-keycloak.sh"
@@ -155,15 +199,17 @@ prepare_release() {
   sudo install -m 0755 "$STAGE_DIR/novel-verify-backup.sh" "$APP_DIR/scripts/verify-backup.sh"
   sudo install -m 0755 "$STAGE_DIR/novel-deploy-production.sh" "$APP_DIR/scripts/deploy-production.sh"
   sudo install -m 0644 "$STAGE_DIR/novel-tracker-backup.service" /etc/systemd/system/novel-tracker-backup.service
-  sudo install -m 0644 "$STAGE_DIR/novel-tracker-backup.timer" /etc/systemd/system/novel-tracker-backup.timer
   sudo install -m 0644 "$STAGE_DIR/novel-tracker-backup-verify.service" /etc/systemd/system/novel-tracker-backup-verify.service
-  sudo install -m 0644 "$STAGE_DIR/novel-tracker-backup-verify.timer" /etc/systemd/system/novel-tracker-backup-verify.timer
   sudo systemctl daemon-reload
   set_env NOVEL_API_IMAGE "$API_IMAGE"
   set_env NOVEL_KEYCLOAK_IMAGE "$KEYCLOAK_IMAGE"
   set_env AUTH_HOST "$AUTH_DOMAIN"
   set_env AUTH_URL "https://${AUTH_DOMAIN}"
-  set_env KEYCLOAK_ISSUER "https://${AUTH_DOMAIN}/realms/novel-tracker"
+  if [[ "$KEYCLOAK_RETIRED" == 1 ]]; then
+    set_env KEYCLOAK_ISSUER ""
+  else
+    set_env KEYCLOAK_ISSUER "https://${AUTH_DOMAIN}/realms/novel-tracker"
+  fi
   set_env KEYCLOAK_JWKS_URL ""
   # Both the API and the one-shot Apple rotation container reach Keycloak over
   # the private Compose network. This also makes the very first deployment
@@ -194,6 +240,17 @@ restore_release_config() {
   else
     SYNC_OVERLAY=""
   fi
+  if [[ -n "$PREVIOUS_BETTER_AUTH" ]]; then
+    if sudo test -f "$BETTER_AUTH_DIR/auth.yaml.previous"; then
+      sudo cp "$BETTER_AUTH_DIR/auth.yaml.previous" "$BETTER_AUTH_DIR/auth.yaml" || return 1
+    fi
+    ENV_FILE="$BETTER_AUTH_ENV" set_env BA_ISSUER_IMAGE "$PREVIOUS_BETTER_AUTH" || return 1
+  fi
+  # The failed release may be the one that retired Keycloak. It still runs.
+  if [[ -n "$PREVIOUS_ISSUER" ]]; then
+    KEYCLOAK_RETIRED=""
+    set_env KEYCLOAK_ISSUER "$PREVIOUS_ISSUER" || return 1
+  fi
   set_env NOVEL_API_IMAGE "$PREVIOUS_IMAGE" || return 1
   set_env NOVEL_KEYCLOAK_IMAGE "$PREVIOUS_KEYCLOAK"
 }
@@ -201,17 +258,20 @@ restore_release_config() {
 rollback_release() {
   [[ -n "$PREVIOUS_IMAGE" ]] || return 0
   echo "Rolling Novel Tracker back to ${PREVIOUS_IMAGE}." >&2
+  local retired="$KEYCLOAK_RETIRED"
   restore_release_config || return 1
   compose pull api || true
   drain_before_database_change || return 1
+  if [[ -n "$PREVIOUS_BETTER_AUTH" ]]; then better_auth_compose up -d --no-deps auth || return 1; fi
   compose up -d --no-build || return 1
   local attempt
   for attempt in $(seq 1 30); do
     # The immediately previous production image can predate /ready. Its
     # liveness endpoint is the stable backward-compatible rollback contract.
     if sudo docker exec shared-caddy wget -qO- "http://novel-api:3000/health" </dev/null >/dev/null 2>&1 &&
-      sudo docker exec shared-caddy wget -qO- \
-        "http://novel-auth:8080/realms/novel-tracker/.well-known/openid-configuration" </dev/null >/dev/null; then
+      check_sync_revision &&
+      keycloak_ready; then
+      if [[ "$retired" != "$KEYCLOAK_RETIRED" ]]; then install_route || return 1; fi
       echo "Rollback is ready on ${PREVIOUS_IMAGE}." >&2
       return 0
     fi
@@ -233,13 +293,18 @@ drain_before_database_change() {
   image="$(compose config --images postgres)" || return 1
   image="$(sudo docker image inspect -f '{{.Id}}' "$image")" || return 1
   if [[ "$actual" != "${desired#postgres } $image" ]]; then
-    compose stop -t 30 api keycloak || return 1
+    if [[ "$KEYCLOAK_RETIRED" == 1 ]]; then compose stop -t 30 api || return 1
+    else compose stop -t 30 api keycloak || return 1; fi
   fi
 }
 
 deploy_release() {
-  compose pull api keycloak postgres || return 1
+  if [[ "$KEYCLOAK_RETIRED" == 1 ]]; then compose pull api postgres || return 1
+  else compose pull api keycloak postgres || return 1; fi
+  if [[ -n "$SYNC_OVERLAY" ]]; then better_auth_compose pull auth || return 1; fi
   drain_before_database_change || return 1
+  # Its database keeps running. wait_for_health checks that both agree.
+  if [[ -n "$SYNC_OVERLAY" ]]; then better_auth_compose up -d --no-deps auth || return 1; fi
   compose up -d --no-build
 }
 
@@ -248,8 +313,7 @@ wait_for_health() {
   for attempt in $(seq 1 60); do
     if check_sync_revision && compose exec -T renderer busybox wget -qO- http://127.0.0.1:3090/ready </dev/null >/dev/null &&
       sudo docker exec shared-caddy wget -qO- "http://novel-api:3000/ready" </dev/null >/dev/null &&
-      sudo docker exec shared-caddy wget -qO- \
-        "http://novel-auth:8080/realms/novel-tracker/.well-known/openid-configuration" </dev/null >/dev/null; then
+      keycloak_ready; then
       return 0
     fi
     if [[ "$attempt" -eq 60 ]]; then
@@ -263,13 +327,19 @@ wait_for_health() {
 configure_identity() { "$APP_DIR/scripts/configure-keycloak.sh"; }
 
 configure_services() {
+  if [[ -n "$SYNC_OVERLAY" ]]; then
+    sudo systemctl enable --now novel-better-auth-apple.timer || return 1
+  fi
+  if [[ "$KEYCLOAK_RETIRED" == 1 ]]; then
+    sudo systemctl daemon-reload || return 1
+    sudo systemctl enable --now novel-tracker-monitor.timer || return 1
+    return 0
+  fi
   configure_identity || return 1
   sudo install -m 0644 "$STAGE_DIR/novel-tracker-apple-secret.service" /etc/systemd/system/novel-tracker-apple-secret.service || return 1
   sudo install -m 0644 "$STAGE_DIR/novel-tracker-apple-secret.timer" /etc/systemd/system/novel-tracker-apple-secret.timer || return 1
   sudo systemctl daemon-reload || return 1
   sudo systemctl enable --now novel-tracker-monitor.timer || return 1
-  sudo systemctl enable --now novel-tracker-backup.timer || return 1
-  sudo systemctl enable --now novel-tracker-backup-verify.timer || return 1
   # The timer's first calendar event may be weeks away. Start the oneshot now
   # so a missing provider is created on the first deployment and an existing
   # provider receives a fresh client secret on every later deployment.
@@ -278,8 +348,10 @@ configure_services() {
 }
 
 install_route() {
+  local template="$ROUTE_TEMPLATE"
+  if [[ "$KEYCLOAK_RETIRED" == 1 ]]; then template="$STAGE_DIR/novel-tracker.retired.caddy.template"; fi
   sed -e "s/{{NOVEL_API_DOMAIN}}/${API_DOMAIN}/g" \
-    -e "s/{{NOVEL_AUTH_DOMAIN}}/${AUTH_DOMAIN}/g" "$ROUTE_TEMPLATE" | \
+    -e "s/{{NOVEL_AUTH_DOMAIN}}/${AUTH_DOMAIN}/g" "$template" | \
     sudo /usr/local/bin/vps-route novel-tracker
 }
 
@@ -289,9 +361,26 @@ verify_public() {
       grep -Fq "\"commit\":\"${RELEASE_SHA}\"" <<<"$readiness" &&
       curl -fsS --retry 3 -D - -o /dev/null "https://${API_DOMAIN}/kindle" |
         grep -i '^x-kindle-engine:[[:space:]]*lightpanda[[:space:]]*$' >/dev/null &&
-      curl -fsS --retry 6 --retry-delay 5 \
-        "https://${AUTH_DOMAIN}/realms/novel-tracker/.well-known/openid-configuration" >/dev/null
+      { [[ -z "$SYNC_OVERLAY" ]] || curl -fsS --retry 3 "https://${API_DOMAIN}/better-auth/health" >/dev/null; } &&
+      verify_public_auth
   fi
+}
+
+verify_public_auth() {
+  local realm="https://${AUTH_DOMAIN}/realms/novel-tracker"
+  if [[ "$KEYCLOAK_RETIRED" == 1 ]]; then
+    [[ "$(curl -sS --retry 3 -X POST -o /dev/null -w '%{http_code}' "$realm/protocol/openid-connect/token")" == 400 ]]
+  else
+    curl -fsS --retry 6 --retry-delay 5 "$realm/.well-known/openid-configuration" >/dev/null
+  fi
+}
+
+# Last, so a failed release still has a running Keycloak to roll back to.
+stop_retired_keycloak() {
+  [[ "$KEYCLOAK_RETIRED" == 1 ]] || return 0
+  # This timer only renews Keycloak's copy. Better Auth has its own.
+  sudo systemctl disable --now novel-tracker-apple-secret.timer || return 1
+  compose --profile keycloak stop -t 30 keycloak
 }
 
 show_status() { compose ps; }
@@ -308,6 +397,7 @@ main() {
   if ! configure_services; then rollback_release; return 1; fi
   if ! install_route; then rollback_release; return 1; fi
   if ! verify_public; then rollback_release; return 1; fi
+  stop_retired_keycloak || return 1
   show_status
   announce_success
 }

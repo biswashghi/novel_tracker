@@ -7,16 +7,28 @@ import time
 from pathlib import Path
 
 STATE = Path("/var/lib/novel-tracker-monitor/counters.json")
-BACKUPS = Path("/var/backups/novel-tracker")
 LOG_LIMIT = 10000
 SERVICES = ("api", "postgres", "keycloak", "renderer", "egress")
+ENV_FILE = Path("/etc/novel-tracker/app.env")
+BETTER_AUTH = Path("/etc/novel-better-auth/sync/rollout.json")
 
 
 def command(*args):
-    # Leave room for the backup and log samples within systemd's 45s limit
-    # even when Docker is unresponsive for all six container inspections.
+    # Leave room for the log sample within systemd's 45s limit
+    # even when Docker is unresponsive for all eight container inspections.
     timeout = 3 if args[:2] == ("docker", "inspect") else 10
     return subprocess.check_output(args, text=True, timeout=timeout, stderr=subprocess.DEVNULL)
+
+
+def containers():
+    try:
+        retired = "KEYCLOAK_RETIRED=1" in ENV_FILE.read_text().splitlines()
+    except OSError:
+        retired = False
+    names = {name: f"novel-tracker-{name}-1" for name in SERVICES if not (retired and name == "keycloak")}
+    if BETTER_AUTH.is_file():
+        names.update({"better-auth": "novel-better-auth-auth-1", "better-auth-db": "novel-better-auth-db-1"})
+    return {**names, "shared-caddy": "shared-caddy"}
 
 
 def distribution(values):
@@ -156,21 +168,7 @@ def snapshot(now, previous):
     if report["diskUsedPct"] >= 85:
         alerts.append("low-disk")
 
-    complete = [p.stat().st_mtime for p in BACKUPS.glob("novel-tracker-*.dump")
-                if p.with_suffix(".dump.sha256").is_file()]
-    age = now - max(complete) if complete else None
-    report["backupAgeSeconds"] = int(age) if age is not None else None
-    if age is None or age > 36 * 3600:
-        alerts.append("backup-missing-or-stale")
-    try:
-        result = command("systemctl", "show", "novel-tracker-backup.service", "--property=Result", "--value").strip()
-        if result != "success":
-            alerts.append("backup-failed")
-    except subprocess.SubprocessError:
-        alerts.append("backup-status-unavailable")
-
-    for service in (*SERVICES, "shared-caddy"):
-        container = "novel-tracker-" + service + "-1" if service != "shared-caddy" else service
+    for service, container in containers().items():
         try:
             sample, state[service] = container_sample(container, previous.get(service, {}))
             report[service] = sample

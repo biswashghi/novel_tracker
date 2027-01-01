@@ -2,15 +2,16 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { jwtVerify } from "jose";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { HANDOFF, SYNC_PROVIDERS, isVerifier } from "../../src/lib/sync-protocol.js";
+import { AUTH_API_CONTRACTS } from "../../src/lib/api-version.js";
 import { issuer, kindleCallback, maxFormBytes, ticketSeconds } from "../../server/handoff-policy.mjs";
-import { identityDirectory } from "./directory.mjs";
+import { EmailInUse, identityDirectory } from "./directory.mjs";
 import { bindingFor, digest, supportsLogin } from "../../server/sync-rollout.mjs";
 import { check, consume } from "./grants.mjs";
 
 const browserSeconds = 10 * 60;
 const now = () => Math.floor(Date.now() / 1000);
 const random = () => randomBytes(HANDOFF.verifierBytes).toString("base64url");
-const authorizePath = HANDOFF.path + HANDOFF.authorize;
+const authorizePath = AUTH_API_CONTRACTS.v1.endpoints.authorize.path;
 const callback = provider => issuer + "/callback/" + provider;
 const cookieName = provider => "__Host-nt_login_" + provider;
 const cookie = (provider, value) => cookieName(provider) + "=" + value +
@@ -208,9 +209,11 @@ export async function loginRoute(login, req, res) {
       await login.finish(provider, apple ? new URLSearchParams(body) : target.searchParams,
         req.headers.cookie || "", redirect);
     }
-  } catch {
+  } catch (error) {
     res.writeHead(400, { "cache-control": "no-store", "content-type": "text/plain" });
-    res.end("Sign-in could not be verified. Close this page and try again.");
+    res.end(error instanceof EmailInUse
+      ? `This email already has an account. Close this page and sign in with ${error.provider === "apple" ? "Apple" : "Google"}.`
+      : "Sign-in could not be verified. Close this page and try again.");
   }
   return true;
 }

@@ -1,8 +1,6 @@
 import json
-import os
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -49,6 +47,16 @@ if "--compose" in sys.argv:
 
 
 class MonitorTest(unittest.TestCase):
+    def test_watches_the_sign_in_services_in_use(self):
+        with patch.object(monitor, "ENV_FILE") as env, patch.object(monitor, "BETTER_AUTH") as rollout:
+            for active in (True, False):
+                rollout.is_file.return_value = active
+                env.read_text.return_value = ""
+                self.assertEqual("novel-better-auth-auth-1" in monitor.containers().values(), active)
+            for text, watched in (("KEYCLOAK_RETIRED=1\n", False), ("KEYCLOAK_RETIRED=\n", True)):
+                env.read_text.return_value = text
+                self.assertEqual("keycloak" in monitor.containers(), watched)
+
     def test_route_distributions_and_redaction(self):
         rows = [json.dumps({
             "event": "api-client-request", "method": "POST", "route": "/v1/sync/mutations",
@@ -89,51 +97,41 @@ class MonitorTest(unittest.TestCase):
             return {"availableMiB": 700, "diskUsedPct": 20}, counters.copy()
 
         def command(*args):
-            if args[0] == "systemctl":
-                return "success"
             if args[1] == "logs":
                 self.assertIn("--tail", args)
                 return ""
             return "0 stopped 0 false exited"
 
-        with tempfile.TemporaryDirectory() as path, \
-                patch.object(monitor, "BACKUPS", Path(path)), \
-                patch.object(monitor, "host", side_effect=read_host) as host, \
+        with patch.object(monitor, "host", side_effect=read_host) as host, \
                 patch.object(monitor, "command", side_effect=command) as run, \
                 patch.object(monitor, "boot_id", return_value="test-boot"):
-            dump = Path(path, "novel-tracker-test.dump")
-            dump.touch()
-            os.utime(dump, (now, now))
             first, previous = monitor.snapshot(now, {})
-            self.assertIn("backup-missing-or-stale", first["alerts"])
             self.assertIn("api-unhealthy", first["alerts"])
             self.assertIn("renderer-unhealthy", first["alerts"])
             self.assertIn("egress-unhealthy", first["alerts"])
             self.assertNotIn("cpuBusyPct", first)
-            dump.with_suffix(".dump.sha256").touch()
             counters.update(ticks=110, idle=97, iowait=3, rx_bytes=210)
             with patch.object(monitor, "container_sample", return_value=({"status": "healthy", "oomKilled": False}, {})):
                 second, state = monitor.snapshot(now + 300, previous)
             self.assertEqual(second["cpuBusyPct"], 10)
             self.assertEqual(second["ioWaitPct"], 2)
             self.assertEqual(second["network"]["rx_bytes"], 110)
-            self.assertEqual(second["backupAgeSeconds"], 300)
             self.assertEqual(second["alerts"], [])
             self.assertNotIn("requests", state)
             state["api"] = {"epoch": "before-restart"}
             del counters["rx_bytes"]
-            run.side_effect = lambda *args: "failed" if args[0] == "systemctl" else '{"event":"probe-failed"}'
+            run.side_effect = lambda *args: '{"event":"probe-failed"}'
             restarted = ({"status": "running", "oomKilled": True}, {"epoch": "restart"})
             with patch.object(monitor, "container_sample", return_value=restarted):
                 interrupted, _ = monitor.snapshot(now + 600, state)
-            for warning in ["api-unhealthy", "api-errors", "backup-failed", "api-log-interrupted", "no-default-route"]:
+            for warning in ["api-unhealthy", "api-errors", "api-log-interrupted", "no-default-route"]:
                 self.assertIn(warning, interrupted["alerts"])
 
             host.side_effect = lambda: ({"availableMiB": 100, "diskUsedPct": 91}, counters.copy())
             run.side_effect = subprocess.TimeoutExpired(["docker"], 10)
             partial, _ = monitor.snapshot(now + 40 * 3600, state)
-            for warning in ["backup-missing-or-stale", "low-memory", "low-disk", "sampling-gap",
-                            "api-unavailable", "api-logs-unavailable", "backup-status-unavailable"]:
+            for warning in ["low-memory", "low-disk", "sampling-gap",
+                            "api-unavailable", "api-logs-unavailable"]:
                 self.assertIn(warning, partial["alerts"])
 
 
